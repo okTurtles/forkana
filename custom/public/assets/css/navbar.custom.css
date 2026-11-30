@@ -430,6 +430,13 @@ html.navbar-drawer-open {
   background: var(--color-nav-hover-bg);
 }
 
+/* the navbar items' focus ring (Button focus 30258:5996) */
+.navbar-drawer-close:focus-visible,
+.navbar-drawer-item:focus-visible {
+  outline: 2px solid var(--color-button-focus-ring);
+  outline-offset: -2px;
+}
+
 .navbar-drawer-divider {
   flex-shrink: 0;
   height: 1px;

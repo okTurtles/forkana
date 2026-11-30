@@ -67,5 +67,17 @@ test('Tab stays inside the open drawer', async ({browser}, workerInfo) => {
   await expect(drawer.locator('.navbar-drawer-item').last()).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(drawer.locator('.navbar-drawer-close')).toBeFocused();
+
+  // a tap on the panel's padding leaves the focus nowhere: Tab comes back into the drawer,
+  // and Escape still closes it
+  const panel = drawer.locator('.navbar-drawer-panel');
+  const box = await panel.boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height - 4);
+  await expect(drawer.locator('.navbar-drawer-close')).not.toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(drawer.locator('.navbar-drawer-close')).toBeFocused();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height - 4);
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
   await context.close();
 });

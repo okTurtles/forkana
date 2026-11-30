@@ -65,23 +65,9 @@ export function initPageShowBfcacheReload() {
 // past the phone width (the drawer is phone-only).
 function initHeadNavbarDrawer(btn: HTMLElement, drawer: HTMLElement) {
   const phone = window.matchMedia('(max-width: 767.98px)');
-  const close = () => {
-    if (drawer.hidden) return;
-    drawer.hidden = true;
-    document.documentElement.classList.remove('navbar-drawer-open');
-    btn.setAttribute('aria-expanded', 'false');
-    btn.focus();
-  };
-  btn.addEventListener('click', () => {
-    drawer.hidden = false;
-    document.documentElement.classList.add('navbar-drawer-open');
-    btn.setAttribute('aria-expanded', 'true');
-    drawer.querySelector<HTMLElement>('.navbar-drawer-close').focus();
-  });
-  for (const el of drawer.querySelectorAll('[data-navbar-drawer-close]')) {
-    el.addEventListener('click', close);
-  }
-  drawer.addEventListener('keydown', (e) => {
+  // on the document while the drawer is open: a tap on the panel's padding moves the focus
+  // to <body>, and the keys must keep working from there
+  const onKeydown = (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
       close();
       return;
@@ -90,14 +76,33 @@ function initHeadNavbarDrawer(btn: HTMLElement, drawer: HTMLElement) {
     // a modal dialog: Tab cycles through the drawer's own links and buttons
     const focusables = drawer.querySelectorAll<HTMLElement>('a[href], button');
     const first = focusables[0], last = focusables[focusables.length - 1];
-    if (e.shiftKey && document.activeElement === first) {
+    const inside = drawer.contains(document.activeElement);
+    if (e.shiftKey && (!inside || document.activeElement === first)) {
       e.preventDefault();
       last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
+    } else if (!e.shiftKey && (!inside || document.activeElement === last)) {
       e.preventDefault();
       first.focus();
     }
+  };
+  function close() {
+    if (drawer.hidden) return;
+    drawer.hidden = true;
+    document.removeEventListener('keydown', onKeydown);
+    document.documentElement.classList.remove('navbar-drawer-open');
+    btn.setAttribute('aria-expanded', 'false');
+    btn.focus();
+  }
+  btn.addEventListener('click', () => {
+    drawer.hidden = false;
+    document.addEventListener('keydown', onKeydown);
+    document.documentElement.classList.add('navbar-drawer-open');
+    btn.setAttribute('aria-expanded', 'true');
+    drawer.querySelector<HTMLElement>('.navbar-drawer-close').focus();
   });
+  for (const el of drawer.querySelectorAll('[data-navbar-drawer-close]')) {
+    el.addEventListener('click', close);
+  }
   phone.addEventListener('change', () => {
     if (!phone.matches) close();
   });
