@@ -1,6 +1,36 @@
-{{/* The moderation workspace layout, after templates/admin/layout_head.tmpl. Placeholder until
-     the queue (1.5) and the case review (1.6) bring their design. */}}
+{{/* The moderation workspace (#538, Figma 1.5 "Body" 8703:28229): the sidebar of its
+     sections, then the section. The Moderation header comes from base/head_navbar
+     (PageIsModeration). Only the Queue has content in Story 1; it brings its own (#542). */}}
 {{template "base/head" .ctxData}}
+{{$section := .ctxData.ModerationSection}}
 <div role="main" aria-label="{{.ctxData.Title}}" class="page-content moderation {{.pageClass}}">
-	<div class="ui container">
-		{{template "base/alert" .ctxData}}
+	<div class="moderation-workspace">
+		{{/* Sidebar (8703:28230): NavList items with the current one marked; a phone has no
+		     sidebar (1.5 mobile, 8703:28875), its drawer leads to the Queue */}}
+		<nav class="moderation-sidebar" aria-label="{{ctx.Locale.Tr "moderation.sections"}}">
+			{{$modCount := 0}}
+			{{if .ctxData.PageGlobalData}}{{$modCount = call .ctxData.PageGlobalData.GetModeratorOpenCaseCount}}{{end}}
+			<a class="moderation-sidebar-item" href="{{AppSubUrl}}/-/moderation"{{if eq $section "queue"}} aria-current="page"{{end}}>
+				{{svg "octicon-inbox" 20}}
+				<span class="moderation-sidebar-label">{{ctx.Locale.Tr "moderation.queue"}}</span>
+				{{if $modCount}}<span class="moderation-counter" aria-label="{{ctx.Locale.Tr "moderation.nav_count" $modCount}}">{{CountFmt $modCount}}</span>{{end}}
+			</a>
+			<a class="moderation-sidebar-item" href="{{AppSubUrl}}/-/moderation/messages"{{if eq $section "messages"}} aria-current="page"{{end}}>
+				{{svg "octicon-comment-discussion" 20}}
+				<span class="moderation-sidebar-label">{{ctx.Locale.Tr "moderation.messages"}}</span>
+			</a>
+			<a class="moderation-sidebar-item" href="{{AppSubUrl}}/-/moderation/audit"{{if eq $section "audit"}} aria-current="page"{{end}}>
+				{{svg "octicon-tasklist" 20}}
+				<span class="moderation-sidebar-label">{{ctx.Locale.Tr "moderation.audit_log"}}</span>
+			</a>
+			<a class="moderation-sidebar-item" href="{{AppSubUrl}}/-/moderation/guidelines"{{if eq $section "guidelines"}} aria-current="page"{{end}}>
+				{{svg "octicon-book" 20}}
+				<span class="moderation-sidebar-label">{{ctx.Locale.Tr "moderation.guidelines"}}</span>
+			</a>
+			<a class="moderation-sidebar-item" href="{{AppSubUrl}}/-/moderation/settings"{{if eq $section "settings"}} aria-current="page"{{end}}>
+				{{svg "octicon-gear" 20}}
+				<span class="moderation-sidebar-label">{{ctx.Locale.Tr "moderation.settings"}}</span>
+			</a>
+		</nav>
+		<div class="moderation-main">
+			{{template "base/alert" .ctxData}}

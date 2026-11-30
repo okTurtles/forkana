@@ -922,6 +922,10 @@ func registerWebRoutes(m *web.Router) {
 	reqModerator := moderation.RequireModerator
 	m.Group("/-/moderation", func() {
 		m.Get("", moderation.Queue)
+		m.Get("/messages", moderation.Messages)
+		m.Get("/audit", moderation.AuditLog)
+		m.Get("/guidelines", moderation.Guidelines)
+		m.Get("/settings", moderation.Settings)
 		m.Get("/cases/{index}", moderation.Case)
 	}, moderation.RequireEnabled, reqSignIn, reqModerator)
 	// ***** END: Moderation *****

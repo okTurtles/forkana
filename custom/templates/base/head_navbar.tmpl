@@ -1,18 +1,55 @@
-<nav id="navbar" aria-label="{{ctx.Locale.Tr "aria.navbar"}}">
+{{$signedIn := and .IsSigned (not .MustChangePassword)}}
+{{/* #538: moderators and site administrators, while [moderation] ENABLED is on, see their
+     role and a Moderation entry with the count of their own open cases in the account menu
+     and the phone drawer (Figma 1.4, 8159:1445 and 8159:1416). The workspace's pages
+     (PageIsModeration) get the Moderation header of 1.5 (8703:28200, phone 8703:28876). */}}
+{{$isModerator := and $signedIn .PageGlobalData (call .PageGlobalData.IsModerator)}}
+{{$modCount := 0}}
+{{if $isModerator}}{{$modCount = call .PageGlobalData.GetModeratorOpenCaseCount}}{{end}}
+{{$moderationHeader := and $isModerator .PageIsModeration}}
+{{/* #94: "Change requests" opens the change requests hub, its counter the open
+     change requests to the user's articles.
+     #532 (Figma "Navbar – how it works (for dev)" 40001058:1049): no line under
+     the current page, which is bold with aria-current="page"; the counter is
+     CounterLabel primary (18959:64968) when one of those change requests has an
+     unread notification ("something new"), secondary (18959:64969) otherwise,
+     on every page, and absent at 0. Counted here for the navbar and the drawer;
+     on the hub, its Received tab already made the count. */}}
+{{$showChangeRequests := and $signedIn (not ctx.Consts.RepoUnitTypePullRequests.UnitGlobalDisabled)}}
+{{$crCount := 0}}
+{{$crUnread := false}}
+{{if $showChangeRequests}}
+	{{if .PageIsChangeRequestsHub}}
+		{{$crCount = .ChangeRequestsHubReceivedCount}}
+	{{else if .PageGlobalData}}
+		{{$crCount = call .PageGlobalData.GetOpenReceivedChangeRequestCount}}
+	{{end}}
+	{{if and $crCount .PageGlobalData}}
+		{{$crUnread = call .PageGlobalData.GetHasUnreadReceivedChangeRequest}}
+	{{end}}
+{{end}}
+{{$crCurrent := or .PageIsPullList .PageIsPulls .PageIsChangeRequestsHub}}
+<nav id="navbar" class="{{if $moderationHeader}}navbar-moderation{{end}}" aria-label="{{ctx.Locale.Tr "aria.navbar"}}">
 	<div class="navbar-left">
 		<!-- the logo -->
 		<a class="item" id="navbar-logo" href="{{AppSubUrl}}/" aria-label="{{if .IsSigned}}{{ctx.Locale.Tr "dashboard"}}{{else}}{{ctx.Locale.Tr "home"}}{{end}}">
 			<img width="95" height="21" src="{{AssetUrlPrefix}}/img/logo-forkana.svg" alt="{{ctx.Locale.Tr "logo"}}" aria-hidden="true">
 		</a>
+		{{if $moderationHeader}}
+			{{/* the "Area marker" (8703:28219): a divider, then the workspace's name; on a
+			     phone the logo keeps only its mark (8703:28877) */}}
+			<a class="navbar-area-marker" href="{{AppSubUrl}}/-/moderation">{{ctx.Locale.Tr "moderation.title"}}</a>
+		{{end}}
 
 		<!-- mobile right menu, it must be here because in mobile view, each item is a flex column, the first item is a full row column -->
 		<div class="ui secondary menu navbar-mobile-right only-mobile">
 			{{template "base/head_navbar_icons" dict "PageGlobalData" .PageGlobalData}}
-			<button class="item ui icon mini button tw-m-0 svg-no-margin" id="navbar-expand-toggle" aria-label="{{ctx.Locale.Tr "home.nav_menu"}}">{{svg "octicon-three-bars"}}</button>
+			{{/* signed in, ☰ opens the account drawer (#538); signed out, it unfolds the navbar */}}
+			<button class="item ui icon mini button tw-m-0 svg-no-margin" id="navbar-expand-toggle" aria-label="{{ctx.Locale.Tr "home.nav_menu"}}"{{if $signedIn}} aria-controls="navbar-drawer" aria-expanded="false"{{end}}>{{svg "octicon-three-bars"}}</button>
 		</div>
 
 		<!-- navbar links non-mobile -->
-		{{if and .IsSigned .MustChangePassword}}
+		{{if or (and .IsSigned .MustChangePassword) $moderationHeader}}
 			{{/* No links */}}
 		{{else if .IsSigned}}
 			{{/* Issues link hidden - not used in Forkana
@@ -20,29 +57,10 @@
 				<a class="item{{if .PageIsIssues}} active{{end}}" href="{{AppSubUrl}}/issues">{{ctx.Locale.Tr "issues"}}</a>
 			{{end}}
 			*/}}
-			{{if not ctx.Consts.RepoUnitTypePullRequests.UnitGlobalDisabled}}
+			{{if $showChangeRequests}}
 				{{/* #386 item 3, #326: no "View modes" entry; the Bubble/Table/Article tabs under the
 				     subject title already switch views, and a change request page links back to its
 				     article from its title */}}
-				{{/* #94: "Change requests" opens the change requests hub, its counter the open
-				     change requests to the user's articles.
-				     #532 (Figma "Navbar – how it works (for dev)" 40001058:1049): no line under
-				     the current page, which is bold with aria-current="page"; the counter is
-				     CounterLabel primary (18959:64968) when one of those change requests has an
-				     unread notification ("something new"), secondary (18959:64969) otherwise,
-				     on every page, and absent at 0. */}}
-				{{/* (on the hub, the count its Received tab already made) */}}
-				{{$crCount := 0}}
-				{{if .PageIsChangeRequestsHub}}
-					{{$crCount = .ChangeRequestsHubReceivedCount}}
-				{{else if .PageGlobalData}}
-					{{$crCount = call .PageGlobalData.GetOpenReceivedChangeRequestCount}}
-				{{end}}
-				{{$crUnread := false}}
-				{{if and $crCount .PageGlobalData}}
-					{{$crUnread = call .PageGlobalData.GetHasUnreadReceivedChangeRequest}}
-				{{end}}
-				{{$crCurrent := or .PageIsPullList .PageIsPulls .PageIsChangeRequestsHub}}
 				<a id="navbar-change-requests" class="item navbar-nav-item{{if $crCurrent}} navbar-item-current{{end}}" href="{{AppSubUrl}}/pulls"{{if $crCurrent}} aria-current="page"{{end}}>
 					<span class="navbar-item-label">{{ctx.Locale.Tr "change_requests_hub.nav"}}</span>
 					{{if $crCount}}<span class="navbar-counter {{if $crUnread}}navbar-counter-primary{{else}}navbar-counter-secondary{{end}}" data-tooltip-content="{{ctx.Locale.Tr "change_requests_hub.nav_count" $crCount}}">{{CountFmt $crCount}}</span>{{end}}
@@ -97,46 +115,62 @@
 			{{/* #386 item 19: a single-purpose "+" — no triangle, no one-entry
 			     dropdown. It goes straight to creating a subject, and the tooltip
 			     says so. */}}
-			<a class="item" href="{{AppSubUrl}}/repo/create" data-tooltip-content="{{ctx.Locale.Tr "new_repo"}}">
-				{{svg "octicon-plus"}}
-				<span class="only-mobile tw-ml-1">{{ctx.Locale.Tr "create_new"}}</span>
-			</a>
+			{{if not $moderationHeader}}
+				<a class="item" href="{{AppSubUrl}}/repo/create" data-tooltip-content="{{ctx.Locale.Tr "new_repo"}}">
+					{{svg "octicon-plus"}}
+					<span class="only-mobile tw-ml-1">{{ctx.Locale.Tr "create_new"}}</span>
+				</a>
+			{{end}}
 
-			<div class="ui dropdown jump item" data-tooltip-content="{{ctx.Locale.Tr "user_profile_and_more"}}">
+			<div class="ui dropdown jump item{{if $moderationHeader}} navbar-account{{end}}" data-tooltip-content="{{ctx.Locale.Tr "user_profile_and_more"}}">
 				<span class="text">
-					{{ctx.AvatarUtils.Avatar .SignedUser 24 "tw-mr-1"}}
-					<span class="only-mobile">{{.SignedUser.Name}}</span>
-					<span class="not-mobile">{{svg "octicon-triangle-down"}}</span>
+					{{if $moderationHeader}}
+						{{/* the Moderation header's "Account" (8703:28224): avatar 32, name, role, ⌄ */}}
+						{{ctx.AvatarUtils.Avatar .SignedUser 32}}
+						<span class="navbar-account-name">{{.SignedUser.Name}}</span>
+						{{template "moderation/role_label" .SignedUser}}
+						{{svg "octicon-chevron-down"}}
+					{{else}}
+						{{ctx.AvatarUtils.Avatar .SignedUser 24 "tw-mr-1"}}
+						<span class="only-mobile">{{.SignedUser.Name}}</span>
+						<span class="not-mobile">{{svg "octicon-triangle-down"}}</span>
+					{{end}}
 				</span>
-				{{/* #386 item 21: no "Signed in as …" header, a single Watched entry
-				     in place of Starred + Subscriptions, and the layout's gear icon
-				     on Settings. */}}
+				{{/* #386 item 21: a single Watched entry in place of Starred + Subscriptions.
+				     #538 (ActionMenu / Account, 8159:1554): Profile, Watched, Settings with the
+				     layout's people, history and gear icons. Only a moderator gets the "Signed
+				     in as" header, with the role, and the Moderation entry. */}}
 				<div class="menu user-menu">
+					{{if $isModerator}}
+						<div class="header user-menu-header">
+							<span class="user-menu-signed-in">{{ctx.Locale.Tr "signed_in_as"}}</span>
+							<span class="user-menu-who">
+								<span class="user-menu-name">{{.SignedUser.Name}}</span>
+								{{template "moderation/role_label" .SignedUser}}
+							</span>
+						</div>
+						<div class="divider"></div>
+						<a id="navbar-moderation" class="{{if .PageIsModeration}}active {{end}}item user-menu-moderation" href="{{AppSubUrl}}/-/moderation">
+							{{svg "octicon-shield-check"}}
+							<span class="user-menu-label">{{ctx.Locale.Tr "moderation.nav"}}</span>
+							{{if $modCount}}<span class="moderation-counter" data-tooltip-content="{{ctx.Locale.Tr "moderation.nav_count" $modCount}}">{{CountFmt $modCount}}</span>{{end}}
+						</a>
+						<div class="divider"></div>
+					{{end}}
 					<a class="item" href="{{.SignedUser.HomeLink}}">
-						{{svg "octicon-person"}}
+						{{svg "octicon-people"}}
 						{{ctx.Locale.Tr "your_profile"}}
 					</a>
 					<a class="item" href="{{AppSubUrl}}/notifications/watching">
-						{{svg "octicon-eye"}}
+						{{svg "octicon-history"}}
 						{{ctx.Locale.Tr "notification.watched"}}
 					</a>
 					<a class="{{if .PageIsUserSettings}}active {{end}}item" href="{{AppSubUrl}}/user/settings">
 						{{svg "octicon-gear"}}
 						{{ctx.Locale.Tr "your_settings"}}
 					</a>
-					{{/* 1.4: the moderation workspace, for moderators and site administrators while
-					     [moderation] ENABLED is on; the badge counts the moderator's own open
-					     cases. No role pill or "Signed in as" here (#386 removed them). */}}
-					{{if and .PageGlobalData (call .PageGlobalData.IsModerator)}}
-						{{$modCount := call .PageGlobalData.GetModeratorOpenCaseCount}}
-						<a id="navbar-moderation" class="{{if .PageIsModeration}}active {{end}}item" href="{{AppSubUrl}}/-/moderation">
-							{{svg "octicon-shield"}}
-							{{ctx.Locale.Tr "moderation.nav"}}
-							{{if $modCount}}<span class="ui small label tw-ml-auto" data-tooltip-content="{{ctx.Locale.Tr "moderation.nav_count" $modCount}}">{{CountFmt $modCount}}</span>{{end}}
-						</a>
-					{{end}}
 					{{/* #386 item 10: no Help entry — it led to the external Gitea docs,
-					     which are not Forkana's documentation */}}
+					     which are not Forkana's documentation (1.4 still draws one) */}}
 					<div class="divider"></div>
 					<a class="item link-action" href data-url="{{AppSubUrl}}/user/logout">
 						{{svg "octicon-sign-out"}}
@@ -183,6 +217,68 @@
 						>{{svg "octicon-trash"}}</button>
 					</form>
 				</div>
+			</div>
+		</div>
+	{{end}}
+
+	{{if $signedIn}}
+		{{/* #538: on a phone, ☰ opens the account drawer of 1.4 (Drawer / Account, 8159:1427)
+		     from the right, over the Overlay (8159:1426). Besides the drawer's entries it lists
+		     the navbar's Change requests, Explore and "Create…", which the phone navbar has no
+		     room for. web_src/js/features/common-page.ts opens and closes it. */}}
+		<div id="navbar-drawer" class="navbar-drawer" hidden>
+			<div class="navbar-drawer-overlay" data-navbar-drawer-close></div>
+			<div class="navbar-drawer-panel" role="dialog" aria-modal="true" aria-label="{{ctx.Locale.Tr "home.nav_menu"}}">
+				<div class="navbar-drawer-header">
+					{{ctx.AvatarUtils.Avatar .SignedUser 40}}
+					<div class="navbar-drawer-who">
+						<span class="navbar-drawer-name">{{.SignedUser.Name}}</span>
+						{{if $isModerator}}{{template "moderation/role_label" .SignedUser}}{{end}}
+					</div>
+					<button type="button" class="navbar-drawer-close" data-navbar-drawer-close aria-label="{{ctx.Locale.Tr "home.nav_menu_close"}}">{{svg "octicon-x"}}</button>
+				</div>
+				<div class="navbar-drawer-divider"></div>
+				{{if $isModerator}}
+					<a class="navbar-drawer-item" href="{{AppSubUrl}}/-/moderation"{{if .PageIsModeration}} aria-current="page"{{end}}>
+						{{svg "octicon-shield-check" 20}}
+						<span class="navbar-drawer-label">{{ctx.Locale.Tr "moderation.nav"}}</span>
+						{{if $modCount}}<span class="moderation-counter" aria-label="{{ctx.Locale.Tr "moderation.nav_count" $modCount}}">{{CountFmt $modCount}}</span>{{end}}
+					</a>
+					<div class="navbar-drawer-divider"></div>
+				{{end}}
+				{{if $showChangeRequests}}
+					<a class="navbar-drawer-item" href="{{AppSubUrl}}/pulls"{{if $crCurrent}} aria-current="page"{{end}}>
+						{{svg "octicon-git-pull-request" 20}}
+						<span class="navbar-drawer-label">{{ctx.Locale.Tr "change_requests_hub.nav"}}</span>
+						{{if $crCount}}<span class="navbar-counter {{if $crUnread}}navbar-counter-primary{{else}}navbar-counter-secondary{{end}}" aria-label="{{ctx.Locale.Tr "change_requests_hub.nav_count" $crCount}}">{{CountFmt $crCount}}</span>{{end}}
+					</a>
+				{{end}}
+				<a class="navbar-drawer-item" href="{{AppSubUrl}}/explore/subjects"{{if .PageIsExplore}} aria-current="page"{{end}}>
+					{{svg "octicon-telescope" 20}}
+					<span class="navbar-drawer-label">{{ctx.Locale.Tr "explore"}}</span>
+				</a>
+				<a class="navbar-drawer-item" href="{{AppSubUrl}}/repo/create">
+					{{svg "octicon-plus" 20}}
+					<span class="navbar-drawer-label">{{ctx.Locale.Tr "create_new"}}</span>
+				</a>
+				<div class="navbar-drawer-divider"></div>
+				<a class="navbar-drawer-item" href="{{.SignedUser.HomeLink}}">
+					{{svg "octicon-people" 20}}
+					<span class="navbar-drawer-label">{{ctx.Locale.Tr "your_profile"}}</span>
+				</a>
+				<a class="navbar-drawer-item" href="{{AppSubUrl}}/notifications/watching">
+					{{svg "octicon-history" 20}}
+					<span class="navbar-drawer-label">{{ctx.Locale.Tr "notification.watched"}}</span>
+				</a>
+				<a class="navbar-drawer-item" href="{{AppSubUrl}}/user/settings"{{if .PageIsUserSettings}} aria-current="page"{{end}}>
+					{{svg "octicon-gear" 20}}
+					<span class="navbar-drawer-label">{{ctx.Locale.Tr "your_settings"}}</span>
+				</a>
+				<div class="navbar-drawer-divider"></div>
+				<a class="navbar-drawer-item link-action" href data-url="{{AppSubUrl}}/user/logout">
+					{{svg "octicon-sign-out" 20}}
+					<span class="navbar-drawer-label">{{ctx.Locale.Tr "sign_out"}}</span>
+				</a>
 			</div>
 		</div>
 	{{end}}

@@ -1,0 +1,4 @@
+{{/* #538: the role beside the name of a moderator or site administrator (Figma Label
+     7818:94077 on 1.4, 8159:1559, and on the Moderation header, 8703:28227). Takes the
+     signed-in user. */}}
+<span class="moderation-role-label">{{if .IsAdmin}}{{ctx.Locale.Tr "moderation.role.admin"}}{{else}}{{ctx.Locale.Tr "moderation.role.moderator"}}{{end}}</span>

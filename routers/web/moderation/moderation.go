@@ -18,8 +18,9 @@ import (
 )
 
 const (
-	tplQueue templates.TplName = "moderation/queue"
-	tplCase  templates.TplName = "moderation/case"
+	tplQueue   templates.TplName = "moderation/queue"
+	tplCase    templates.TplName = "moderation/case"
+	tplSection templates.TplName = "moderation/section"
 )
 
 // RequireEnabled answers 404 while moderation is off, before anything else (signing in
@@ -49,8 +50,22 @@ func RequireModerator(ctx *context.Context) {
 // Queue renders the moderation queue (placeholder).
 func Queue(ctx *context.Context) {
 	ctx.Data["Title"] = ctx.Tr("moderation.title")
+	ctx.Data["ModerationSection"] = "queue"
 	ctx.HTML(http.StatusOK, tplQueue)
 }
+
+// section renders a workspace section that Story 1 shows without content (#538): the
+// sidebar with the section current, and its title.
+func section(ctx *context.Context, name, titleKey string) {
+	ctx.Data["Title"] = ctx.Tr(titleKey)
+	ctx.Data["ModerationSection"] = name
+	ctx.HTML(http.StatusOK, tplSection)
+}
+
+func Messages(ctx *context.Context)   { section(ctx, "messages", "moderation.messages") }
+func AuditLog(ctx *context.Context)   { section(ctx, "audit", "moderation.audit_log") }
+func Guidelines(ctx *context.Context) { section(ctx, "guidelines", "moderation.guidelines") }
+func Settings(ctx *context.Context)   { section(ctx, "settings", "moderation.settings") }
 
 // Case renders one case (placeholder). It answers 404 for an index that isn't a case of the
 // cases repository.
@@ -76,6 +91,7 @@ func Case(ctx *context.Context) {
 	}
 	ctx.Data["Title"] = ctx.Tr("moderation.case.title", issue.Index)
 	ctx.Data["CaseIndex"] = issue.Index
+	ctx.Data["ModerationSection"] = "queue"
 
 	// Placeholder for the case review (1.6): the reported passage, highlighted.
 	passage, err := moderation_service.RenderCasePassage(ctx, c)

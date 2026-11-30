@@ -60,10 +60,59 @@ export function initPageShowBfcacheReload() {
   });
 }
 
+// #538: signed in, the phone's ☰ opens the account drawer (#navbar-drawer) instead of
+// unfolding the navbar. It closes on its ×, the overlay, Escape, and when the window grows
+// past the phone width (the drawer is phone-only).
+function initHeadNavbarDrawer(btn: HTMLElement, drawer: HTMLElement) {
+  const phone = window.matchMedia('(max-width: 767.98px)');
+  const close = () => {
+    if (drawer.hidden) return;
+    drawer.hidden = true;
+    document.documentElement.classList.remove('navbar-drawer-open');
+    btn.setAttribute('aria-expanded', 'false');
+    btn.focus();
+  };
+  btn.addEventListener('click', () => {
+    drawer.hidden = false;
+    document.documentElement.classList.add('navbar-drawer-open');
+    btn.setAttribute('aria-expanded', 'true');
+    drawer.querySelector<HTMLElement>('.navbar-drawer-close').focus();
+  });
+  for (const el of drawer.querySelectorAll('[data-navbar-drawer-close]')) {
+    el.addEventListener('click', close);
+  }
+  drawer.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      close();
+      return;
+    }
+    if (e.key !== 'Tab') return;
+    // a modal dialog: Tab cycles through the drawer's own links and buttons
+    const focusables = drawer.querySelectorAll<HTMLElement>('a[href], button');
+    const first = focusables[0], last = focusables[focusables.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  });
+  phone.addEventListener('change', () => {
+    if (!phone.matches) close();
+  });
+}
+
 export function initHeadNavbarContentToggle() {
   const navbar = document.querySelector('#navbar');
-  const btn = document.querySelector('#navbar-expand-toggle');
+  const btn = document.querySelector<HTMLElement>('#navbar-expand-toggle');
   if (!navbar || !btn) return;
+
+  const drawer = document.querySelector<HTMLElement>('#navbar-drawer');
+  if (drawer) {
+    initHeadNavbarDrawer(btn, drawer);
+    return;
+  }
 
   btn.addEventListener('click', () => {
     const isExpanded = btn.classList.contains('active');

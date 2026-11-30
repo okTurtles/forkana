@@ -32,12 +32,6 @@ async function expect_normal(item: Locator) {
   await expect(item).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 }
 
-// on a phone the items are in the menu, where the current page is bold too
-async function open_page(page: Page, url: string, isMobile: boolean) {
-  await page.goto(url);
-  if (isMobile) await page.locator('#navbar-expand-toggle').click();
-}
-
 // focus with the keyboard, so that it is :focus-visible. WebKit on macOS doesn't Tab to
 // links by default: there, a key press then focus() is a keyboard focus too.
 async function keyboard_focus(page: Page, item: Locator, browserName: string) {
@@ -57,23 +51,25 @@ test.describe('Navbar (#532)', () => {
   });
 
   test('the current page is bold, without a line or a background', async ({browser, isMobile}, workerInfo) => {
+    // eslint-disable-next-line playwright/no-skipped-test
+    test.skip(isMobile, 'a phone lists them in the account drawer (account-drawer.test.e2e.ts)');
     const context = await load_logged_in_context(browser, workerInfo, 'user2');
     const page = await context.newPage();
     const changeRequests = page.locator('#navbar-change-requests');
     const label = changeRequests.locator('.navbar-item-label');
     const explore = page.locator('#navbar-explore');
-    await open_page(page, '/pulls', isMobile);
+    await page.goto('/pulls');
     await expect(changeRequests).toHaveCSS('border-radius', '6px');
     await expect(label).toHaveText('Change requests');
     await expect_current(changeRequests, label);
     await expect_normal(explore);
 
-    await open_page(page, '/explore/subjects', isMobile);
+    await page.goto('/explore/subjects');
     await expect_current(explore);
     await expect_normal(changeRequests);
 
     // any other page: no current page
-    await open_page(page, '/user/settings', isMobile);
+    await page.goto('/user/settings');
     await expect_normal(changeRequests);
     await expect_normal(explore);
     await context.close();
