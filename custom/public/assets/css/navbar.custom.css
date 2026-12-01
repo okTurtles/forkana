@@ -21,12 +21,17 @@
   border: 1px solid var(--color-secondary, #d1d5db);
 }
 
-/* Item 21: the profile menu matches the layout — an unframed white card with
-   a soft shadow rather than a bordered light-grey Fomantic menu. */
+/* Item 21: the profile menu matches the layout — a white card with a soft shadow
+   rather than a light-grey Fomantic menu. #538 (Figma 1.4, ActionMenu / Account
+   8159:1554): 272px, 12px corners, 8px above and below its entries, a 1px #d1d9e0 70%
+   border and the overlay shadow. */
 #navbar .ui.dropdown .menu.user-menu {
-  background: var(--color-nav-bg);
-  border: none;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+  width: 272px;
+  padding: 8px 0;
+  background: var(--color-body); /* #ffffff, as the navbar (--color-nav-bg is #f6f7fa) */
+  border: 1px solid var(--color-card-border);
+  border-radius: 12px;
+  box-shadow: 0 6px 18px #25292e1f, 0 6px 12px -3px #25292e0a;
   /* #421 item 6: the card opens BELOW the navbar's bottom border, 4px under it,
      as the layout draws it, instead of over it. The menu hangs from the dropdown
      item, which is centred in the navbar's row inside its vertical padding: from
@@ -44,13 +49,6 @@
   #navbar.navbar-menu-open {
     --navbar-user-menu-offset: calc(var(--navbar-menu-open-padding-bottom) + 1px + 4px);
   }
-}
-
-/* Hovered entries run edge to edge but keep rounded corners, matching the
-   card's own radius so the first and last item never poke square corners out
-   of it. */
-#navbar .ui.dropdown .menu.user-menu > .item {
-  border-radius: 8px;
 }
 
 /* ── #532: the states of the navbar's items ───────────────────────────────
@@ -181,6 +179,331 @@
 }
 
 #navbar-change-requests .navbar-counter-primary {
+  background: var(--color-counter-primary-bg);
+  color: var(--color-counter-primary-fg);
+}
+
+/* ── #538: the account menu's entries (Figma 1.4, ActionMenu / Account 8159:1554) ──
+   36px rows inset 8px from the card's sides: 8px 12px, 6px corners, a 16px muted icon
+   12px before an Inter 14/20 label. Dividers have 8px above and below. A moderator's
+   menu opens with "Signed in as" (Inter 12/16 muted), the name (Inter 600 14/20) and the
+   role (8px apart), then Moderation in the primary colour, semibold, with its counter. */
+#navbar .ui.dropdown .menu.user-menu > .item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: auto;
+  min-height: 36px;
+  margin: 0 8px;
+  padding: 8px 12px !important; /* Fomantic's dropdown item padding is !important */
+  border-radius: 6px !important;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-text-primary);
+}
+
+#navbar .ui.dropdown .menu.user-menu > .item > .svg {
+  margin: 0;
+  color: var(--color-muted-text);
+}
+
+#navbar .ui.dropdown .menu.user-menu > .divider {
+  margin: 8px 0;
+  border-top: 1px solid var(--color-card-border);
+}
+
+#navbar .ui.dropdown .menu.user-menu > .user-menu-header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 8px 16px 12px; /* 8159:1555 */
+  text-transform: none;
+}
+
+#navbar .user-menu-signed-in {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: var(--font-weight-normal);
+  color: var(--color-muted-text);
+}
+
+#navbar .user-menu-who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#navbar .user-menu-name {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+#navbar .ui.dropdown .menu.user-menu > .item.user-menu-moderation,
+#navbar .ui.dropdown .menu.user-menu > .item.user-menu-moderation > .svg {
+  color: var(--color-primary);
+}
+
+#navbar .ui.dropdown .menu.user-menu > .item.user-menu-moderation {
+  font-weight: var(--font-weight-semibold);
+}
+
+#navbar .user-menu-moderation .user-menu-label {
+  flex: 1;
+}
+
+/* ── #538: the Moderation header (Figma 1.5, Header / Moderation 8703:28200) ──
+   64px tall, 48px from the window's sides. After the logo, 24px on, the "Area marker":
+   a 1×20 #d1d9e0 divider, 12px, "Moderation" in Inter 600 16/24. On the right the bell
+   and, 24px on, the account: avatar 32, name (Inter 600 14/20), role and a 16px ⌄, 8px
+   apart. No Change requests, Explore or "+" here. */
+#navbar.navbar-moderation .navbar-area-marker {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+#navbar.navbar-moderation .navbar-area-marker::before {
+  content: "";
+  width: 1px;
+  height: 20px;
+  background: var(--color-border-light);
+}
+
+@media (min-width: 768px) {
+  /* the ⌄ ends 48px from the right edge: the dropdown item's own right padding is
+     --navbar-dropdown-padding-right */
+  #navbar.navbar-moderation {
+    min-height: 64px;
+    padding: 0 calc(48px - var(--navbar-dropdown-padding-right)) 0 calc(48px - var(--navbar-item-padding-x));
+  }
+
+  #navbar.navbar-moderation #navbar-logo {
+    min-width: 0;
+    margin-right: calc(24px - var(--navbar-item-gap) - var(--navbar-item-padding-x));
+  }
+
+  /* the bell's 16px icon ends 24px before the avatar: the bell item's 8px padding,
+     then 16px; the account item has no left padding */
+  #navbar.navbar-moderation .navbar-right {
+    gap: 16px;
+  }
+
+  #navbar.navbar-moderation .navbar-account {
+    padding-left: 0;
+  }
+
+  #navbar.navbar-moderation .navbar-account > .text {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  #navbar.navbar-moderation .navbar-account .ui.avatar {
+    width: 32px;
+    height: 32px;
+    max-height: none;
+    margin: 0;
+    border-color: color-mix(in srgb, var(--color-text-primary) 15%, transparent);
+  }
+
+  #navbar.navbar-moderation .navbar-account-name {
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-text-primary);
+  }
+}
+
+/* On a phone (8703:28876, 8703:28877) the logo keeps its 22px mark, then the marker:
+   10px, an 1×18 divider, 10px, "Moderation". */
+@media (max-width: 767.98px) {
+  #navbar.navbar-moderation #navbar-logo img {
+    width: 22px;
+    object-fit: cover;
+    object-position: left;
+  }
+
+  #navbar.navbar-moderation .navbar-area-marker {
+    gap: 10px;
+    margin-right: auto;
+  }
+
+  #navbar.navbar-moderation .navbar-area-marker::before {
+    height: 18px;
+  }
+}
+
+/* ── #538: the phone's account drawer (Figma 1.4 mobile, Drawer / Account 8159:1427) ─
+   304px from the right edge, full height, 16px 8px inside, over the dialogs' backdrop
+   (#c8d1da 40%, Overlay 8159:1426). Header (8159:1428): avatar 40, name (Inter 600
+   14/17) above the role, 12px apart, and a 28px close IconButton; 12px under it. Rows
+   (NavList.Item 8159:1436): 40px, 10px 8px, 6px corners, a 20px muted icon 8px before
+   an Inter 14/20 label, a counter at the end. The current page has the grey of
+   "currentSelection" and the 4×24 primary indicator 8px left of the row. Dividers: 1px
+   with 8px above and below. */
+.navbar-drawer {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+}
+
+.navbar-drawer[hidden] {
+  display: none;
+}
+
+html.navbar-drawer-open {
+  overflow: hidden;
+}
+
+.navbar-drawer-overlay {
+  position: absolute;
+  inset: 0;
+  background: var(--color-dialog-backdrop);
+}
+
+.navbar-drawer-panel {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(304px, 100%);
+  padding: 16px 8px;
+  overflow-y: auto;
+  background: var(--color-body);
+}
+
+.navbar-drawer-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 0 12px 8px;
+}
+
+.navbar-drawer-header .ui.avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--color-text-primary) 15%, transparent);
+}
+
+.navbar-drawer-who {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  margin-right: auto;
+}
+
+.navbar-drawer-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  line-height: 17px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.navbar-drawer-close {
+  display: flex;
+  flex-shrink: 0;
+  padding: 6px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--color-muted-text);
+  cursor: pointer;
+}
+
+.navbar-drawer-close:hover {
+  background: var(--color-nav-hover-bg);
+}
+
+/* the navbar items' focus ring (Button focus 30258:5996) */
+.navbar-drawer-close:focus-visible,
+.navbar-drawer-item:focus-visible {
+  outline: 2px solid var(--color-button-focus-ring);
+  outline-offset: -2px;
+}
+
+.navbar-drawer-divider {
+  flex-shrink: 0;
+  height: 1px;
+  margin: 8px 0;
+  background: var(--color-card-border);
+}
+
+.navbar-drawer-item {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 10px 8px;
+  border-radius: 6px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-text-primary);
+}
+
+.navbar-drawer-item:hover {
+  background: var(--color-nav-hover-bg);
+  color: var(--color-text-primary);
+}
+
+.navbar-drawer-item > .svg {
+  flex-shrink: 0;
+  color: var(--color-muted-text);
+}
+
+.navbar-drawer-label {
+  flex: 1;
+}
+
+.navbar-drawer-item[aria-current="page"] {
+  background: var(--color-nav-hover-bg);
+}
+
+.navbar-drawer-item[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  left: -8px;
+  width: 4px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--color-primary);
+}
+
+.navbar-drawer .navbar-counter {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 9999px;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: var(--font-weight-semibold);
+}
+
+.navbar-drawer .navbar-counter-secondary {
+  background: color-mix(in srgb, var(--color-button-text-disabled) 12%, transparent);
+  color: var(--color-text-primary);
+}
+
+.navbar-drawer .navbar-counter-primary {
   background: var(--color-counter-primary-bg);
   color: var(--color-counter-primary-fg);
 }

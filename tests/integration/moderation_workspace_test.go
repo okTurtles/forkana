@@ -85,14 +85,47 @@ func TestModerationWorkspace(t *testing.T) {
 			s.MakeRequest(t, NewRequest(t, "GET", "/-/moderation/cases/999"), http.StatusNotFound)
 		}
 
+		// #538: the account menu and the phone drawer show the role and Moderation, with
+		// the count of the moderator's own open cases
 		doc := NewHTMLParser(t, moderatorSession.MakeRequest(t, NewRequest(t, "GET", "/"), http.StatusOK).Body)
 		entry := doc.Find("#navbar-moderation")
 		require.Equal(t, 1, entry.Length())
-		assert.Equal(t, "1", entry.Find(".label").Text(), "the moderator's open cases")
+		assert.Equal(t, "1", entry.Find(".moderation-counter").Text(), "the moderator's open cases")
+		assert.Equal(t, "Moderator", doc.Find(".user-menu-header .moderation-role-label").Text())
+		assert.Equal(t, "Moderator", doc.Find("#navbar-drawer .moderation-role-label").Text())
+		drawerEntry := doc.Find(`#navbar-drawer a[href="/-/moderation"]`)
+		require.Equal(t, 1, drawerEntry.Length())
+		assert.Equal(t, "1", drawerEntry.Find(".moderation-counter").Text())
+		assert.Zero(t, doc.Find(".navbar-moderation").Length(), "the Moderation header is for the workspace")
 
 		doc = NewHTMLParser(t, adminSession.MakeRequest(t, NewRequest(t, "GET", "/"), http.StatusOK).Body)
 		entry = doc.Find("#navbar-moderation")
 		require.Equal(t, 1, entry.Length())
-		assert.Zero(t, entry.Find(".label").Length(), "no badge without assigned cases")
+		assert.Zero(t, entry.Find(".moderation-counter").Length(), "no badge without assigned cases")
+		assert.Equal(t, "Admin", doc.Find(".user-menu-header .moderation-role-label").Text())
+
+		doc = NewHTMLParser(t, outsiderSession.MakeRequest(t, NewRequest(t, "GET", "/"), http.StatusOK).Body)
+		assert.Zero(t, doc.Find(".user-menu-header, .moderation-role-label").Length())
+		assert.Equal(t, 1, doc.Find("#navbar-drawer").Length(), "every signed-in user has the drawer")
+		assert.Zero(t, doc.Find(`#navbar-drawer a[href="/-/moderation"]`).Length())
+
+		// the workspace: the Moderation header and the sidebar, the section current
+		for _, section := range []struct{ path, title string }{
+			{"/-/moderation", "Queue"},
+			{"/-/moderation/messages", "Messages"},
+			{"/-/moderation/audit", "Audit log"},
+			{"/-/moderation/guidelines", "Moderator guidelines"},
+			{"/-/moderation/settings", "Settings"},
+		} {
+			outsiderSession.MakeRequest(t, NewRequest(t, "GET", section.path), http.StatusNotFound)
+			doc = NewHTMLParser(t, moderatorSession.MakeRequest(t, NewRequest(t, "GET", section.path), http.StatusOK).Body)
+			assert.Equal(t, 1, doc.Find("#navbar.navbar-moderation").Length(), section.path)
+			assert.Zero(t, doc.Find("#navbar-change-requests, #navbar-explore").Length(), section.path)
+			current := doc.Find(`.moderation-sidebar a[aria-current="page"]`)
+			require.Equal(t, 1, current.Length(), section.path)
+			assert.Equal(t, section.path, current.AttrOr("href", ""))
+			assert.Equal(t, section.title, current.Find(".moderation-sidebar-label").Text())
+			assert.Equal(t, "1", doc.Find(`.moderation-sidebar a[href="/-/moderation"] .moderation-counter`).Text(), section.path)
+		}
 	})
 }

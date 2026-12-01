@@ -12,3 +12,134 @@
   background: var(--color-primary-alpha-20);
   box-shadow: -4px 0 0 var(--color-primary);
 }
+
+/* #538: the role of a moderator or site administrator (Figma Label 7818:94077): an
+   outlined pill in the primary colour, 1px 7px, Inter 600 12/18. */
+.moderation-role-label {
+  display: inline-flex;
+  flex-shrink: 0;
+  padding: 0 7px;
+  border: 1px solid var(--color-primary);
+  border-radius: 100px;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-primary);
+}
+
+/* #538: the count of a moderator's open cases (CounterLabel 8359:234530, secondary): a
+   20px pill, 0 6px, #818b98 at 12%, Inter 600 12/18. */
+.moderation-counter {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--color-button-text-disabled) 12%, transparent);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+/* #538: the workspace (Figma 1.5 "Body" 8703:28229). A 240px #f6f8fa sidebar, 24px 16px
+   inside, items 2px apart; the section beside it, 32px 48px 48px inside. Sidebar items
+   (NavList.Item 8703:28231): 32px, 6px 8px, 6px corners, a 20px muted icon 8px before
+   an Inter 14/20 label, the counter at the end; the current one has the grey of
+   "currentSelection" and the 4×24 primary indicator 8px left of the item. A phone has
+   no sidebar (1.5 mobile 8703:28875): the section starts 16px from the edges. */
+/* the sidebar runs down to the window's bottom: the footer starts below it */
+.page-content.moderation > .moderation-workspace:first-child {
+  display: flex;
+  min-height: calc(100vh - 64px);
+  margin-top: 0;
+}
+
+.moderation-sidebar {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 2px;
+  width: 240px;
+  padding: 24px 16px;
+  background: var(--color-surface-muted);
+}
+
+.moderation-sidebar-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-text-primary);
+}
+
+.moderation-sidebar-item:hover {
+  background: var(--color-nav-hover-bg);
+  color: var(--color-text-primary);
+}
+
+/* the navbar items' focus ring (Button focus 30258:5996) */
+.moderation-sidebar-item:focus-visible {
+  outline: 2px solid var(--color-button-focus-ring);
+  outline-offset: -2px;
+}
+
+.moderation-sidebar-item > .svg {
+  flex-shrink: 0;
+  color: var(--color-muted-text);
+}
+
+.moderation-sidebar-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.moderation-sidebar-item[aria-current="page"] {
+  background: var(--color-nav-hover-bg);
+}
+
+.moderation-sidebar-item[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: -8px;
+  width: 4px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--color-primary);
+}
+
+.moderation-main {
+  flex: 1;
+  min-width: 0;
+  padding: 32px 48px 48px;
+}
+
+.moderation-title {
+  margin: 0 0 16px;
+  font-size: 20px;
+  line-height: 32px;
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text-primary);
+}
+
+@media (max-width: 767.98px) {
+  .moderation-sidebar {
+    display: none;
+  }
+
+  .moderation-main {
+    padding: 16px;
+  }
+}
