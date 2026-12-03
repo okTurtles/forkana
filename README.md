@@ -180,6 +180,18 @@ $ TEST_MINIO_ENDPOINT=localhost:9000 TEST_PGSQL_HOST=localhost:5432 TEST_PGSQL_D
 
 For deploying Forkana to a server for private preview, see the [Deployment Guide](docker/forkana/DEPLOYMENT_GUIDE.md).
 
+#### Enabling moderation
+
+Moderation is off by default: its pages answer 404 and no Moderation menu entry or Report action shows. To turn it on:
+
+1. Set `ENABLED = true` in the `[moderation]` section of `app.ini` (or `GITEA__moderation__ENABLED=true` in the container's environment) and restart Forkana. The other settings of the section are documented in [`custom/conf/app.example.ini`](custom/conf/app.example.ini).
+2. Run `gitea admin moderation setup` (inside the container on a server). It creates the moderation organization, its moderators team, the private cases repository and its labels. It is safe to run again, for example after an upgrade adds labels; `--dry-run` only reports what it would create.
+3. Add moderators to the `moderators` team of the `forkana-moderation` organization. Site administrators are moderators already.
+
+Never block a user from the moderation organization, or that user's reports fail. If more than one Forkana process serves the instance, set `[global_lock] SERVICE_TYPE = redis`, or two reports arriving at once can open two cases for one article.
+
+For the commands on a server deployed with the Deployment Guide, see its [Enabling Moderation](docker/forkana/DEPLOYMENT_GUIDE.md#enabling-moderation) section.
+
 # Gitea
 
 Forkana is forked from [go-gitea/gitea](https://github.com/go-gitea/gitea).
