@@ -244,3 +244,74 @@ func partTitle(ctx context.Context, repo *repo_model.Repository, section string)
 	}
 	return title, nil
 }
+
+// The kinds of part a report can be about.
+const (
+	PartIntro   = "intro"
+	PartSection = "section"
+	PartWhole   = "whole"
+)
+
+// ArticlePart is one choice of the report form's "Which part?" field.
+type ArticlePart struct {
+	// ID is what a report sends as its section: a heading id, SectionIntro, or
+	// SectionWholeArticle ("") for the whole article.
+	ID    string `json:"id"`
+	Kind  string `json:"kind"`
+	Title string `json:"title"` // the heading's text; "" for the introduction and the whole article
+}
+
+// ArticleParts returns the parts of an article a report can be about, in article order: the
+// introduction (only when there is a block before the first heading), each heading, then the
+// whole article. A section report is checked against the same list, so whatever the form
+// offers is accepted. A heading whose id is too long to be a case key is left out; the whole
+// article can still be reported.
+func ArticleParts(blocks []markdown.SourceBlock) []ArticlePart {
+	var parts []ArticlePart
+	for _, b := range blocks {
+		if b.SectionAnchor == "" {
+			parts = append(parts, ArticlePart{ID: moderation_model.SectionIntro, Kind: PartIntro})
+			break
+		}
+	}
+	seen := map[string]bool{}
+	for _, b := range blocks {
+		if b.Kind != "heading" || b.SectionAnchor == "" || seen[b.SectionAnchor] || checkSectionAnchor(b.SectionAnchor) != nil {
+			continue
+		}
+		seen[b.SectionAnchor] = true
+		parts = append(parts, ArticlePart{ID: b.SectionAnchor, Kind: PartSection, Title: headingTitle(blocks, b.SectionAnchor)})
+	}
+	return append(parts, ArticlePart{ID: moderation_model.SectionWholeArticle, Kind: PartWhole})
+}
+
+// ArticleFormParts returns the parts of the article at a commit, and that commit: sha, or the
+// head of the default branch when sha is "". A commit that isn't a full id or isn't in the
+// article's repository is an invalid report.
+func ArticleFormParts(ctx context.Context, repo *repo_model.Repository, sha string) (string, []ArticlePart, error) {
+	var raw []byte
+	if sha != "" {
+		if !isFullCommitID(sha) {
+			return "", nil, invalid("commit must be a full commit ID")
+		}
+		var err error
+		if raw, _, err = readArticleAt(ctx, repo, sha); err != nil {
+			return "", nil, err
+		}
+	} else {
+		gitRepo, err := gitrepo.OpenRepository(ctx, repo)
+		if err != nil {
+			return "", nil, fmt.Errorf("open repository: %w", err)
+		}
+		defer gitRepo.Close()
+		commit, err := gitRepo.GetBranchCommit(repo.DefaultBranch)
+		if err != nil {
+			return "", nil, fmt.Errorf("get the article's %s: %w", repo.DefaultBranch, err)
+		}
+		if raw, _, err = readArticleOf(commit); err != nil {
+			return "", nil, err
+		}
+		sha = commit.ID.String()
+	}
+	return sha, ArticleParts(markdown.SourceBlocks(ctx, raw)), nil
+}
