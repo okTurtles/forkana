@@ -718,4 +718,53 @@ func TestModerationReportSection(t *testing.T) {
 			get(t, formURL, http.StatusNotFound)
 		})
 	})
+
+	t.Run("ResponseFields", func(t *testing.T) {
+		early := moderation_service.ArticlePart{ID: earlyLife, Kind: moderation_service.PartSection, Title: "Early life"}
+
+		token := uuid.NewString()
+		body := section(token, earlyLife, reportReason{"no-source", "Undated claims."}, reportReason{"doxxing", "A phone number."})
+		first := post(t, readerSession, body, http.StatusOK)
+		assert.Equal(t, "filed", first.Status)
+		assert.Equal(t, early, first.Part)
+		assert.Equal(t, []string{"no-source", "doxxing"}, first.Opened)
+		assert.Empty(t, first.Joined)
+
+		joined := post(t, otherSession, section(uuid.NewString(), earlyLife, reportReason{"no-source", "No source."}), http.StatusOK)
+		assert.Equal(t, early, joined.Part)
+		assert.Empty(t, joined.Opened)
+		assert.Equal(t, []string{"no-source"}, joined.Joined)
+
+		// a retry answers what the first send did, even though another reader joined since
+		again := post(t, readerSession, body, http.StatusOK)
+		assert.Equal(t, "existing", again.Status)
+		assert.Equal(t, early, again.Part)
+		assert.ElementsMatch(t, first.Opened, again.Opened)
+		assert.Empty(t, again.Joined)
+		retried := post(t, otherSession, section(uuid.NewString(), earlyLife, reportReason{"no-source", "Again."}), http.StatusOK)
+		assert.Equal(t, "already_reported", retried.Status)
+		assert.Equal(t, early, retried.Part, "the part is there when nothing was filed")
+		assert.Empty(t, retried.Opened)
+		assert.Empty(t, retried.Joined)
+
+		whole := post(t, readerSession, reportBody{
+			ClientToken: uuid.NewString(), Anchor: "whole",
+			Reasons: []reportReason{{"adult-sexual-content", "Explicit images."}},
+		}, http.StatusOK)
+		assert.Equal(t, moderation_service.ArticlePart{ID: moderation_model.SectionWholeArticle, Kind: moderation_service.PartWhole}, whole.Part)
+		assert.Equal(t, []string{"adult-sexual-content"}, whole.Opened)
+
+		intro := post(t, readerSession, section(uuid.NewString(), moderation_model.SectionIntro, reportReason{"illegal-in-region", "Not allowed here."}), http.StatusOK)
+		assert.Equal(t, moderation_service.ArticlePart{ID: moderation_model.SectionIntro, Kind: moderation_service.PartIntro}, intro.Part)
+
+		// the retry of a joined report says joined
+		joinedToken := uuid.NewString()
+		joinBody := section(joinedToken, earlyLife, reportReason{"doxxing", "The same phone number."})
+		joinedFirst := post(t, otherSession, joinBody, http.StatusOK)
+		assert.Equal(t, []string{"doxxing"}, joinedFirst.Joined)
+		joinedAgain := post(t, otherSession, joinBody, http.StatusOK)
+		assert.Equal(t, "existing", joinedAgain.Status)
+		assert.Equal(t, []string{"doxxing"}, joinedAgain.Joined)
+		assert.Empty(t, joinedAgain.Opened)
+	})
 }

@@ -85,6 +85,12 @@ type ReportResult struct {
 	// Filed are the reasons this call filed; Repeated those dropped by the duplicate rule.
 	Filed    []moderation_model.Reason
 	Repeated []moderation_model.Reason
+	// Opened and Joined split Filed: the reasons whose case this submission opened, and those
+	// that went into a case already open.
+	Opened []moderation_model.Reason
+	Joined []moderation_model.Reason
+	// Part is the part of the article the report is on.
+	Part ArticlePart
 }
 
 // ErrInvalidReport is returned (wrapped, with what is wrong) for input that can't be filed.
@@ -152,7 +158,7 @@ func SubmitReport(ctx context.Context, in ReportInput) (*ReportResult, error) {
 	var result *ReportResult
 	var indexIssueIDs []int64
 	err = db.WithTx(ctx, func(ctx context.Context) error {
-		result, indexIssueIDs = &ReportResult{}, nil
+		result, indexIssueIDs = &ReportResult{Part: reportedPart(section, anchor.sectionTitle)}, nil
 
 		// The open case of each ticked reason, if any, and the reasons to file.
 		cases := make(map[moderation_model.Reason]*moderation_model.Case, len(in.Reasons))
@@ -198,6 +204,11 @@ func SubmitReport(ctx context.Context, in ReportInput) (*ReportResult, error) {
 		for _, r := range in.Reasons {
 			if !slices.Contains(result.Filed, r.Reason) {
 				continue
+			}
+			if cases[r.Reason] == nil {
+				result.Opened = append(result.Opened, r.Reason)
+			} else {
+				result.Joined = append(result.Joined, r.Reason)
 			}
 			c, caseIssue, err := loadOrCreateCase(ctx, casesRepo, in, cases[r.Reason], section, anchor.sectionTitle, r.Reason, labels)
 			if err != nil {
@@ -292,11 +303,40 @@ func existingSubmission(ctx context.Context, in ReportInput) (*ReportResult, err
 	if err != nil {
 		return nil, err
 	}
-	filed := make([]moderation_model.Reason, len(reports))
+	result := &ReportResult{Submission: sub, Existing: true}
+	caseIDs := make([]int64, len(reports))
 	for i, r := range reports {
-		filed[i] = r.Reason
+		result.Filed = append(result.Filed, r.Reason)
+		caseIDs[i] = r.CaseIssueID
 	}
-	return &ReportResult{Submission: sub, Existing: true, Filed: filed}, nil
+	if len(reports) == 0 {
+		// a submission always has a report; answer what is known rather than fail a retry
+		result.Part = reportedPart(caseSection(sub.AnchorStatus, sub.SectionAnchor), "")
+		return result, nil
+	}
+	cases, err := moderation_model.GetCasesByIssueIDs(ctx, caseIDs)
+	if err != nil {
+		return nil, fmt.Errorf("get the submission's cases: %w", err)
+	}
+	firsts, err := moderation_model.FirstReportSubmissionIDs(ctx, caseIDs)
+	if err != nil {
+		return nil, fmt.Errorf("find who opened the submission's cases: %w", err)
+	}
+	// The reports are on one part, unless a moderator has moved one since (Change part): the
+	// part is where they are now.
+	if c := cases[reports[0].CaseIssueID]; c != nil {
+		result.Part = reportedPart(c.SectionAnchor, c.SectionTitle)
+	} else {
+		result.Part = reportedPart(caseSection(sub.AnchorStatus, sub.SectionAnchor), "")
+	}
+	for _, r := range reports {
+		if firsts[r.CaseIssueID] == sub.ID {
+			result.Opened = append(result.Opened, r.Reason)
+		} else {
+			result.Joined = append(result.Joined, r.Reason)
+		}
+	}
+	return result, nil
 }
 
 type resolvedAnchor struct {

@@ -39,12 +39,17 @@ type ReportRequest struct {
 }
 
 // ReportResponse is the answer: Status is "filed", "existing" (the token was already used) or
-// "already_reported" (every reason is a repeat; nothing was written).
+// "already_reported" (every reason is a repeat; nothing was written). Part is the part of the
+// article the report is on, for every status; Opened and Joined split Filed into the reasons
+// that opened a case and those that joined one already open, for the confirmation (#517).
 type ReportResponse struct {
-	Status       string   `json:"status"`
-	SubmissionID int64    `json:"submission_id,omitempty"`
-	Filed        []string `json:"filed"`
-	Repeated     []string `json:"repeated"`
+	Status       string                         `json:"status"`
+	SubmissionID int64                          `json:"submission_id,omitempty"`
+	Part         moderation_service.ArticlePart `json:"part"`
+	Filed        []string                       `json:"filed"`
+	Repeated     []string                       `json:"repeated"`
+	Opened       []string                       `json:"opened"`
+	Joined       []string                       `json:"joined"`
 }
 
 func reasonStrings(reasons []moderation_model.Reason) []string {
@@ -112,7 +117,13 @@ func ReportArticle(ctx *context.Context) {
 		return
 	}
 
-	resp := ReportResponse{Filed: reasonStrings(result.Filed), Repeated: reasonStrings(result.Repeated)}
+	resp := ReportResponse{
+		Part:     result.Part,
+		Filed:    reasonStrings(result.Filed),
+		Repeated: reasonStrings(result.Repeated),
+		Opened:   reasonStrings(result.Opened),
+		Joined:   reasonStrings(result.Joined),
+	}
 	switch {
 	case result.Existing:
 		resp.Status = "existing"

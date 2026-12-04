@@ -153,6 +153,16 @@ func GetCase(ctx context.Context, issueID int64) (*Case, error) {
 	return c, nil
 }
 
+// GetCasesByIssueIDs returns the cases of the case issues, by issue id. An id that isn't a case
+// is left out.
+func GetCasesByIssueIDs(ctx context.Context, issueIDs []int64) (map[int64]*Case, error) {
+	cases := make(map[int64]*Case, len(issueIDs))
+	if len(issueIDs) == 0 {
+		return cases, nil
+	}
+	return cases, db.GetEngine(ctx).In("issue_id", issueIDs).Find(&cases)
+}
+
 // openCasesOfRepo selects the open cases of a repository target; the query joins issue. Only
 // cases in the current cases repository count: after [moderation] REPO is changed and setup
 // run again, the cases left in the old one are out of the workspace, so a new report opens a

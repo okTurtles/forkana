@@ -315,3 +315,16 @@ func ArticleFormParts(ctx context.Context, repo *repo_model.Repository, sha stri
 	}
 	return sha, ArticleParts(markdown.SourceBlocks(ctx, raw)), nil
 }
+
+// reportedPart is the part a case key stands for: the whole article, the introduction, or the
+// section whose heading title is given.
+func reportedPart(section, title string) ArticlePart {
+	switch section {
+	case moderation_model.SectionWholeArticle:
+		return ArticlePart{ID: section, Kind: PartWhole}
+	case moderation_model.SectionIntro:
+		return ArticlePart{ID: section, Kind: PartIntro}
+	default:
+		return ArticlePart{ID: section, Kind: PartSection, Title: title}
+	}
+}
