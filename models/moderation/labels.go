@@ -78,7 +78,7 @@ const (
 )
 
 // ReasonInfo is what the report form needs of a reason: its group, and the key of its name and
-// description in the locale (report.<LocaleKey>.name and .description).
+// description in the locale (help.report.<LocaleKey>.name and .description).
 type ReasonInfo struct {
 	Reason    Reason
 	Group     ReasonGroup

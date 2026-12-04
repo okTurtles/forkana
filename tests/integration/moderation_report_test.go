@@ -654,4 +654,68 @@ func TestModerationReportSection(t *testing.T) {
 		require.NotNil(t, whole)
 		assert.NotEqual(t, openCase(t, career, moderation_model.ReasonNoSource).IssueID, whole.IssueID)
 	})
+
+	t.Run("FormData", func(t *testing.T) {
+		formURL := reportURL + "/form"
+		get := func(t *testing.T, url string, status int) *routers_moderation.ReportFormResponse {
+			t.Helper()
+			resp := readerSession.MakeRequest(t, NewRequest(t, "GET", url), status)
+			if status != http.StatusOK {
+				return nil
+			}
+			var out routers_moderation.ReportFormResponse
+			DecodeJSON(t, resp, &out)
+			return &out
+		}
+
+		out := get(t, formURL, http.StatusOK)
+		assert.Equal(t, commitSHA, out.CommitSHA, "the default branch head")
+		assert.Equal(t, []moderation_service.ArticlePart{
+			{ID: moderation_model.SectionIntro, Kind: moderation_service.PartIntro},
+			{ID: earlyLife, Kind: moderation_service.PartSection, Title: "Early life"},
+			{ID: career, Kind: moderation_service.PartSection, Title: "Career"},
+			{ID: moderation_model.SectionWholeArticle, Kind: moderation_service.PartWhole},
+		}, out.Parts)
+
+		require.Len(t, out.Reasons, len(moderation_model.ReportReasons()))
+		for i, r := range moderation_model.ReportReasons() {
+			got := out.Reasons[i]
+			assert.Equal(t, string(r.Reason), got.Key)
+			assert.Equal(t, string(r.Group), got.Group)
+			// a missing locale key would come back as the key itself (help.report.…)
+			assert.NotContains(t, got.Name, "report.", r.Reason)
+			assert.NotContains(t, got.Description, "report.", r.Reason)
+		}
+		assert.Equal(t, "Child safety", out.Reasons[0].Name)
+		assert.Equal(t, "No reliable source", out.Reasons[6].Name)
+		assert.Equal(t, "Something else", out.Reasons[9].Name)
+		assert.Equal(t, "Anything not listed above.", out.Reasons[9].Description)
+
+		// an older revision: its own parts
+		old := get(t, formURL+"?commit="+oldSHA, http.StatusOK)
+		assert.Equal(t, oldSHA, old.CommitSHA)
+		assert.NotContains(t, old.Parts, moderation_service.ArticlePart{ID: career, Kind: moderation_service.PartSection, Title: "Career"})
+		assert.Equal(t, moderation_service.PartWhole, old.Parts[len(old.Parts)-1].Kind)
+
+		get(t, formURL+"?commit="+strings.Repeat("0", 40), http.StatusUnprocessableEntity)
+		get(t, formURL+"?commit=abc", http.StatusUnprocessableEntity)
+
+		// signed out: the sign-in page
+		MakeRequest(t, NewRequest(t, "GET", formURL), http.StatusSeeOther)
+
+		t.Run("OffIs404", func(t *testing.T) {
+			defer test.MockVariableValue(&setting.Moderation.Enabled, false)()
+			get(t, formURL, http.StatusNotFound)
+		})
+
+		t.Run("PrivateArticleIs404", func(t *testing.T) {
+			_, err := db.GetEngine(t.Context()).ID(article.ID).Cols("is_private").Update(&repo_model.Repository{IsPrivate: true})
+			require.NoError(t, err)
+			defer func() {
+				_, err := db.GetEngine(t.Context()).ID(article.ID).Cols("is_private").Update(&repo_model.Repository{IsPrivate: false})
+				require.NoError(t, err)
+			}()
+			get(t, formURL, http.StatusNotFound)
+		})
+	})
 }

@@ -1311,10 +1311,12 @@ func registerWebRoutes(m *web.Router) {
 	}, reqSignIn, context.RepoAssignmentByOwnerAndSubject, reqUnitCodeReader)
 	// end "/subject/{subjectname}/{username}": article-based file operations
 
-	// Moderation: report the article (JSON; the report modal of feature 1.1 posts here).
-	// The flag is checked first, so the route answers 404 for everyone while it is off.
+	// Moderation: report the article (JSON; the report modal of feature 1.1 posts here, after
+	// reading the article's parts and the reasons from /form when it opens).
+	// The flag is checked first, so the routes answer 404 for everyone while it is off.
 	addArticleGroup(m, "/-/report", func() {
 		m.Post("", moderation.ReportArticle)
+		m.Get("/form", moderation.ReportForm)
 	}, moderation.RequireEnabled, reqSignIn, context.RepoAssignmentByOwnerAndSubject, reqUnitCodeReader)
 
 	// Article settings helpers, the article settings UI lives on the article view itself

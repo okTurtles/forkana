@@ -126,3 +126,47 @@ func ReportArticle(ctx *context.Context) {
 	}
 	ctx.JSON(http.StatusOK, resp)
 }
+
+// ReportFormReason is one reason of the report form, with its text in the reader's language.
+type ReportFormReason struct {
+	Key         string `json:"key"`
+	Group       string `json:"group"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+// ReportFormResponse is the answer of GET {article}/-/report/form: what the report form needs
+// to show its "Which part?" field and its reasons.
+type ReportFormResponse struct {
+	// CommitSHA is the revision the parts were read from: the report is sent with it.
+	CommitSHA string                           `json:"commit_sha"`
+	Parts     []moderation_service.ArticlePart `json:"parts"`
+	Reasons   []ReportFormReason               `json:"reasons"`
+}
+
+// ReportForm answers the report form's data (GET {article}/-/report/form[?commit=<sha>]): the
+// article's parts at the commit the reader saw (the default branch head without one) and the
+// reasons. The form asks for it when it opens, so viewing an article costs nothing.
+func ReportForm(ctx *context.Context) {
+	sha, parts, err := moderation_service.ArticleFormParts(ctx, ctx.Repo.Repository, ctx.FormString("commit"))
+	if err != nil {
+		if errors.Is(err, util.ErrInvalidArgument) {
+			unprocessable(ctx, err.Error())
+			return
+		}
+		ctx.ServerError("ArticleFormParts", err)
+		return
+	}
+
+	infos := moderation_model.ReportReasons()
+	reasons := make([]ReportFormReason, len(infos))
+	for i, r := range infos {
+		reasons[i] = ReportFormReason{
+			Key:         string(r.Reason),
+			Group:       string(r.Group),
+			Name:        ctx.Locale.TrString("help.report." + r.LocaleKey + ".name"),
+			Description: ctx.Locale.TrString("help.report." + r.LocaleKey + ".description"),
+		}
+	}
+	ctx.JSON(http.StatusOK, ReportFormResponse{CommitSHA: sha, Parts: parts, Reasons: reasons})
+}
