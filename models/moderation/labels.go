@@ -69,22 +69,48 @@ const (
 	ReasonSomethingElse      Reason = "something-else"
 )
 
-// reasonDescriptions holds every reason, in form order, with the description of its label.
-// The report form takes its text from the locale, not from here.
+// ReasonGroup is the heading a reason is listed under in the report form.
+type ReasonGroup string
+
+const (
+	ReasonGroupHarmful  ReasonGroup = "harmful"  // "Harmful or unsafe"
+	ReasonGroupAccuracy ReasonGroup = "accuracy" // "Accuracy and quality"
+)
+
+// ReasonInfo is what the report form needs of a reason: its group, and the key of its name and
+// description in the locale (report.<LocaleKey>.name and .description).
+type ReasonInfo struct {
+	Reason    Reason
+	Group     ReasonGroup
+	LocaleKey string
+}
+
+// reasonDescriptions holds every reason, in form order, with its form group, its locale key and
+// the description of its label. The report form takes its text from the locale, not from here.
 var reasonDescriptions = []struct {
-	Reason      Reason
+	ReasonInfo
 	Description string
 }{
-	{ReasonChildSafety, "Sexualises, exploits or endangers minors. Reviewed first."},
-	{ReasonHateOrHarassment, "Attacks people for who they are, or targets a specific person."},
-	{ReasonDoxxing, "Shares someone's private details, like a home address or phone number."},
-	{ReasonGraphicViolence, "Shows real gore or violence."},
-	{ReasonAdultSexualContent, "Sexually explicit text or images."},
-	{ReasonIllegalInRegion, "Breaks the law where you live. It may be hidden only there."},
-	{ReasonNoSource, "A factual claim nobody else could go and check."},
-	{ReasonPlagiarism, "Copied from somewhere else without credit or permission."},
-	{ReasonOffTopicOrSpam, "Unrelated to the subject, advertising, or repeated content."},
-	{ReasonSomethingElse, "Anything not listed above."},
+	{ReasonInfo{ReasonChildSafety, ReasonGroupHarmful, "child_safety"}, "Sexualises, exploits or endangers minors. Reviewed first."},
+	{ReasonInfo{ReasonHateOrHarassment, ReasonGroupHarmful, "hate_or_harassment"}, "Attacks people for who they are, or targets a specific person."},
+	{ReasonInfo{ReasonDoxxing, ReasonGroupHarmful, "doxxing"}, "Shares someone's private details, like a home address or phone number."},
+	{ReasonInfo{ReasonGraphicViolence, ReasonGroupHarmful, "graphic_violence"}, "Shows real gore or violence."},
+	{ReasonInfo{ReasonAdultSexualContent, ReasonGroupHarmful, "adult_sexual_content"}, "Sexually explicit text or images."},
+	{ReasonInfo{ReasonIllegalInRegion, ReasonGroupHarmful, "illegal_in_region"}, "Breaks the law where you live. It may be hidden only there."},
+	// The reason's key is no-source, but the form and its locale still call it "No reliable source".
+	{ReasonInfo{ReasonNoSource, ReasonGroupAccuracy, "no_reliable_source"}, "A factual claim nobody else could go and check."},
+	{ReasonInfo{ReasonPlagiarism, ReasonGroupAccuracy, "plagiarism_or_copyright"}, "Copied from somewhere else without credit or permission."},
+	{ReasonInfo{ReasonOffTopicOrSpam, ReasonGroupAccuracy, "off_topic_or_spam"}, "Unrelated to the subject, advertising, or repeated content."},
+	{ReasonInfo{ReasonSomethingElse, ReasonGroupAccuracy, "something_else"}, "Anything not listed above."},
+}
+
+// ReportReasons returns every report reason in the order the report form lists them.
+func ReportReasons() []ReasonInfo {
+	infos := make([]ReasonInfo, len(reasonDescriptions))
+	for i, d := range reasonDescriptions {
+		infos[i] = d.ReasonInfo
+	}
+	return infos
 }
 
 // IsValid reports whether r is one of the report reasons.
