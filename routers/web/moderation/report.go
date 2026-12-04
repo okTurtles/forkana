@@ -23,8 +23,10 @@ const maxReportBody = 512 << 10
 // ReportRequest is the body of POST {article}/-/report.
 type ReportRequest struct {
 	ClientToken string `json:"client_token"`
-	// Anchor is "whole", "exact" (Range is the block's data-source-range, as read) or
-	// "quote_only" (Quote, and optionally Section, for a block without a range).
+	// Anchor is "whole", "section" (Section is a part's id from the report form's data: a
+	// heading id or ":intro"), "exact" (Range is the block's data-source-range, as read) or
+	// "quote_only" (Quote, and optionally Section, for a block without a range). Every anchor
+	// but "whole" needs the CommitSHA the reader saw.
 	Anchor    string `json:"anchor"`
 	CommitSHA string `json:"commit_sha"`
 	Range     string `json:"range"`

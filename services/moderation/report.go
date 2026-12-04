@@ -65,7 +65,8 @@ type ReportInput struct {
 	ClientToken string
 	// Anchor is what the report is about. For AnchorExact, CommitSHA and SourceStart/End are
 	// the revision the reader saw and the block's data-source-range; for AnchorQuoteOnly,
-	// CommitSHA and Quote (and optionally Section); AnchorWhole needs neither.
+	// CommitSHA and Quote (and optionally Section); for AnchorSection, CommitSHA and Section (a
+	// heading id, or moderation_model.SectionIntro); AnchorWhole needs neither.
 	Anchor      moderation_model.AnchorStatus
 	CommitSHA   string
 	SourceStart int
@@ -266,6 +267,12 @@ func validateReportInput(in *ReportInput) error {
 	}
 	switch in.Anchor {
 	case moderation_model.AnchorWhole, moderation_model.AnchorExact, moderation_model.AnchorQuoteOnly:
+	case moderation_model.AnchorSection:
+		if in.Section == "" {
+			return invalid("a section report needs its section; report the whole article as %q", moderation_model.AnchorWhole)
+		}
+		// a part, not a passage: whatever passage came with it is dropped
+		in.Quote, in.SourceStart, in.SourceEnd = "", 0, 0
 	default:
 		return invalid("unknown anchor %q", in.Anchor)
 	}
@@ -319,6 +326,20 @@ func resolveAnchor(ctx context.Context, in ReportInput) (*resolvedAnchor, error)
 		return nil, err
 	}
 	blocks := markdown.SourceBlocks(ctx, raw)
+	if in.Anchor == moderation_model.AnchorSection {
+		// one of the parts the report form offers for this revision, other than the whole article
+		for _, p := range ArticleParts(blocks) {
+			if p.Kind == PartWhole || p.ID != in.Section {
+				continue
+			}
+			section := p.ID
+			if p.Kind == PartIntro {
+				section = "" // stored as an exact passage before the first heading is
+			}
+			return &resolvedAnchor{commitSHA: in.CommitSHA, treePath: treePath, section: section, sectionTitle: p.Title}, nil
+		}
+		return nil, invalid("the article has no section %q at %s", in.Section, in.CommitSHA)
+	}
 	if in.Anchor == moderation_model.AnchorExact {
 		block, ok := markdown.FindSourceRange(blocks, len(raw), in.SourceStart, in.SourceEnd)
 		if !ok {
@@ -623,6 +644,12 @@ func isRepeat(ctx context.Context, caseIssueID int64, in ReportInput, reason mod
 func anchorsOverlap(s *moderation_model.Submission, status moderation_model.AnchorStatus, a *resolvedAnchor) bool {
 	if s.AnchorStatus == moderation_model.AnchorWhole || status == moderation_model.AnchorWhole {
 		return s.AnchorStatus == status
+	}
+	// A section report is about the whole part, and both submissions are in the case of that
+	// part: a reason already reported on the same part is a repeat (#515), whatever passage
+	// the other submission pointed at.
+	if s.AnchorStatus == moderation_model.AnchorSection || status == moderation_model.AnchorSection {
+		return true
 	}
 	if s.AnchorStatus == moderation_model.AnchorExact && status == moderation_model.AnchorExact && s.CommitSHA == a.commitSHA {
 		return s.SourceStart < int64(a.end) && int64(a.start) < s.SourceEnd
