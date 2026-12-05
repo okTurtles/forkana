@@ -1254,6 +1254,41 @@ $COMPOSE exec forkana gitea admin backfill-article-attachments --finalize
 
 `--finalize` refuses while any reference is outstanding, unreadable or capped. Once it succeeds, it disables `LEGACY_ARTICLE_FALLBACK` in the database, and the collector's next run starts reclaiming abandoned uploads. Fresh installations start finalized, so they collect from the start.
 
+### Enabling Moderation
+
+Moderation is off by default. While it's off, its pages answer 404 and no Moderation menu entry or Report action shows. Its database tables are created by the startup migrations either way.
+
+1. Turn it on in `docker/forkana/dev.yml`:
+
+   ```yaml
+   services:
+     forkana:
+       environment:
+         GITEA__moderation__ENABLED: "true"
+   ```
+
+   The other `[moderation]` settings (`ORG`, `REPO`, `TEAM`, `MAX_ASSIGNED_CASES`, `ASSIGNMENT_TIMEOUT`) have working defaults; see `custom/conf/app.example.ini`.
+
+2. After the deploy restarts Forkana, create the moderation organization, its moderators team, the private cases repository and its labels. The command is safe to run again, and `--dry-run` only reports what it would create:
+
+   ```bash
+   COMPOSE="docker compose --env-file $HOME/forkana/compose/.env \
+     -f $HOME/forkana/compose/dev.yml -f $HOME/forkana/compose/compose.override.yml"
+
+   $COMPOSE exec forkana gitea admin moderation setup
+   ```
+
+   The first site administrator owns the organization; pass `--owner <username>` to pick another one. Run it again after an upgrade that adds labels.
+
+3. Add moderators to the `moderators` team of the `forkana-moderation` organization (organization > Teams). Site administrators are moderators already. Moderators find the workspace under **Moderation** in the account menu, or at `/-/moderation`.
+
+Two rules:
+
+- Never block a user from the moderation organization: that user's reports would fail.
+- If several Forkana containers serve the same instance, set `[global_lock]` `SERVICE_TYPE = redis` (`GITEA__global_lock__SERVICE_TYPE` and `GITEA__global_lock__SERVICE_CONN_STR`, for example `redis://redis:6379/0`). Without it, two reports arriving at once on different containers can open two cases for one article.
+
+To turn moderation off again, remove the variable and redeploy. The organization, cases and tables stay in place.
+
 ### Enabling SSH Access
 
 To enable SSH for Git operations, update `docker/forkana/dev.yml`:
