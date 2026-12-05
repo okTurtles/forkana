@@ -113,6 +113,11 @@ jobs:
     if: needs.files-changed.outputs.backend == 'true' || needs.files-changed.outputs.actions == 'true'
     needs: files-changed
     runs-on: ubuntu-latest
+    # Run the bindata and gogit passes on separate runners instead of one after the other.
+    strategy:
+      fail-fast: false
+      matrix:
+        tags: ["bindata", "bindata gogit"]
     services:
       elasticsearch:
         image: elasticsearch:7.5.0
@@ -162,13 +167,7 @@ jobs:
       - name: unit-tests
         run: make unit-test-coverage test-check
         env:
-          TAGS: bindata
-          RACE_ENABLED: true
-          GITHUB_READ_TOKEN: ${{ secrets.GITHUB_READ_TOKEN }}
-      - name: unit-tests-gogit
-        run: make unit-test-coverage test-check
-        env:
-          TAGS: bindata gogit
+          TAGS: ${{ matrix.tags }}
           RACE_ENABLED: true
           GITHUB_READ_TOKEN: ${{ secrets.GITHUB_READ_TOKEN }}
 
