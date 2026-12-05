@@ -161,7 +161,8 @@ jobs:
       - name: Add hosts to /etc/hosts
         run: '[ -e "/.dockerenv" ] || [ -e "/run/.containerenv" ] || echo "127.0.0.1 minio devstoreaccount1.azurite.local mysql elasticsearch meilisearch smtpimap" | sudo tee -a /etc/hosts'
       - run: make deps-backend
-      - run: make backend
+      # The unit tests need the generated bindata, not the gitea binary that "make backend" also links.
+      - run: make generate-backend
         env:
           TAGS: bindata
       - name: unit-tests
