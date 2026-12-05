@@ -34,6 +34,8 @@ func TestArticleParts(t *testing.T) {
 		},
 		"FrontMatterIsNotAnIntro": {"---\ntitle: Article\n---\n# Title\n\nText.\n", []ArticlePart{section("title", "Title"), whole}},
 		"Empty":                   {"", []ArticlePart{whole}},
+		// {#:intro} would give a heading the introduction's id
+		"IntroIDLeftOut": {"Intro.\n\n## Evil {#:intro}\n\nText.\n\n## Career\n\nMore.\n", []ArticlePart{intro, section("career", "Career"), whole}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			assert.Equal(t, tc.want, ArticleParts(markdown.SourceBlocks(t.Context(), []byte(tc.readme))))

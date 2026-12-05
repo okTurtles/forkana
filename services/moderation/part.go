@@ -264,8 +264,8 @@ type ArticlePart struct {
 // ArticleParts returns the parts of an article a report can be about, in article order: the
 // introduction (only when there is a block before the first heading), each heading, then the
 // whole article. A section report is checked against the same list, so whatever the form
-// offers is accepted. A heading whose id is too long to be a case key is left out; the whole
-// article can still be reported.
+// offers is accepted. A heading whose id is too long to be a case key, or is the introduction's
+// (written as {#:intro}), is left out; the whole article can still be reported.
 func ArticleParts(blocks []markdown.SourceBlock) []ArticlePart {
 	var parts []ArticlePart
 	for _, b := range blocks {
@@ -276,7 +276,8 @@ func ArticleParts(blocks []markdown.SourceBlock) []ArticlePart {
 	}
 	seen := map[string]bool{}
 	for _, b := range blocks {
-		if b.Kind != "heading" || b.SectionAnchor == "" || seen[b.SectionAnchor] || checkSectionAnchor(b.SectionAnchor) != nil {
+		if b.Kind != "heading" || b.SectionAnchor == "" || seen[b.SectionAnchor] ||
+			b.SectionAnchor == moderation_model.SectionIntro || checkSectionAnchor(b.SectionAnchor) != nil {
 			continue
 		}
 		seen[b.SectionAnchor] = true

@@ -47,8 +47,9 @@ const (
 )
 
 // SectionWholeArticle and SectionIntro are the two Case.SectionAnchor values that aren't a
-// heading's id: a report on the whole article, and a passage before the first heading. Heading
-// ids are slugs, which never contain a colon.
+// heading's id: a report on the whole article, and a passage before the first heading. Generated
+// heading ids are slugs, which never contain a colon; an id written with attribute syntax
+// ({#:intro}) can be SectionIntro, so the report form's parts leave such a heading out.
 const (
 	SectionWholeArticle = ""
 	SectionIntro        = ":intro"
