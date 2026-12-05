@@ -69,7 +69,8 @@ const (
 	ReasonSomethingElse      Reason = "something-else"
 )
 
-// ReasonGroup is the heading a reason is listed under in the report form.
+// ReasonGroup is the heading a reason is listed under in the report form and on "What can be
+// reported": help.report.group_<ReasonGroup>.
 type ReasonGroup string
 
 const (
