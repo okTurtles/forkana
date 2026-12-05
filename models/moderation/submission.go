@@ -24,6 +24,10 @@ const (
 	AnchorQuoteOnly AnchorStatus = "quote_only"
 	// AnchorWhole: the whole article.
 	AnchorWhole AnchorStatus = "whole"
+	// AnchorSection: a part of the article with no passage in it: a heading (SectionAnchor is
+	// its id) or the introduction before the first heading (SectionAnchor is ""), checked
+	// against the README at CommitSHA. There is no range and no quote.
+	AnchorSection AnchorStatus = "section"
 )
 
 // Submission is one send of the report form: one reporter, one anchor, one or more reasons

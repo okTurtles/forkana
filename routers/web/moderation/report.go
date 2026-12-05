@@ -23,8 +23,10 @@ const maxReportBody = 512 << 10
 // ReportRequest is the body of POST {article}/-/report.
 type ReportRequest struct {
 	ClientToken string `json:"client_token"`
-	// Anchor is "whole", "exact" (Range is the block's data-source-range, as read) or
-	// "quote_only" (Quote, and optionally Section, for a block without a range).
+	// Anchor is "whole", "section" (Section is a part's id from the report form's data: a
+	// heading id or ":intro"), "exact" (Range is the block's data-source-range, as read) or
+	// "quote_only" (Quote, and optionally Section, for a block without a range). Every anchor
+	// but "whole" needs the CommitSHA the reader saw.
 	Anchor    string `json:"anchor"`
 	CommitSHA string `json:"commit_sha"`
 	Range     string `json:"range"`
@@ -37,12 +39,17 @@ type ReportRequest struct {
 }
 
 // ReportResponse is the answer: Status is "filed", "existing" (the token was already used) or
-// "already_reported" (every reason is a repeat; nothing was written).
+// "already_reported" (every reason is a repeat; nothing was written). Part is the part of the
+// article the report is on, for every status; Opened and Joined split Filed into the reasons
+// that opened a case and those that joined one already open, for the confirmation (#517).
 type ReportResponse struct {
-	Status       string   `json:"status"`
-	SubmissionID int64    `json:"submission_id,omitempty"`
-	Filed        []string `json:"filed"`
-	Repeated     []string `json:"repeated"`
+	Status       string                         `json:"status"`
+	SubmissionID int64                          `json:"submission_id,omitempty"`
+	Part         moderation_service.ArticlePart `json:"part"`
+	Filed        []string                       `json:"filed"`
+	Repeated     []string                       `json:"repeated"`
+	Opened       []string                       `json:"opened"`
+	Joined       []string                       `json:"joined"`
 }
 
 func reasonStrings(reasons []moderation_model.Reason) []string {
@@ -110,7 +117,13 @@ func ReportArticle(ctx *context.Context) {
 		return
 	}
 
-	resp := ReportResponse{Filed: reasonStrings(result.Filed), Repeated: reasonStrings(result.Repeated)}
+	resp := ReportResponse{
+		Part:     result.Part,
+		Filed:    reasonStrings(result.Filed),
+		Repeated: reasonStrings(result.Repeated),
+		Opened:   reasonStrings(result.Opened),
+		Joined:   reasonStrings(result.Joined),
+	}
 	switch {
 	case result.Existing:
 		resp.Status = "existing"
@@ -123,4 +136,48 @@ func ReportArticle(ctx *context.Context) {
 		resp.SubmissionID = result.Submission.ID
 	}
 	ctx.JSON(http.StatusOK, resp)
+}
+
+// ReportFormReason is one reason of the report form, with its text in the reader's language.
+type ReportFormReason struct {
+	Key         string `json:"key"`
+	Group       string `json:"group"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+// ReportFormResponse is the answer of GET {article}/-/report/form: what the report form needs
+// to show its "Which part?" field and its reasons.
+type ReportFormResponse struct {
+	// CommitSHA is the revision the parts were read from: the report is sent with it.
+	CommitSHA string                           `json:"commit_sha"`
+	Parts     []moderation_service.ArticlePart `json:"parts"`
+	Reasons   []ReportFormReason               `json:"reasons"`
+}
+
+// ReportForm answers the report form's data (GET {article}/-/report/form[?commit=<sha>]): the
+// article's parts at the commit the reader saw (the default branch head without one) and the
+// reasons. The form asks for it when it opens, so viewing an article costs nothing.
+func ReportForm(ctx *context.Context) {
+	sha, parts, err := moderation_service.ArticleFormParts(ctx, ctx.Repo.Repository, ctx.FormString("commit"))
+	if err != nil {
+		if errors.Is(err, util.ErrInvalidArgument) {
+			unprocessable(ctx, err.Error())
+			return
+		}
+		ctx.ServerError("ArticleFormParts", err)
+		return
+	}
+
+	infos := moderation_model.ReportReasons()
+	reasons := make([]ReportFormReason, len(infos))
+	for i, r := range infos {
+		reasons[i] = ReportFormReason{
+			Key:         string(r.Reason),
+			Group:       string(r.Group),
+			Name:        ctx.Locale.TrString("help.report." + r.LocaleKey + ".name"),
+			Description: ctx.Locale.TrString("help.report." + r.LocaleKey + ".description"),
+		}
+	}
+	ctx.JSON(http.StatusOK, ReportFormResponse{CommitSHA: sha, Parts: parts, Reasons: reasons})
 }
