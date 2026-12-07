@@ -1,4 +1,7 @@
-import {newClientToken, partLabel, reasonMessage, reportBody, validateDraft, type ArticlePart} from './article-report.ts';
+import {
+  newClientToken, partLabel, reasonMessage, repeatNote, reportBody, reportedPart, reportedReasons, validateDraft,
+  type ArticlePart, type ReportResponse,
+} from './article-report.ts';
 
 const intro: ArticlePart = {id: ':intro', kind: 'intro', title: ''};
 const section: ArticlePart = {id: 'user-content-the-director', kind: 'section', title: 'The Director of Deception'};
@@ -52,4 +55,21 @@ test('newClientToken is a version 4 UUID, with or without randomUUID', () => {
   } finally {
     (crypto as any).randomUUID = randomUUID;
   }
+});
+
+test('the confirmation names the part, every reason, and the repeats', () => {
+  expect(reportedPart(section)).toBe('“The Director of Deception”');
+  expect(reportedPart(whole)).toBe('The whole article');
+
+  const response: ReportResponse = {
+    status: 'filed', part: section, filed: ['plagiarism-or-copyright'], repeated: ['no-source', 'doxxing'], opened: [], joined: [],
+  };
+  expect(reportedReasons(response, ['doxxing', 'no-source', 'plagiarism-or-copyright'])).toEqual(['doxxing', 'no-source', 'plagiarism-or-copyright']);
+
+  const names: Record<string, string> = {'doxxing': 'Doxxing', 'no-source': 'No source'};
+  const name = (key: string) => names[key] ?? key;
+  expect(repeatNote(response, name)).toBe('You had already reported No source and Doxxing on this part, and they are still waiting for a decision, so only the other reasons were filed.');
+  expect(repeatNote({...response, repeated: ['no-source']}, name)).toBe('You had already reported No source on this part, and it is still waiting for a decision, so only the other reasons were filed.');
+  expect(repeatNote({...response, status: 'already_reported', filed: [], repeated: ['no-source']}, name)).toBe('You had already reported this on this part, and it is still waiting for a decision, so nothing new was filed.');
+  expect(repeatNote({...response, repeated: null}, name)).toBe('');
 });

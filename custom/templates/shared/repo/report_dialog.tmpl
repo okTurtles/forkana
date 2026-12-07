@@ -25,6 +25,10 @@
 		"moderation.report.loading" (ctx.Locale.Tr "moderation.report.loading")
 		"moderation.report.load_failed" (ctx.Locale.Tr "moderation.report.load_failed")
 		"moderation.report.submit_failed" (ctx.Locale.Tr "moderation.report.submit_failed")
+		"moderation.report.done_repeated_1" (ctx.Locale.Tr "moderation.report.done_repeated_1")
+		"moderation.report.done_repeated_n" (ctx.Locale.Tr "moderation.report.done_repeated_n")
+		"moderation.report.done_all_repeated_1" (ctx.Locale.Tr "moderation.report.done_all_repeated_1")
+		"moderation.report.done_all_repeated_n" (ctx.Locale.Tr "moderation.report.done_all_repeated_n")
 		"help.report.group_harmful" (ctx.Locale.Tr "help.report.group_harmful")
 		"help.report.group_accuracy" (ctx.Locale.Tr "help.report.group_accuracy")
 		"moderation.report.reason.child_safety.caption" (ctx.Locale.Tr "moderation.report.reason.child_safety.caption")
@@ -126,6 +130,41 @@
 			</div>
 		</div>
 	</form>
+	{{/* #540: the confirmation, shown in place of the form once the report is filed
+	     ("Dialog / Report submitted" 8159:1272 of "1.2 · Report submitted" 8159:1228; on a
+	     phone the "Bottom sheet" 8159:1308 of 8159:1293): the title, what happens next,
+	     what was reported (the part and every reason), a note when some reasons had
+	     already been reported, and Watch this article (the article's Watch control,
+	     repo/watch_button) and Back to article. */}}
+	<div class="article-report-done" data-role="article-report-done" hidden>
+		<div class="article-report-done-body">
+			<div class="article-report-done-title">
+				{{svg "octicon-check-circle" 20}}
+				<h2 class="article-report-title" id="article-report-done-title" tabindex="-1">{{ctx.Locale.Tr "moderation.report.done_title"}}</h2>
+				<button type="button" class="article-report-close" data-role="article-report-done-close" aria-label="{{ctx.Locale.Tr "moderation.report.close"}}">
+					{{svg "octicon-x" 16}}
+				</button>
+			</div>
+			<p class="article-report-done-text">{{ctx.Locale.Tr "moderation.report.done_text" .SubjectName}}</p>
+			<div class="article-report-summary">
+				<div class="article-report-summary-reasons">
+					<span class="article-report-summary-label">{{ctx.Locale.Tr "moderation.report.done_reported"}}</span>
+					<span class="article-report-summary-chips" data-role="article-report-done-reasons"></span>
+				</div>
+				<p class="article-report-summary-part" data-role="article-report-done-part"></p>
+			</div>
+			<div class="article-report-done-note" data-role="article-report-done-repeated" hidden>
+				{{svg "octicon-info" 16}}<span></span>
+			</div>
+		</div>
+		<div class="article-report-done-actions">
+			<button type="button" class="forkana-btn forkana-btn-secondary" data-role="article-report-watch"
+				data-label-watch="{{ctx.Locale.Tr "moderation.report.watch"}}" data-label-watching="{{ctx.Locale.Tr "moderation.report.watching"}}">
+				{{svg "octicon-history" 16}}<span>{{ctx.Locale.Tr "moderation.report.watch"}}</span>
+			</button>
+			<button type="button" class="forkana-btn forkana-btn-primary" data-role="article-report-back">{{ctx.Locale.Tr "moderation.report.back"}}</button>
+		</div>
+	</div>
 	{{/* one reason (Checkbox 8703:27767 and its Textarea 8703:27769), filled in by the
 	     script; its explanation shows while it is ticked */}}
 	<template data-role="article-report-reason-template">

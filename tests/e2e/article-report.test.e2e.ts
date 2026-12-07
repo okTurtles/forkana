@@ -37,6 +37,13 @@ test.describe('Report an article (#539)', () => {
     const context = await load_logged_in_context(browser, workerInfo, reader(workerInfo.project.name));
     const page = await context.newPage();
     await page.setViewportSize({width: 1440, height: 1000});
+    // (a reader who watches the article in the fixtures stops first, for "Watch this article")
+    await page.goto(`${article}?mode=read`);
+    const watchButton = page.locator('#article-tabs [data-role="article-watch"]');
+    await watchButton.evaluate((button: HTMLElement) => {
+      if (button.getAttribute('data-watching') === 'true') button.click();
+    });
+    await expect(watchButton).toHaveAttribute('data-watching', 'false');
     const dialog = await openReport(page);
 
     // 620px wide (Dialog / Report 8703:27732), the article named under the title
@@ -120,6 +127,75 @@ test.describe('Report an article (#539)', () => {
     expect(['filed', 'already_reported']).toContain(body.status);
     expect(body.part).toEqual({id: 'user-content-repo1', kind: 'section', title: 'repo1'});
     expect([...body.filed ?? [], ...body.repeated ?? []].sort()).toEqual(['no-source', 'plagiarism-or-copyright']);
+
+    // #540: the confirmation in place of the form (Dialog / Report submitted 8159:1272)
+    const done = dialog.locator('[data-role="article-report-done"]');
+    await expect(done).toBeVisible();
+    await expect(dialog.locator('[data-role="article-report-form"]')).toBeHidden();
+    expect((await dialog.boundingBox()).width).toBe(480);
+    await expect(done.locator('#article-report-done-title')).toHaveText('Thanks, we’ve got your report');
+    await expect(done.locator('.article-report-done-text')).toHaveText('A moderator will review example-subject, usually within 2 days. We’ll notify you of the outcome. The author won’t see who reported it.');
+    await expect(done.locator('.article-report-chip')).toHaveText(['No source', 'Plagiarism or copyright']);
+    await expect(done.locator('[data-role="article-report-done-part"]')).toHaveText('“repo1”');
+    await expect(done.locator('[data-role="article-report-done-repeated"]')).toBeHidden();
+
+    // Watch this article watches it through the article's own Watch control
+    const watch = done.locator('[data-role="article-report-watch"]');
+    await expect(watch).toHaveText('Watch this article');
+    await watch.click();
+    await expect(page.locator('#article-tabs [data-role="article-watch"]')).toHaveAttribute('data-watching', 'true');
+    await expect(watch).toHaveText('Watching this article');
+    await expect(watch).toBeDisabled();
+
+    // Back to article closes it
+    await done.locator('[data-role="article-report-back"]').click();
+    await expect(dialog).toBeHidden();
+
+    // the same reason on the same part again, with another: only the other is filed
+    await page.locator('#article-tabs .article-more-button').click();
+    await page.locator('#article-tabs .article-more-report').click();
+    await expect(dialog.locator('[data-role="article-report-form"]')).toBeVisible();
+    await expect(done).toBeHidden();
+    await dialog.locator('[data-role="article-report-select"]').click();
+    await parts.getByRole('option', {name: 'repo1'}).click();
+    await noSource.locator('.article-report-checkbox').check();
+    await noSource.locator('.article-report-textarea').fill('Still no source.');
+    const doxxing = dialog.locator('.article-report-reason[data-reason="doxxing"]');
+    await doxxing.locator('.article-report-checkbox').check();
+    await doxxing.locator('.article-report-textarea').fill('A home address in the second paragraph.');
+    await submit.click();
+    await expect(done).toBeVisible();
+    await expect(done.locator('.article-report-chip')).toHaveText(['Doxxing', 'No source']);
+    await expect(done.locator('[data-role="article-report-done-repeated"]')).toHaveText('You had already reported No source on this part, and it is still waiting for a decision, so only the other reasons were filed.');
+    await expect(watch).toBeDisabled();
+    await done.locator('[data-role="article-report-done-close"]').click();
+    await expect(dialog).toBeHidden();
+    await context.close();
+  });
+
+  test('on a phone: the confirmation is a sheet as tall as its content', async ({browser}, workerInfo) => {
+    const context = await load_logged_in_context(browser, workerInfo, reader(workerInfo.project.name));
+    const page = await context.newPage();
+    await page.setViewportSize({width: 375, height: 812});
+    const dialog = await openReport(page);
+    await dialog.locator('[data-role="article-report-select"]').click();
+    await dialog.getByRole('option', {name: 'The whole article'}).click();
+    const offTopic = dialog.locator('.article-report-reason[data-reason="off-topic-or-spam"]');
+    await offTopic.locator('.article-report-checkbox').check();
+    await offTopic.locator('.article-report-textarea').fill('An advert for a shop.');
+    await dialog.locator('[data-role="article-report-submit"]').click();
+
+    const done = dialog.locator('[data-role="article-report-done"]');
+    await expect(done).toBeVisible();
+    await expect(done.locator('[data-role="article-report-done-part"]')).toHaveText('The whole article');
+    // (Bottom sheet 8159:1308: at the bottom, full width, shorter than the form's sheet)
+    const box = await dialog.boundingBox();
+    expect(box.width).toBe(375);
+    expect(box.y + box.height).toBe(812);
+    expect(box.y).toBeGreaterThan(72);
+    const watch = await done.locator('[data-role="article-report-watch"]').boundingBox();
+    const back = await done.locator('[data-role="article-report-back"]').boundingBox();
+    expect(watch.width).toBeCloseTo(back.width, 0);
     await context.close();
   });
 
