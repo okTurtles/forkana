@@ -149,7 +149,7 @@ func WhatCanBeReported(ctx *context.Context) {
 
 // ContributingGuidelines renders Forkana's sourcing rules (#158): evidence-based content is its
 // first policy, evidence means primary-source material, and articles making big claims without
-// it can be deleted and their accounts banned. The article editor's agreement checkbox, its
+// it can be deleted; repeat violations lead to a ban. The article editor's agreement checkbox, its
 // contribution tip and "What can be reported" link here.
 func ContributingGuidelines(ctx *context.Context) {
 	ctx.Data["BackLink"] = backLink(ctx)

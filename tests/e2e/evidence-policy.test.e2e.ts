@@ -12,7 +12,8 @@ test.describe('Evidence-based policy (#158)', () => {
     await expect(page.locator('.help-nav-item.active')).toHaveAttribute('href', '/help/contributing-guidelines');
     const policy = page.locator('[data-role="evidence-policy"]');
     await expect(policy).toContainText('Evidence-based content is Forkana’s #1 policy, above all others.');
-    await expect(policy).toContainText('can be deleted, and their authors’ accounts banned');
+    await expect(policy).toContainText('Articles that make big claims without supporting evidence can be deleted. Repeat violations lead to a ban.');
+    await expect(policy).not.toContainText('banned'); // a first offence is not a ban (Pierre's decision)
     await expect(policy).toContainText('Every factual claim');
     await expect(page.locator('#evidence a', {hasText: 'primary-source material'})).toHaveAttribute('href', 'https://en.wikipedia.org/wiki/Primary_source');
     await expect(page.locator('#evidence .help-examples-box')).toHaveCount(2);
@@ -37,7 +38,7 @@ test.describe('Evidence-based policy (#158)', () => {
       await expect(page.locator('.toastui-editor').first()).toBeAttached({timeout: 20000});
 
       const box = page.locator('[data-role="evidence-agreement"]');
-      await expect(box).toContainText('I agree to abide by the Community Guidelines and to provide evidence-based sources for all claims in this article.');
+      await expect(box).toContainText('I agree to abide by the Contributing Guidelines and to provide evidence-based sources for all claims in this article.');
       await expect(box.locator('a')).toHaveAttribute('href', '/help/contributing-guidelines');
       // Frame 758532253: 12px padding, here 11px + the 1px border; 8px corners; Inter 400 12/20
       expect(await box.evaluate((el) => {
