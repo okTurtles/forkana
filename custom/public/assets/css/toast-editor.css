@@ -526,7 +526,7 @@
 }
 
 [data-theme] .toastui-editor-md-list-item-style.toastui-editor-md-list-item-even {
-  color: var(--color-red);
+  color: var(--color-danger-fg);
 }
 
 /* Inline code bg (light pinkish → dark markup-code-inline) */
@@ -762,6 +762,63 @@
 
 .article-editor-tip a {
   color: var(--color-primary);
+}
+
+/* #158: the evidence agreement under the editor (Frame 758532253 7017:80851, 24px under the
+   editor box in Frame 758532257 7017:80808): a 1px #d1d9e0 @70% border, 8px corners, 12px
+   padding; the 16px checkbox 2px down (Checkbox wrapper 2/0) and 8px from the label, Inter
+   400 12/20 #1f2328 with its link Inter 600 #4e40fa. Ticked, the box is #4e40fa with 3px
+   corners (_CheckboxInput, modules/checkbox.css). Tried unticked, it flashes red. */
+.article-evidence-agreement {
+  margin-top: 24px;
+  padding: 11px;
+  border: 1px solid color-mix(in srgb, var(--color-border-light) 70%, transparent);
+  border-radius: 8px;
+  scroll-margin: 96px;
+}
+
+.article-evidence-agreement-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+
+.article-evidence-agreement-label input[type="checkbox"] {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+}
+
+.article-evidence-agreement-label a {
+  color: var(--color-primary);
+  font-weight: var(--font-weight-semibold);
+}
+
+.article-evidence-agreement.is-missing {
+  border-color: var(--color-danger-fg);
+  animation: article-evidence-flash 0.4s ease-in-out 3;
+}
+
+.article-evidence-agreement.is-missing .article-evidence-agreement-label {
+  color: var(--color-danger-fg);
+}
+
+@keyframes article-evidence-flash {
+  50% {
+    background: var(--color-danger-bg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .article-evidence-agreement.is-missing {
+    animation: none;
+    background: var(--color-danger-bg);
+  }
 }
 
 /* On the one row, the Source editor's Write / Preview tabs (with a tab preview, #469)

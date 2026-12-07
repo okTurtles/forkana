@@ -104,9 +104,13 @@ type subjectSuggestionDetail struct {
 	Articles int64  `json:"articles"`
 }
 
-// subjectArticle is an article listed by SubjectArticles.
+// subjectArticle is an article listed by SubjectArticles: its owner, when it was last updated
+// (unix seconds) and, for the first articleSourcesLimit ones with "detail=1", how many sources
+// it cites (#158, Figma "Subject article submenu" 7017:81035: "14 sources · updated 3 days ago").
 type subjectArticle struct {
-	Owner string `json:"owner"`
+	Owner   string `json:"owner"`
+	Updated int64  `json:"updated"`
+	Sources *int   `json:"sources,omitempty"`
 }
 
 // SubjectArticles returns, as JSON, the owners of the articles of the "subject" a reader can
@@ -129,14 +133,26 @@ func SubjectArticles(ctx *context.Context) {
 		ctx.ServerError("GetSubjectByName", err)
 		return
 	}
-	owners, err := repo_model.FindReadableArticleOwners(ctx, subject.ID, ctx.Doer)
+	found, err := repo_model.FindReadableArticles(ctx, subject.ID, ctx.Doer)
 	if err != nil {
-		ctx.ServerError("FindReadableArticleOwners", err)
+		ctx.ServerError("FindReadableArticles", err)
 		return
 	}
-	articles := make([]subjectArticle, len(owners))
-	for i, owner := range owners {
-		articles[i] = subjectArticle{Owner: owner}
+	detail := ctx.FormBool("detail")
+	articles := make([]subjectArticle, len(found))
+	for i, a := range found {
+		articles[i] = subjectArticle{Owner: a.OwnerName, Updated: int64(a.UpdatedUnix)}
+		if detail && i < articleSourcesLimit {
+			_, content, ok, err := readArticleReadme(ctx, subject.Name, a.OwnerName)
+			if err != nil {
+				ctx.ServerError("readArticleReadme", err)
+				return
+			}
+			if ok {
+				n := countCitedSources(content)
+				articles[i].Sources = &n
+			}
+		}
 	}
 	ctx.JSON(http.StatusOK, map[string]any{"subject": subject.Name, "articles": articles})
 }

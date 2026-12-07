@@ -181,13 +181,20 @@ export async function create_article_via_api(user: string, subjectName: string, 
 }
 
 /**
- * Fill the article's Summary (#475), which the Edit tab and the first-article editor require
- * before they save, when the page shows it and it is blank. The fixture articles have none.
+ * Fill what the article editors require before they save: the article's Summary (#475), when
+ * the page shows it and it is blank (the fixture articles have none), and the evidence
+ * agreement under the editor (#158), when the page shows it.
  */
-export async function fill_article_summary(page: Page, summary = 'A summary written by an E2E test'): Promise<void> {
+export async function fill_article_requirements(page: Page, summary = 'A summary written by an E2E test'): Promise<void> {
   const field = page.locator('#article-summary-input');
-  if (await field.count() === 0) return;
-  if ((await field.inputValue()).trim() === '') await field.fill(summary);
+  if (await field.count() > 0 && (await field.inputValue()).trim() === '') await field.fill(summary);
+  await agree_to_evidence_policy(page);
+}
+
+/** Tick the evidence agreement under the article editor (#158), when the page shows it. */
+export async function agree_to_evidence_policy(page: Page): Promise<void> {
+  const box = page.locator('[data-role="evidence-agreement"] input[type="checkbox"]');
+  if (await box.count() > 0) await box.first().check();
 }
 
 /**

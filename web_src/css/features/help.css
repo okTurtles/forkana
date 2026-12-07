@@ -550,3 +550,63 @@ a.help-reason-label:hover {
     margin-top: 0;
   }
 }
+
+/* ── Contributing guidelines (#158, help/contributing_guidelines.tmpl) ──────────
+   No frame of its own in the Figma cache: it takes the reasons' layout above. Each section is
+   a reason that is always open (also on a phone); the policy is a callout in the primary
+   tint of the editor's notices (Notice 7036:63392: #e9e7ff, 6px corners, #4e40fa icon). */
+.help-section {
+  padding-top: 24px;
+  border-top: 1px solid var(--color-help-rule);
+  scroll-margin-top: 16px;
+}
+
+.help-section-title {
+  margin: 0;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.help-policy {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 690px;
+  padding: 12px 16px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--color-primary) 12%, var(--color-surface));
+}
+
+.help-policy-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--color-primary);
+}
+
+.help-policy-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.help-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 690px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+@media (max-width: 767.98px) {
+  .help-content-body > .help-intro,
+  .help-section {
+    padding: 12px 16px;
+  }
+
+  .help-content-body > .help-policy {
+    margin: 12px 16px;
+  }
+}

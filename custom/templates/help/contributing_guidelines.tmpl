@@ -1,0 +1,91 @@
+{{/* #158 "Contributing guidelines": Forkana's sourcing rules. Evidence-based content is the first
+     policy, above all others; evidence means primary-source material; articles making big claims
+     without it can be deleted and their accounts banned. The design (#158 canvas 6503:57320,
+     note 7017:66412) only describes this page as "a draft of what the sourcing guidelines page
+     could look like, added to the Help section" and its frames are not in the Figma cache: it
+     reuses the layout of "What can be reported" (Figma D4 8159:873, help.css). */}}
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content help-page">
+	<div class="help-container">
+		<a href="{{.BackLink}}" class="help-back">{{svg "octicon-chevron-left"}}{{ctx.Locale.Tr "help.back"}}</a>
+
+		<div class="help-columns">
+			<nav class="help-nav not-mobile" aria-label="{{ctx.Locale.Tr "help.title"}}">
+				<div class="help-nav-title">{{ctx.Locale.Tr "help.title"}}</div>
+				{{range .HelpNavGroups}}
+					<div class="help-nav-group">{{ctx.Locale.Tr (print "help." .Key)}}</div>
+					{{range .Items}}
+						<a class="help-nav-item{{if eq .Slug $.HelpActive}} active{{end}}" href="{{AppSubUrl}}/help/{{.Slug}}"{{if eq .Slug $.HelpActive}} aria-current="page"{{end}}>
+							{{svg .Icon}}{{ctx.Locale.Tr (print "help." .Key)}}
+						</a>
+					{{end}}
+				{{end}}
+			</nav>
+
+			<div class="help-content">
+				<h1 class="help-content-title not-mobile">{{ctx.Locale.Tr "help.contributing_guidelines"}}</h1>
+				<h1 class="help-mobile-title only-mobile">{{ctx.Locale.Tr "help.contributing_guidelines"}}</h1>
+
+				<div class="help-content-body">
+					<div class="help-intro">
+						<h2 class="help-intro-title">{{ctx.Locale.Tr "help.contributing.intro_title"}}</h2>
+						<p>{{ctx.Locale.Tr "help.contributing.intro"}}</p>
+					</div>
+
+					{{template "help/evidence_policy" .}}
+
+					<section class="help-section" id="evidence" aria-labelledby="evidence-title">
+						<h2 class="help-section-title" id="evidence-title">{{ctx.Locale.Tr "help.contributing.evidence_title"}}</h2>
+						<div class="help-reason-body">
+							<p>{{ctx.Locale.Tr "help.contributing.evidence" "https://en.wikipedia.org/wiki/Primary_source"}}</p>
+							<div class="help-examples">
+								<div class="help-examples-box allowed">
+									<div class="help-examples-title">{{svg "octicon-check-circle"}}{{ctx.Locale.Tr "help.contributing.counts"}}</div>
+									<ul>
+										<li>{{ctx.Locale.Tr "help.contributing.counts_1"}}</li>
+										<li>{{ctx.Locale.Tr "help.contributing.counts_2"}}</li>
+										<li>{{ctx.Locale.Tr "help.contributing.counts_3"}}</li>
+										<li>{{ctx.Locale.Tr "help.contributing.counts_4"}}</li>
+									</ul>
+								</div>
+								<div class="help-examples-box not-allowed">
+									<div class="help-examples-title">{{svg "octicon-x-circle"}}{{ctx.Locale.Tr "help.contributing.not_evidence"}}</div>
+									<ul>
+										<li>{{ctx.Locale.Tr "help.contributing.not_evidence_1"}}</li>
+										<li>{{ctx.Locale.Tr "help.contributing.not_evidence_2"}}</li>
+										<li>{{ctx.Locale.Tr "help.contributing.not_evidence_3"}}</li>
+										<li>{{ctx.Locale.Tr "help.contributing.not_evidence_4"}}</li>
+									</ul>
+								</div>
+							</div>
+							<p>{{ctx.Locale.Tr "help.contributing.secondary"}}</p>
+						</div>
+					</section>
+
+					<section class="help-section" id="how-to-cite" aria-labelledby="how-to-cite-title">
+						<h2 class="help-section-title" id="how-to-cite-title">{{ctx.Locale.Tr "help.contributing.cite_title"}}</h2>
+						<div class="help-reason-body">
+							<ul class="help-list">
+								<li>{{ctx.Locale.Tr "help.contributing.cite_1"}}</li>
+								<li>{{ctx.Locale.Tr "help.contributing.cite_2"}}</li>
+								<li>{{ctx.Locale.Tr "help.contributing.cite_3"}}</li>
+							</ul>
+						</div>
+					</section>
+
+					<section class="help-section" id="consequences" aria-labelledby="consequences-title">
+						<h2 class="help-section-title" id="consequences-title">{{ctx.Locale.Tr "help.contributing.consequences_title"}}</h2>
+						<div class="help-reason-body">
+							<ul class="help-list">
+								<li>{{ctx.Locale.Tr "help.contributing.consequences_1"}}</li>
+								<li>{{ctx.Locale.Tr "help.contributing.consequences_2"}}</li>
+							</ul>
+							<a class="help-reason-link" href="{{AppSubUrl}}/help/what-can-be-reported#no-source">{{svg "octicon-report"}}{{ctx.Locale.Tr "help.what_can_be_reported"}}</a>
+						</div>
+					</section>
+				</div>
+			</div>
+		</div>
+	</div>
+</div>
+{{template "base/footer" .}}

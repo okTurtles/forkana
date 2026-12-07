@@ -15,10 +15,14 @@ import (
 	"code.gitea.io/gitea/services/context"
 )
 
-const tplWhatCanBeReported templates.TplName = "help/what_can_be_reported"
+const (
+	tplWhatCanBeReported      templates.TplName = "help/what_can_be_reported"
+	tplContributingGuidelines templates.TplName = "help/contributing_guidelines"
+)
 
-// navItem is one entry of the Help sidebar (Figma "Help nav" 8159:880). Only "What can be
-// reported" exists so far; the other entries link to the pages the design plans under /help.
+// navItem is one entry of the Help sidebar (Figma "Help nav" 8159:880). "What can be reported"
+// and "Contributing guidelines" exist so far; the other entries link to the pages the design
+// plans under /help.
 type navItem struct {
 	Slug string // its page is /help/<Slug>
 	Key  string // help.<Key> is its name
@@ -141,4 +145,16 @@ func WhatCanBeReported(ctx *context.Context) {
 	ctx.Data["HelpActive"] = "what-can-be-reported"
 	ctx.Data["ReasonGroups"] = reasonGroups()
 	ctx.HTML(http.StatusOK, tplWhatCanBeReported)
+}
+
+// ContributingGuidelines renders Forkana's sourcing rules (#158): evidence-based content is its
+// first policy, evidence means primary-source material, and articles making big claims without
+// it can be deleted and their accounts banned. The article editor's agreement checkbox, its
+// contribution tip and "What can be reported" link here.
+func ContributingGuidelines(ctx *context.Context) {
+	ctx.Data["BackLink"] = backLink(ctx)
+	ctx.Data["Title"] = ctx.Locale.TrString("help.contributing_guidelines")
+	ctx.Data["HelpNavGroups"] = navGroups
+	ctx.Data["HelpActive"] = "contributing-guidelines"
+	ctx.HTML(http.StatusOK, tplContributingGuidelines)
 }

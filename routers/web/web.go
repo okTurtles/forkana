@@ -582,6 +582,7 @@ func registerWebRoutes(m *web.Router) {
 		m.Get("/subjects", explore.Subjects)
 		m.Get("/subjects/suggestions", explore.SubjectSuggestions)
 		m.Get("/subjects/articles", explore.SubjectArticles)
+		m.Get("/subjects/headings", explore.SubjectHeadings)
 		m.Get("/articles/history/{username}/{reponame}", optSignIn, context.RepoAssignment, context.RepoRefByDefaultBranch(), repo.SetEditorconfigIfExists, explore.RepoHistory)
 		m.Get("/subjects/sitemap-{idx}.xml", sitemapEnabled, explore.Subjects)
 		// Crawlers that indexed the removed article listing's sitemaps keep requesting the old
@@ -609,6 +610,8 @@ func registerWebRoutes(m *web.Router) {
 	m.Get("/feeds", reqSignIn, user.Feeds)
 	// #541: Forkana's help pages; "help" is a reserved username for them
 	m.Get("/help/what-can-be-reported", optSignIn, help.WhatCanBeReported)
+	// #158: the sourcing rules, where the article editor's agreement checkbox points
+	m.Get("/help/contributing-guidelines", optSignIn, help.ContributingGuidelines)
 	// #94: the navbar's "Change request" entry opens the change requests hub
 	// (Received / Sent / Mentions) in place of Gitea's pull request dashboard
 	m.Get("/pulls", reqSignIn, user.ChangeRequests)
