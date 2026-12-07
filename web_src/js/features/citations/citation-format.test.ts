@@ -8,6 +8,7 @@ import {
   missingRequiredFields,
   normalizeDOI,
   normalizeISBN,
+  formatHandWrittenCitation,
   parseCitation,
 } from './citation-format.ts';
 
@@ -181,4 +182,27 @@ test('parseCitation reads back what formatCitation wrote (#158, Edit citation)',
 
 test('formatCitation keeps the Retrieved date of an edited website citation', () => {
   expect(formatCitation('website', {url: 'https://x.org', title: 'X', retrieved: '2008-02-06'}, today)).toBe('["X"](https://x.org). Retrieved 6 February 2008.');
+});
+
+test('parseCitation: a "%" of the link stays as written (review #1)', () => {
+  for (const link of ['https://e.com/50%off', 'https://e.com/a%zz', 'https://e.com/a%2Fb', 'https://e.com/a b']) {
+    const text = formatCitation('other', {citation: 'Letter', link}, today);
+    const parsed = parseCitation(text);
+    expect(parsed).toEqual({type: 'other', fields: {citation: 'Letter', link}, exact: true});
+  }
+});
+
+test('parseCitation: titles holding quotes round-trip (review #8)', () => {
+  const website = formatCitation('website', {url: 'https://e.com/a', title: 'He said "no"', site: 'BBC', retrieved: '1 May 2025'}, today);
+  expect(parseCitation(website)).toMatchObject({type: 'website', fields: {title: 'He said "no"', site: 'BBC'}, exact: true});
+  const journal = formatCitation('journal', {doi: '10.1126/x', title: 'A "big" result', authors: 'Smith', published: '2020', journal: 'Nature'}, today);
+  expect(parseCitation(journal)).toMatchObject({type: 'journal', fields: {title: 'A "big" result'}, exact: true});
+});
+
+test('formatHandWrittenCitation keeps the Markdown of a citation written by hand (review #7)', () => {
+  const text = 'See [the report](https://example.com) of *1999*';
+  const {fields} = parseCitation(text);
+  expect(formatHandWrittenCitation(fields)).toBe(text);
+  expect(formatHandWrittenCitation({...fields, location: 'p. 42'})).toBe(`${text} p. 42.`);
+  expect(formatHandWrittenCitation({...fields, citation: 'See [the new report](https://example.com)'})).toBe('See [the new report](https://example.com)');
 });

@@ -256,13 +256,16 @@ const destination = (s: string) => (s.startsWith('<') && s.endsWith('>') ? s.sli
 // a sentence's text without the period formatCitation added
 const withoutPeriod = (s: string) => s.replace(/\.$/, '');
 
-const QUOTED = String.raw`"((?:[^"\\]|\\.)*)"`;
+// a quoted title may hold quotes (escapeMarkdownText leaves them): linked, it ends at '"](';
+// plain, at the first '"' that ends the sentence (review #8)
+const LINKED_QUOTED = String.raw`"((?:[^\]\\]|\\.)*)"`;
+const PLAIN_QUOTED = String.raw`"(.*?)"`;
 const DEST = String.raw`(<[^>]*>|[^)\s]*)`;
 const EMPH = String.raw`\*((?:[^*\\]|\\.)+)\*`;
 // "Authors (date). " or "Authors. " before a title (which starts with ", [ or *)
 const authorsDateRe = /^([^"[*]+?) \(([^()]*)\)\. /;
 const authorsRe = /^([^"[*(]+?)\. (?=["[*])/;
-const quotedTitleRe = new RegExp(String.raw`^(?:\[${QUOTED}\]\(${DEST}\)|${QUOTED})\.(?: |$)`);
+const quotedTitleRe = new RegExp(String.raw`^(?:\[${LINKED_QUOTED}\]\(${DEST}\)|${PLAIN_QUOTED})\.(?: |$)`);
 const emphRe = new RegExp(String.raw`^${EMPH}\.(?: |$)`);
 const bookTitleRe = new RegExp(String.raw`^(?:\[${EMPH}\]\(${DEST}\)|${EMPH})(?: \(([^)]*?) ed\.\))?\.(?: |$)`);
 
@@ -373,10 +376,16 @@ function parseBook(text: string): CitationFields | null {
   return c.fields;
 }
 
+// decodeAutolink undoes only what formatCitation encodes in "<link>": "<", ">" and white space.
+// Any other "%" is the link's own (decodeURIComponent would throw on "50%off", review #1).
+function decodeAutolink(link: string): string {
+  return link.replace(/%(?:3C|3E|20|09|0A|0B|0C|0D)/gi, (e) => decodeURIComponent(e));
+}
+
 function parseOther(text: string): CitationFields {
   const m = /^(.*?) <(https?:[^>\s]+)>(?: (.*))?$/.exec(text);
   if (m) {
-    const f: CitationFields = {citation: unescapeMarkdown(withoutPeriod(m[1])), link: decodeURIComponent(m[2])};
+    const f: CitationFields = {citation: unescapeMarkdown(withoutPeriod(m[1])), link: decodeAutolink(m[2])};
     if (m[3]) f.location = unescapeMarkdown(withoutPeriod(m[3]));
     return f;
   }
@@ -391,8 +400,8 @@ export type ParsedCitation = {
 };
 
 // parseCitation reads the fields of a citation (the text of its footnote definition) back from
-// the forms formatCitation writes. A citation in another form opens as Other, with its text as
-// the citation: exact is then false, and saving it unchanged keeps the text as it was.
+// the forms formatCitation writes. A citation in another form opens as Other, with its
+// Markdown as the citation: exact is then false, and formatHandWrittenCitation writes it back.
 export function parseCitation(markdown: string): ParsedCitation {
   const text = markdown.trim();
   const attempts: Array<[PickerType, (s: string) => CitationFields | null]> = [];
@@ -404,7 +413,18 @@ export function parseCitation(markdown: string): ParsedCitation {
     if (!fields) continue;
     if (formatCitation(type, fields, '') === text) return {type, fields, exact: true};
   }
-  return {type: 'other', fields: {citation: unescapeMarkdown(text)}, exact: false};
+  return {type: 'other', fields: {citation: text}, exact: false};
+}
+
+// formatHandWrittenCitation writes back an Other citation parseCitation could not read: its
+// text stays the writer's Markdown (links, emphasis), and the link and where in the source
+// are added as formatCitation adds them (review #7). Unchanged, it is the text as it was.
+export function formatHandWrittenCitation(f: CitationFields): string {
+  const parts = [(f.citation ?? '').replace(/\s+/g, ' ').trim()];
+  const link = (f.link ?? '').trim();
+  if (parseHttpURL(link)) parts.push(`<${link.replace(/[<>\s]/g, encodeURIComponent)}>`);
+  if (f.location?.trim()) parts.push(sentence(escapeMarkdownText(f.location)));
+  return parts.filter(Boolean).join(' ');
 }
 
 // A citation as readers see it, read from its rendered HTML.

@@ -23,15 +23,17 @@
   --color-citation-other: #9d615c;
   --color-citation-banner: #eeeeff;          /* Link popover banner 6597:45396 */
   --color-citation-backdrop: #1f2328;        /* M1 backdrop, opacity 0.35 */
-  --color-citation-dialog-scrim: #59636ecc;  /* "Rectangle 78" behind Add citation 6597:44667 */
   --shadow-citation-card: 0 10px 30px rgba(18, 23, 38, 0.12), 0 2px 6px rgba(18, 23, 38, 0.06);
-  --shadow-citation-popover: 0 6px 18px rgba(37, 41, 46, 0.12), 0 6px 12px -3px rgba(37, 41, 46, 0.04), 0 0 0 1px rgba(209, 217, 224, 0.5);
+  --shadow-citation-popover: 0 6px 18px rgba(37, 41, 46, 0.12), 0 6px 12px -3px rgba(37, 41, 46, 0.04), 0 0 0 1px color-mix(in srgb, var(--color-citation-border) 50%, transparent);
   /* #158, the Nov 26 wireframes (7017:69710) */
   --color-citation-row-active: #e9e7ff66;    /* highlighted Row: #e9e7ff @40%, 7017:81406 */
   --color-citation-notice: #e9e7ff;          /* Notice 7036:63392 */
   --color-citation-primary-disabled: #dad5ff; /* Insert [n] before the link, 7036:62858 */
   --color-citation-scrim: #59636e99;         /* "Rectangle 79" #59636e @60%, 7017:83542 */
-  --shadow-citation-dialog: 0 40px 80px rgba(37, 41, 46, 0.24), 0 0 0 1px rgba(209, 217, 224, 0.5); /* citation modal 7036:62858 */
+  /* citation modal 7036:62858; the rings are the (themed) border at 50%, review #13 */
+  --shadow-citation-dialog: 0 40px 80px rgba(37, 41, 46, 0.24), 0 0 0 1px color-mix(in srgb, var(--color-citation-border) 50%, transparent);
+  --shadow-citation-button: 0 1px 0 rgba(31, 35, 40, 0.04); /* Button 36:1619 */
+  --color-citation-button-primary-border: rgba(31, 35, 40, 0.15);
 }
 
 /* the dark values of the design's own tokens: the explicit dark themes, and "auto" under a
@@ -44,7 +46,6 @@
   --color-citation-chip-border: #4e40fa80;
   --color-citation-banner: #4e40fa26;
   --color-citation-backdrop: #010409;
-  --color-citation-dialog-scrim: #010409cc;
   --color-citation-row-active: #4e40fa33;
   --color-citation-notice: #4e40fa26;
   --color-citation-primary-disabled: #4e40fa66;
@@ -60,7 +61,6 @@
     --color-citation-chip-border: #4e40fa80;
     --color-citation-banner: #4e40fa26;
     --color-citation-backdrop: #010409;
-    --color-citation-dialog-scrim: #010409cc;
     --color-citation-row-active: #4e40fa33;
     --color-citation-notice: #4e40fa26;
     --color-citation-primary-disabled: #4e40fa66;

@@ -156,12 +156,14 @@ function rememberSubject(subject: SubjectResult): void {
 const articlesCache = new Map<string, Promise<{subject: string, articles: ArticleInfo[]}>>();
 const headingsCache = new Map<string, Promise<Heading[]>>();
 
-function fetchArticles(subject: string): Promise<{subject: string, articles: ArticleInfo[]}> {
-  const key = subject.toLowerCase();
+// fetchArticles lists a subject's articles; with detail, with their source counts (git reads on
+// the server: only the lists that show them ask for them, review #4)
+function fetchArticles(subject: string, detail = true): Promise<{subject: string, articles: ArticleInfo[]}> {
+  const key = `${detail ? 'detail:' : ''}${subject.toLowerCase()}`;
   if (!articlesCache.has(key)) {
     articlesCache.set(key, (async () => {
       try {
-        const resp = await GET(`${window.config.appSubUrl}/explore/subjects/articles?detail=1&subject=${encodeURIComponent(subject)}`);
+        const resp = await GET(`${window.config.appSubUrl}/explore/subjects/articles?${detail ? 'detail=1&' : ''}subject=${encodeURIComponent(subject)}`);
         const data = await resp.json();
         return {subject: data.subject ?? '', articles: data.articles ?? []};
       } catch {
@@ -191,7 +193,7 @@ function fetchHeadings(subject: string, owner: string): Promise<Heading[]> {
 
 // subjectExists reports whether a subject has been created (the link card, #158).
 export async function subjectExists(subject: string): Promise<boolean> {
-  return (await fetchArticles(subject)).subject !== '';
+  return (await fetchArticles(subject, false)).subject !== '';
 }
 
 // ---------- texts ----------
@@ -227,9 +229,19 @@ function articleMeta(a: ArticleInfo): string {
 
 // ---------- choosing a row ----------
 
+// range is what the link replaces: in a "[[" session, the "[[" and the query typed after it,
+// wherever the caret is (review #11)
 function range(s: Session): {from: number, to: number} {
   if (s.mode === 'field') return {from: s.from, to: s.to};
-  return {from: s.start, to: currentView(s.editor).state.selection.from};
+  return {from: s.start, to: s.start + 2 + s.query.length};
+}
+
+// caretLeftBrackets reports whether the caret of a "[[" session is no longer at the end of its
+// query (an arrow key, Home, a click): the session is then over.
+function caretLeftBrackets(s: Session): boolean {
+  if (s.mode !== 'brackets') return false;
+  const {from, to} = currentView(s.editor).state.selection;
+  return from !== to || from !== s.start + 2 + s.query.length;
 }
 
 function chooseRow(s: Session, row: Row): void {
@@ -252,7 +264,8 @@ function chooseRow(s: Session, row: Row): void {
     url = subjectLinkURL(row.subject, row.article.owner);
   } else if (row.kind === 'section') {
     label = s.label || (row.heading ? `${row.subject} › ${row.heading.text}` : row.subject);
-    url = subjectLinkURL(row.subject, row.owner) + (row.heading ? `#${row.heading.anchor}` : '');
+    // a custom heading id is the author's text: encoded, it cannot end the link (review #23)
+    url = subjectLinkURL(row.subject, row.owner) + (row.heading ? `#${encodeURIComponent(row.heading.anchor)}` : '');
   } else {
     const name = row.kind === 'subject' ? row.subject.name : row.kind === 'whole' ? row.subject : row.name;
     label = s.label || name;
@@ -550,7 +563,7 @@ function showURLDetected(s: Session, url: string): void {
   const cite = () => {
     const target = input.value.trim() || url;
     popover.close();
-    openCiteTool(editor, {from: citeAt, to, query: target, manual: true});
+    openCiteTool(editor, {from: citeAt, to, query: target});
   };
   el.querySelector('[data-action="cite"]').addEventListener('click', cite);
   input.addEventListener('keydown', (e) => {
@@ -616,11 +629,13 @@ async function search(s: Session): Promise<void> {
     return;
   }
   const {subject, owner, section} = parseQuery(query);
-  if (owner !== null && subject) {
-    if (s.side) closeSide(s);
-    const data = await fetchArticles(subject);
-    if (session !== s || seq !== s.searchSeq) return;
-    const name = data.subject || subject;
+  if (s.side) closeSide(s);
+  // "Subject/owner" only when the text before "/" is a subject: "AC/DC" or "TCP/IP" are
+  // titles (review #10)
+  const data = owner !== null && subject ? await fetchArticles(subject) : null;
+  if (session !== s || seq !== s.searchSeq) return;
+  if (data?.subject && owner !== null) {
+    const name = data.subject;
     const exact = data.articles.find((a) => a.owner.toLowerCase() === owner.toLowerCase());
     if (section !== null && exact) {
       // "[[Apollo 11/Tom66#": its sections
@@ -632,8 +647,8 @@ async function search(s: Session): Promise<void> {
     } else {
       // "[[Apollo 11/": the whole subject and its articles
       const f = owner.toLowerCase();
-      s.rows = data.subject ? [{kind: 'whole', subject: name}, ...data.articles.filter((a) => a.owner.toLowerCase().includes(f))
-        .map((article): Row => ({kind: 'author', subject: name, article}))] : [];
+      s.rows = [{kind: 'whole', subject: name}, ...data.articles.filter((a) => a.owner.toLowerCase().includes(f))
+        .map((article): Row => ({kind: 'author', subject: name, article}))];
       s.hints = 'insert';
     }
     // a typed owner highlights its first article, after the whole subject; a section list starts on top
@@ -641,21 +656,24 @@ async function search(s: Session): Promise<void> {
     renderRows(s);
     return;
   }
+  // the whole query is a title; "Apollo 11#Crew" (a section without an author) searches
+  // "Apollo 11", whose articles → then lists
+  const hash = query.indexOf('#');
+  const title = hash >= 0 && owner === null ? query.slice(0, hash).trim() : query;
   let results: SubjectResult[] = [];
   try {
-    const resp = await GET(`${window.config.appSubUrl}/explore/subjects/suggestions?detail=1&q=${encodeURIComponent(query)}`);
-    const data = await resp.json();
-    results = data.details ?? (data.subjects ?? []).map((name: string): SubjectResult => ({name, articles: null}));
+    const resp = await GET(`${window.config.appSubUrl}/explore/subjects/suggestions?detail=1&q=${encodeURIComponent(title)}`);
+    const found = await resp.json();
+    results = found.details ?? (found.subjects ?? []).map((name: string): SubjectResult => ({name, articles: null}));
   } catch {
     results = [];
   }
   if (session !== s || seq !== s.searchSeq) return;
   s.rows = results.map((r) => ({kind: 'subject', subject: r}));
-  if (!results.some((r) => r.name.toLowerCase() === query.toLowerCase()) && !FORBIDDEN_TITLE_CHARS.test(query)) {
-    s.rows.push({kind: 'new', name: query});
+  if (title && !results.some((r) => r.name.toLowerCase() === title.toLowerCase()) && !FORBIDDEN_TITLE_CHARS.test(title)) {
+    s.rows.push({kind: 'new', name: title});
   }
   s.active = 0;
-  if (s.side) closeSide(s);
   renderRows(s);
 }
 
@@ -730,6 +748,11 @@ function moveActive(count: number, active: number, down: boolean): number {
 // handleKey handles the lists' keys; it returns whether the key was used.
 function handleKey(s: Session, e: KeyboardEvent): boolean {
   if (!s.popover) return false;
+  if (caretLeftBrackets(s)) {
+    // the caret moved out of the query: the key is the editor's
+    endSession();
+    return false;
+  }
   const side = s.focus === 'side' ? s.side : null;
   const rows = side ? side.rows : s.rows;
   const active = side ? side.active : s.active;
@@ -867,5 +890,11 @@ export function installSubjectLinkTool(editor: ToolsEditor, container: HTMLEleme
   container.addEventListener('paste', () => {
     if (session?.editor === editor && session.mode === 'brackets') session.urlReady = true;
   }, true);
+  // the caret left the "[[" query (←, →, Home, a click): the list closes, the text stays
+  const checkCaret = () => setTimeout(() => {
+    if (session?.editor === editor && caretLeftBrackets(session)) endSession();
+  }, 0);
+  container.addEventListener('keyup', checkCaret);
+  container.addEventListener('mouseup', checkCaret);
   editor.on('changeMode', () => endSession());
 }

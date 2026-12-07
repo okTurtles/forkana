@@ -4,7 +4,7 @@
 // not exist yet, "Missing subject card" (7017:83525) says so, with Change and Create subject.
 
 import {citationText} from './i18n.ts';
-import {currentView, focusEditor, type ToolsEditor} from './editor-ops.ts';
+import {currentView, focusEditor, isInCode, type ToolsEditor} from './editor-ops.ts';
 import {openPopover, type Popover} from './popover.ts';
 import {openSubjectLinkToolForRange, subjectExists} from './subject-link-tool.ts';
 import {svg} from '../../svg.ts';
@@ -37,7 +37,8 @@ export function parseSubjectURL(url: string): {subject: string, owner: string} |
 }
 
 // markdownLinkAt finds the "[label](subject/…)" of a Source editor line that covers offset;
-// the destination may hold balanced parentheses ("Mercury (planet)").
+// the destination may hold balanced parentheses ("Mercury (planet)"). A label holding brackets
+// ("[Apollo [11]](…)") is not found: its card is not shown.
 export function markdownLinkAt(line: string, offset: number): {start: number, end: number, label: string, url: string} | null {
   for (let i = line.indexOf('](subject/'); i >= 0; i = line.indexOf('](subject/', i + 1)) {
     // the label's "[": the closest one before, not escaped
@@ -69,7 +70,8 @@ export function markdownLinkAt(line: string, offset: number): {start: number, en
 export function internalLinkAtCaret(editor: ToolsEditor): InternalLink | null {
   const view = currentView(editor);
   const {from, to, $from} = view.state.selection;
-  if (from !== to || $from.parent.type.spec.code) return null;
+  // (in the Source editor a fenced code block is lines of text: isInCode knows it, review #28)
+  if (from !== to || isInCode(editor, from)) return null;
   if (editor.isMarkdownMode()) {
     const line = $from.parent.textContent as string;
     const link = markdownLinkAt(line, $from.parentOffset);
@@ -113,8 +115,14 @@ function closeCard(): void {
   cardKey = '';
 }
 
-function absoluteURL(url: string): string {
-  return `${window.location.origin}${window.config.appSubUrl}/${url}`;
+// absoluteURL is the address of a link's destination as it can be pasted: each path segment
+// encoded ("Nobody wrote this" → "Nobody%20wrote%20this"), the fragment kept (review #27)
+export function absoluteURL(url: string): string {
+  const hash = url.indexOf('#');
+  const path = hash >= 0 ? url.slice(0, hash) : url;
+  const fragment = hash >= 0 ? url.slice(hash) : '';
+  const encoded = path.split('/').map((s) => encodeURIComponent(decode(s))).join('/');
+  return `${window.location.origin}${window.config.appSubUrl}/${encoded}${fragment}`;
 }
 
 function removeLink(editor: ToolsEditor, link: InternalLink): void {
@@ -128,18 +136,27 @@ function removeLink(editor: ToolsEditor, link: InternalLink): void {
 }
 
 function cardButton(action: string, text: string, primary = false): string {
-  return html`<button type="button" class="citation-card-button${primary ? ' is-primary' : ''}" data-action="${action}">${text}</button>`;
+  return html`<button type="button" class="citation-button ${primary ? 'citation-button-primary' : 'citation-button-secondary'}" data-action="${action}">${text}</button>`;
 }
 
-async function showCard(editor: ToolsEditor, link: InternalLink): Promise<void> {
-  const key = `${link.from}:${link.url}`;
-  if (card && cardKey === key) return;
+// the key of a card: typing in the link changes its range or label, and so the card (review #5)
+const linkKey = (link: InternalLink) => `${link.from}:${link.to}:${link.url}:${link.label}`;
+
+async function showCard(editor: ToolsEditor, found: InternalLink): Promise<void> {
+  if (card && cardKey === linkKey(found)) return;
   const seq = ++cardSeq;
-  const exists = await subjectExists(link.subject);
+  const exists = await subjectExists(found.subject);
   if (seq !== cardSeq) return;
-  // the caret may have left the link while the subject was looked up
-  const now = internalLinkAtCaret(editor);
-  if (!now || now.url !== link.url) return;
+  // the caret may have left the link, or the text changed, while the subject was looked up:
+  // use the link as it is now
+  const link = internalLinkAtCaret(editor);
+  if (!link || link.url !== found.url) return;
+  const key = linkKey(link);
+  // the link as the buttons find it when clicked, if it is still the card's
+  const current = () => {
+    const l = internalLinkAtCaret(editor);
+    return l && l.url === link.url ? l : null;
+  };
   // another tool's popover or dialog is open: leave it
   if (document.querySelector('.citation-subject-search, .citation-link-url, .citation-dialog-backdrop')) return;
 
@@ -183,11 +200,13 @@ async function showCard(editor: ToolsEditor, link: InternalLink): Promise<void> 
   for (const b of el.querySelectorAll('button')) b.addEventListener('mousedown', (e) => e.preventDefault());
   el.querySelector('[data-action="change"]').addEventListener('click', () => {
     closeCard();
-    openSubjectLinkToolForRange(editor, link.from, link.to, link.label, link.subject);
+    const l = current();
+    if (l) openSubjectLinkToolForRange(editor, l.from, l.to, l.label, l.subject);
   });
   el.querySelector('[data-action="remove"]')?.addEventListener('click', () => {
     closeCard();
-    removeLink(editor, link);
+    const l = current();
+    if (l) removeLink(editor, l);
   });
   const copyButton = el.querySelector<HTMLButtonElement>('[data-action="copy"]');
   copyButton?.addEventListener('click', async () => {
@@ -222,5 +241,8 @@ export function installLinkCards(editor: ToolsEditor, container: HTMLElement): v
   container.addEventListener('keyup', (e) => {
     if (e.key !== 'Escape') check();
   });
-  editor.on('changeMode', () => closeCard());
+  editor.on('changeMode', () => {
+    cardSeq++; // a lookup in flight belongs to the other mode's document
+    closeCard();
+  });
 }

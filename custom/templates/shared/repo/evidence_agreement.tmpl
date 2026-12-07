@@ -3,10 +3,10 @@
      phone frame 7017:83615). The writer must tick it to publish: it is "required", and the
      buttons that submit the form by script check it too (article-evidence.ts). Tried without
      it, the page scrolls to it and it flashes red (note 7017:66410), rather than the button
-     staying gray. Form: the id of the form it belongs to, when it is outside the form. */}}
+     staying gray. It is inside the editor's form. */}}
 <div class="article-evidence-agreement" data-role="evidence-agreement">
 	<label class="article-evidence-agreement-label">
-		<input type="checkbox" name="evidence_agreement" required{{if .Form}} form="{{.Form}}"{{end}} data-required-message="{{ctx.Locale.Tr "repo.editor.evidence_agreement_required"}}">
+		<input type="checkbox" name="evidence_agreement" required data-required-message="{{ctx.Locale.Tr "repo.editor.evidence_agreement_required"}}">
 		<span>{{ctx.Locale.Tr "repo.editor.evidence_agreement" (print AppSubUrl "/help/contributing-guidelines")}}</span>
 	</label>
 </div>

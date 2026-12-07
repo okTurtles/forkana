@@ -1,6 +1,7 @@
 import {
   appendFootnoteDefinition,
   countReferencesBefore,
+  footnoteDefinitionText,
   referenceAt,
   removeFootnoteReference,
   replaceFootnoteDefinition,
@@ -88,4 +89,14 @@ test('editing a citation (#158): replace, count, remove', () => {
   expect(referenceAt('Landed.[^12] Then', 9)).toEqual({label: '12', start: 7, end: 12});
   expect(referenceAt('[^12]: definition', 2)).toBeNull();
   expect(referenceAt('no reference', 3)).toBeNull();
+});
+
+test('a footnote continued on indented lines is edited and removed whole (review #6)', () => {
+  const md = 'A.[^1] B.[^2]\n\n[^1]: Smith (2001). *Title*.\n    Archived copy at x.\n\n    More notes.\n[^2]: Other.\n';
+  expect(footnoteDefinitionText(md, '1')).toBe('Smith (2001). *Title*. Archived copy at x. More notes.');
+  expect(footnoteDefinitionText(md, '2')).toBe('Other.');
+  // Save: the dialog edited the whole text, so its continuation lines go too
+  expect(replaceFootnoteDefinition(md, '1', 'New.')).toBe('A.[^1] B.[^2]\n\n[^1]: New.\n[^2]: Other.\n');
+  // Remove: no indented line is left to join [^2] or turn into code
+  expect(removeFootnoteReference(md, '1', 0)).toBe('A. B.[^2]\n\n[^2]: Other.\n');
 });

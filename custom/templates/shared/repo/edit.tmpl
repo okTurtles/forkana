@@ -91,7 +91,7 @@
                      <span>{{ctx.Locale.Tr "repo.article_contribution_tip" (print AppSubUrl "/help/contributing-guidelines") (print AppSubUrl "/terms")}}</span>
                  </div>
              </div>
-             {{template "shared/repo/evidence_agreement" (dict "Form" "")}}
+             {{template "shared/repo/evidence_agreement" .}}
         </form>
 
         {{/* Submit Change Request Modal */}}

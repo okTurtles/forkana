@@ -22,8 +22,8 @@ import (
 )
 
 // articleSourcesLimit bounds the articles whose sources SubjectArticles counts: each one is a
-// README read from git. The subject search shows the first three.
-const articleSourcesLimit = 10
+// README read from git, and the subject search shows the first three (review #4).
+const articleSourcesLimit = 3
 
 // readArticleReadme returns the README of the owner's article in the subject, if the doer may
 // read it; ok is false when there is no such article to show.
@@ -176,13 +176,10 @@ func SubjectHeadings(ctx *context.Context) {
 	if headings == nil {
 		headings = []articleHeading{}
 	}
+	// the lookup set the subject, and the permission check loaded the owner (review #29)
 	if err := repo.LoadOwner(ctx); err != nil {
 		ctx.ServerError("LoadOwner", err)
 		return
 	}
-	subject := subjectName
-	if s, err := repo_model.GetSubjectByName(ctx, subjectName); err == nil {
-		subject = s.Name
-	}
-	ctx.JSON(http.StatusOK, map[string]any{"subject": subject, "owner": repo.Owner.Name, "headings": headings})
+	ctx.JSON(http.StatusOK, map[string]any{"subject": repo.SubjectRelation.Name, "owner": repo.Owner.Name, "headings": headings})
 }

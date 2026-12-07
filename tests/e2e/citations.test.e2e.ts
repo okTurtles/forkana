@@ -20,6 +20,25 @@ async function setMarkdown(page: Page, markdown: string): Promise<void> {
   await page.locator('#toast-editor-container').evaluate((el, m) => (el as ToastEditorContainer)._giteaToastEditor.setMarkdown(m), markdown);
 }
 
+// clicks inside the first "[^n]" marker of the Source editor, between "^" and the number: a
+// click right before or after a marker only places the caret (review #9)
+async function clickInsideMarker(page: Page, marker: string): Promise<void> {
+  const point = await page.locator('.toastui-editor-md-container .ProseMirror').evaluate((root, m) => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const i = node.textContent.indexOf(m);
+      if (i < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, i + 2);
+      range.setEnd(node, i + 3);
+      const r = range.getBoundingClientRect();
+      return {x: r.left + 1, y: r.top + r.height / 2};
+    }
+    return null;
+  }, marker);
+  await page.mouse.click(point.x, point.y);
+}
+
 // puts the caret at the end of the Visual editor's document
 async function caretAtEnd(page: Page): Promise<void> {
   await page.locator('.toastui-editor-ww-container .ProseMirror').click();
@@ -64,7 +83,9 @@ test.describe('Citations and internal links', () => {
     await expect(side.locator('.citation-subject-row').first()).toContainText('The whole subject. Readers pick an article');
     await expect(side.locator('.citation-subject-group')).toHaveText('Or a specific article');
     await expect(side.locator('.citation-subject-row').nth(1)).toContainText('by user2');
-    await expect(side.locator('.citation-subject-row').nth(1)).toContainText('0 sources'); // the fixture has no update time
+    // its sources; the fixture's article has no update time, so no "updated" (review #38)
+    await expect(side.locator('.citation-subject-row').nth(1)).toContainText('0 sources');
+    await expect(side.locator('.citation-subject-row').nth(1)).not.toContainText('updated');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
     await expect.poll(() => markdownOf(page)).toContain('and [example-subject](subject/example-subject/user2)');
@@ -245,8 +266,7 @@ test.describe('Citations and internal links', () => {
     await setMarkdown(page, 'Luna 2 came first.[^1]\n\n[^1]: ["Luna 2"](https://nssdc.gsfc.nasa.gov/luna2). *NASA–NSSDC*. Retrieved 6 February 2008.\n');
     // the Source editor shows "[^1]" as written
     await page.locator('.toastui-editor-mode-switch .tab-item', {hasText: 'Source editor'}).click();
-    const ref = page.locator('.toastui-editor-md-container .ProseMirror').getByText('[^1]').first();
-    await ref.click();
+    await clickInsideMarker(page, '[^1]');
     const dialog = page.locator('.citation-dialog');
     await expect(dialog.locator('#citation-dialog-title')).toHaveText('Edit citation [1]');
     await expect(dialog.locator('.citation-type-tab[aria-checked="true"]')).toHaveText('Website');
@@ -257,7 +277,7 @@ test.describe('Citations and internal links', () => {
     await dialog.locator('[data-action="insert"]').click();
     await expect.poll(() => markdownOf(page)).toContain('[^1]: ["Luna 2 (E-1A No. 1)"](https://nssdc.gsfc.nasa.gov/luna2). *NASA–NSSDC*. Retrieved 6 February 2008.');
 
-    await page.locator('.toastui-editor-md-container .ProseMirror').getByText('[^1]').first().click();
+    await clickInsideMarker(page, '[^1]');
     await dialog.locator('[data-action="remove"]').click();
     await expect.poll(() => markdownOf(page)).toBe('Luna 2 came first.\n');
     await context.close();

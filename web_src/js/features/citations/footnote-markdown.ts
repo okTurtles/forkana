@@ -126,15 +126,44 @@ export function appendFootnoteDefinition(markdown: string, label: string, text: 
 // citation [n] → Save).
 export function replaceFootnoteDefinition(markdown: string, label: string, text: string): string {
   const {lines} = markdownLines(markdown);
+  const block = definitionBlock(lines, label);
+  if (!block) return markdown;
   const out = lines.map((l) => l.text);
-  for (const [i, line] of lines.entries()) {
+  const first = lines[block.start].text;
+  // the dialog edited the whole definition (footnoteDefinitionText): its continuation goes too
+  out.splice(block.start, block.end - block.start, `${first.slice(0, first.indexOf(']:') + 2)} ${text}`);
+  return out.join('\n');
+}
+
+// definitionBlock finds the lines of label's first definition: its own line and the lines that
+// continue it, indented by 4 spaces or a tab, maybe after blank lines (review #6).
+function definitionBlock(lines: Line[], label: string): {start: number, end: number} | null {
+  const start = lines.findIndex((line) => {
     const m = line.inCode ? null : DEFINITION_RE.exec(line.text);
-    if (m && m[1] === label) {
-      out[i] = `${line.text.slice(0, line.text.indexOf(']:') + 2)} ${text}`;
+    return m?.[1] === label;
+  });
+  if (start < 0) return null;
+  let end = start + 1;
+  for (let j = start + 1; j < lines.length; j++) {
+    const t = lines[j].text;
+    if (/^(?: {4}|\t)/.test(t) && t.trim() !== '') {
+      end = j + 1;
+    } else if (t.trim() !== '') {
       break;
     }
   }
-  return out.join('\n');
+  return {start, end};
+}
+
+// footnoteDefinitionText returns the whole text of label's definition, its continuation lines
+// joined to its first line, or undefined.
+export function footnoteDefinitionText(markdown: string, label: string): string | undefined {
+  const {lines} = markdownLines(markdown);
+  const block = definitionBlock(lines, label);
+  if (!block) return undefined;
+  const first = DEFINITION_RE.exec(lines[block.start].text)[2];
+  return [first, ...lines.slice(block.start + 1, block.end).map((l) => l.text)]
+    .map((t) => t.trim()).filter(Boolean).join(' ');
 }
 
 // countReferencesBefore counts the uses of "[^label]" in text, which ends where a use starts:
@@ -171,12 +200,11 @@ export function removeFootnoteReference(markdown: string, label: string, index: 
     }
   }
   if (left > 0) return out.join('\n');
-  // the last use is gone: drop the definition, and a blank line it leaves at the end
-  const kept = out.filter((text, i) => {
-    const m = lines[i].inCode ? null : DEFINITION_RE.exec(text);
-    return !(m && m[1] === label);
-  });
-  return kept.join('\n').replace(/\n{3,}$/, '\n\n').replace(/\n\n$/, '\n');
+  // the last use is gone: drop the definition with its continuation lines, and a blank line it
+  // leaves at the end
+  const block = definitionBlock(lines, label);
+  if (block) out.splice(block.start, block.end - block.start);
+  return out.join('\n').replace(/\n{3,}$/, '\n\n').replace(/\n\n$/, '\n');
 }
 
 // referenceAt finds the "[^label]" of a line that covers offset (a use, not a definition).

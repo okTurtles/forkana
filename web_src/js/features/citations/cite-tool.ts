@@ -18,6 +18,7 @@ import {citationText} from './i18n.ts';
 import {
   detectSourceType,
   formatCitation,
+  formatHandWrittenCitation,
   missingRequiredFields,
   normalizeDOI,
   normalizeISBN,
@@ -33,6 +34,7 @@ import {
 } from './citation-format.ts';
 import {
   countReferencesBefore,
+  footnoteDefinitionText,
   footnoteDefinitions,
   footnoteSources,
   nextFootnoteLabel,
@@ -42,7 +44,7 @@ import {
   removeFootnoteReference,
   replaceFootnoteDefinition,
 } from './footnote-markdown.ts';
-import {currentView, findText, focusEditor, insertFootnote, isInCode, textBefore, type ToolsEditor} from './editor-ops.ts';
+import {currentView, findText, focusEditor, insertFootnote, isInCode, setCaret, textBefore, type ToolsEditor} from './editor-ops.ts';
 import {showErrorToast} from '../../modules/toast.ts';
 import {closePopover} from './popover.ts';
 import {POST} from '../../modules/fetch.ts';
@@ -55,7 +57,6 @@ export type CiteOptions = {
   from: number,
   to: number,
   query?: string, // a URL, DOI or ISBN to look up
-  manual?: boolean, // kept for the link tool's "Add citation": the dialog always opens now
   // Edit citation: the footnote's label and which of its uses was clicked (0-based)
   edit?: {label: string, index: number},
 };
@@ -194,27 +195,24 @@ async function lookup(query: string): Promise<LookupSource | null> {
 }
 
 // setMarkdownKeepingUse rebuilds the document from the Markdown and puts the caret after the
-// index-th use of "[^label]", or where it was.
-function setMarkdownKeepingUse(editor: ToolsEditor, markdown: string, label: string, index: number, fallback: number): void {
+// index-th use of "[^label]" or, without a label (or that use), at fallback.
+function setMarkdownKeepingUse(editor: ToolsEditor, markdown: string, label: string | null, index: number, fallback: number): void {
   editor.setMarkdown(markdown, false);
   const view = currentView(editor);
-  const ref = `[^${label}]`;
-  const at = findText(view, ref, index);
-  const pos = at >= 0 ? at + ref.length : fallback;
-  try {
-    const SelectionCtor: any = view.state.selection.constructor;
-    view.dispatch(view.state.tr.setSelection(SelectionCtor.create(view.state.doc, Math.min(pos, view.state.doc.content.size))).scrollIntoView());
-  } catch {
-    // leave the caret where it is
-  }
+  const ref = label ? `[^${label}]` : '';
+  const at = ref ? findText(view, ref, index) : -1;
+  setCaret(view, at >= 0 ? at + ref.length : fallback);
   focusEditor(editor);
 }
+
+// the open dialog's close (one dialog at a time: opening another closes this one, listener
+// included, review #22)
+let closeOpenDialog: (() => void) | null = null;
 
 type DialogState = {
   type: PickerType,
   values: Record<PickerType, CitationFields>,
   filled: Set<string>, // "type:field" filled in by a lookup
-  typeChosen: boolean, // once the writer picked a type, a lookup does not change it
   more: Record<PickerType, boolean>,
   location: string,
   // a DOI or ISBN pasted as a link switched the type: Undo goes back
@@ -226,7 +224,6 @@ function newState(type: PickerType): DialogState {
     type,
     values: {website: {}, journal: {}, book: {}, other: {}},
     filled: new Set(),
-    typeChosen: false,
     more: {website: false, journal: false, book: false, other: false},
     location: '',
     notice: null,
@@ -236,7 +233,7 @@ function newState(type: PickerType): DialogState {
 // openCiteDialog opens "Insert citation", or "Edit citation [n]" with opts.edit.
 function openCiteDialog(editor: ToolsEditor, opts: CiteOptions): void {
   closePopover();
-  document.querySelector('.citation-dialog-backdrop')?.remove();
+  closeOpenDialog?.();
   const markdown = stripWidgetPlaceholders(editor.getMarkdown());
   const definitions = footnoteDefinitions(markdown);
   const editing = opts.edit && definitions.has(opts.edit.label) ? opts.edit : null;
@@ -251,9 +248,8 @@ function openCiteDialog(editor: ToolsEditor, opts: CiteOptions): void {
   const detected = query ? detectSourceType(query) : null;
   const state = newState(detected ? pickerTypeOf(detected) : 'website');
   if (editing) {
-    parsed = parseCitation(definitions.get(editing.label));
+    parsed = parseCitation(footnoteDefinitionText(markdown, editing.label));
     state.type = parsed.type;
-    state.typeChosen = true;
     const {location, ...fields} = parsed.fields;
     state.values[parsed.type] = fields;
     state.location = location ?? '';
@@ -303,8 +299,8 @@ function openCiteDialog(editor: ToolsEditor, opts: CiteOptions): void {
             <span class="citation-field-label">${citationText('field_location')}</span>
             <span class="citation-field-box"><input class="citation-field-input" placeholder="${citationText('placeholder_location')}"></span>
           </label>
-          ${htmlRaw(editing ? html`<button type="button" class="citation-button citation-button-large citation-button-danger" data-action="remove">${citationText('remove')}</button>` : '')}
-          <button type="button" class="citation-button citation-button-large" data-action="cancel">${citationText('cancel')}</button>
+          ${htmlRaw(editing ? html`<button type="button" class="citation-button citation-button-large citation-button-secondary citation-button-danger" data-action="remove">${citationText('remove')}</button>` : '')}
+          <button type="button" class="citation-button citation-button-large citation-button-secondary" data-action="cancel">${citationText('cancel')}</button>
           <button type="button" class="citation-button citation-button-large citation-button-primary" data-action="insert">${editing ? citationText('save') : citationText('insert_reference', number)}</button>
         </div>
       </div>
@@ -321,9 +317,11 @@ function openCiteDialog(editor: ToolsEditor, opts: CiteOptions): void {
   function close() {
     dialog.remove();
     document.removeEventListener('keydown', onKey, true);
+    if (closeOpenDialog === close) closeOpenDialog = null;
     focusEditor(editor);
   }
   document.addEventListener('keydown', onKey, true);
+  closeOpenDialog = close;
   dialog.addEventListener('pointerdown', (e) => {
     if (e.target === dialog) close();
   });
@@ -363,14 +361,11 @@ function openCiteDialog(editor: ToolsEditor, opts: CiteOptions): void {
   const submit = dialog.querySelector<HTMLButtonElement>('[data-action="insert"]');
   const currentFields = (): CitationFields => ({...state.values[state.type], location: state.location});
 
-  // the citation's text: an Other source opened from a text it could not read keeps that text
-  // while the writer leaves it as it was
+  // the citation's text: an Other source opened from a text parseCitation could not read keeps
+  // its Markdown, edited or not (review #7)
   function citationMarkdown(): string {
     const f = currentFields();
-    if (editing && parsed && !parsed.exact && state.type === 'other' &&
-      f.citation === parsed.fields.citation && !f.link?.trim() && !f.location?.trim()) {
-      return definitions.get(editing.label);
-    }
+    if (editing && parsed && !parsed.exact && state.type === 'other') return formatHandWrittenCitation(f);
     return formatCitation(state.type, f);
   }
 
@@ -428,7 +423,7 @@ function openCiteDialog(editor: ToolsEditor, opts: CiteOptions): void {
   // switchFor: a DOI or an ISBN pasted in a website's link switches to Journal or Book
   function switchFor(value: string): boolean {
     const target: PickerType | null = normalizeDOI(value) ? 'journal' : normalizeISBN(value) ? 'book' : null;
-    if (!target || target === state.type || state.type !== 'website') return false;
+    if (!target || state.type !== 'website') return false;
     const undoValues = {...state.values.website};
     state.notice = {to: target, undo: {type: 'website', values: undoValues}};
     delete state.values.website.url;
@@ -456,7 +451,7 @@ function openCiteDialog(editor: ToolsEditor, opts: CiteOptions): void {
       const placeholder = spec.placeholder?.startsWith('=') ? spec.placeholder.slice(1) : spec.placeholder ? citationText(spec.placeholder) : '';
       const mark = required.has(spec.key) ? ' *' : state.filled.has(`${state.type}:${spec.key}`) && value ? ' ✓' : '';
       const field = createElementFromHTML(html`
-        <label class="citation-field${spec.half ? ' citation-field-half' : ''}" data-key="${spec.key}">
+        <label class="citation-field" data-key="${spec.key}">
           <span class="citation-field-label">${citationText(spec.label)}${mark}</span>
           <span class="citation-field-box">${htmlRaw(spec.icon ? svg(spec.icon, 16, 'citation-field-icon') : '')}<input class="citation-field-input" type="${spec.type ?? 'text'}" placeholder="${placeholder}" value="${value}"></span>
           ${htmlRaw(spec.caption ? html`<span class="citation-field-caption">${citationText(spec.caption)}</span>` : '')}
@@ -533,7 +528,6 @@ function openCiteDialog(editor: ToolsEditor, opts: CiteOptions): void {
         </button>
       `);
       tab.addEventListener('click', () => {
-        state.typeChosen = true;
         if (t === state.type) return;
         // carry what the writer already typed that the other type also has
         for (const [k, v] of Object.entries(state.values[state.type]) as Array<[keyof CitationFields, string]>) {
@@ -583,13 +577,13 @@ function openCiteDialog(editor: ToolsEditor, opts: CiteOptions): void {
   dialog.querySelector('[data-action="remove"]')?.addEventListener('click', () => {
     close();
     const md = stripWidgetPlaceholders(editor.getMarkdown());
-    setMarkdownKeepingUse(editor, removeFootnoteReference(md, editing.label, editing.index), '', -1, opts.from);
+    setMarkdownKeepingUse(editor, removeFootnoteReference(md, editing.label, editing.index), null, 0, opts.from);
   });
 
   renderPicker();
   renderFields();
   document.body.append(dialog);
-  // a pasted DOI or ISBN came as such: say so, as when it is pasted in the link
+  // a query (the link tool's "Add citation") is looked up at once
   if (query && !editing) runLookup(query);
   dialog.querySelector<HTMLInputElement>('.citation-dialog-fields input')?.focus();
 }
@@ -635,7 +629,8 @@ export function installCitationEditing(editor: ToolsEditor, container: HTMLEleme
       const {from, to} = view.state.selection;
       if (from !== to) return;
       const use = citationUseAt(editor, from);
-      if (!use) return;
+      // only strictly inside: before or after it, the caret just goes there (review #9)
+      if (!use || from <= use.from || from >= use.to) return;
       if (!footnoteDefinitions(stripWidgetPlaceholders(editor.getMarkdown())).has(use.label)) return;
       openCiteTool(editor, {from: use.from, to: use.to, edit: {label: use.label, index: use.index}});
     }, 0);

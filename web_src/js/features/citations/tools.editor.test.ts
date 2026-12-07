@@ -7,14 +7,18 @@ import {installLosslessMarkdownTracker} from '../comp/losslessMarkdown.ts';
 import {installInternalLinkView} from './internal-link-view.ts';
 import {currentView, findText} from './editor-ops.ts';
 import {installSubjectLinkTool, openSubjectLinkTool} from './subject-link-tool.ts';
-import {openCiteTool} from './cite-tool.ts';
+import {installCitationEditing, openCiteTool} from './cite-tool.ts';
+import {installLinkCards} from './link-card.ts';
 
 let lookupResult: Promise<Response>;
 vi.mock('../../modules/fetch.ts', () => ({
   // the subject search's endpoints: one subject, "Apollo 11", with tom66's article (#158)
   GET: (url: string) => {
     if (url.includes('/explore/subjects/articles')) {
-      return Promise.resolve(new Response(JSON.stringify({subject: 'Apollo 11', articles: [{owner: 'tom66', updated: 1, sources: 14}]})));
+      const known = new URL(url, 'http://x').searchParams.get('subject')?.toLowerCase() === 'apollo 11';
+      return Promise.resolve(new Response(JSON.stringify(known ?
+        {subject: 'Apollo 11', articles: [{owner: 'tom66', updated: 1, sources: 14}]} :
+        {subject: '', articles: []})));
     }
     if (url.includes('/explore/subjects/headings')) {
       return Promise.resolve(new Response(JSON.stringify({subject: 'Apollo 11', owner: 'tom66', headings: [
@@ -39,6 +43,8 @@ function createEditor(initialValue: string) {
   installInternalLinkView(editor);
   installLosslessMarkdownTracker(editor, textarea);
   installSubjectLinkTool(editor, el);
+  installCitationEditing(editor, el);
+  installLinkCards(editor, el);
   return editor;
 }
 
@@ -94,7 +100,7 @@ test('a lookup keeps the field being typed in and the type the writer chose (rev
   await wait(0); // the editor's autofocus
   const view = currentView(editor);
   const at = view.state.doc.content.size - 1;
-  openCiteTool(editor, {from: at, to: at, query: 'https://www.example.org/a', manual: true});
+  openCiteTool(editor, {from: at, to: at, query: 'https://www.example.org/a'});
 
   const title = document.querySelector<HTMLInputElement>('.citation-field[data-key="title"] input');
   title.focus();
@@ -214,4 +220,80 @@ test('Insert [n] stays disabled until the link is there; a DOI pasted as a link 
   document.querySelector<HTMLButtonElement>('.citation-dialog-notice-undo').click();
   expect(document.querySelector('.citation-type-tab[aria-checked="true"]').textContent).toContain('type_website');
   expect(document.querySelector<HTMLInputElement>('.citation-field[data-key="url"] input').value).toBe('10.1126/science.167.3918.449');
+});
+
+function putCaret(view: any, pos: number) {
+  view.dispatch(view.state.tr.setSelection(view.state.selection.constructor.create(view.state.doc, pos)));
+}
+
+test('a click strictly inside "[^n]" opens Edit citation; before or after it, it does not (review #9)', async () => {
+  const editor = createEditor('Claim.[^1] more.\n\n[^1]: Text.\n');
+  await wait(0);
+  const view = currentView(editor);
+  const ref = findText(view, '[^1]');
+  for (const pos of [ref, ref + 4]) {
+    putCaret(view, pos);
+    view.dom.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+    await wait(10);
+    expect(document.querySelector('.citation-dialog')).toBeNull();
+  }
+  putCaret(view, ref + 2);
+  view.dom.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+  await wait(10);
+  expect(document.querySelector('#citation-dialog-title').textContent).toBe('edit_citation 1');
+});
+
+test('a citation written by hand keeps its Markdown when edited (review #7)', async () => {
+  const editor = createEditor('Claim.[^1]\n\n[^1]: See [the report](https://example.com).\n');
+  await wait(0);
+  const ref = findText(currentView(editor), '[^1]');
+  openCiteTool(editor, {from: ref, to: ref + 4, edit: {label: '1', index: 0}});
+  expect(document.querySelector('.citation-type-tab[aria-checked="true"]').textContent).toContain('type_other');
+  const location = document.querySelector<HTMLInputElement>('.citation-field-location input');
+  location.value = 'p. 42';
+  location.dispatchEvent(new Event('input'));
+  document.querySelector<HTMLButtonElement>('.citation-dialog [data-action="insert"]').click();
+  expect(editor.getMarkdown()).toBe('Claim.[^1]\n\n[^1]: See [the report](https://example.com). p. 42.\n');
+});
+
+test('"[[AC/DC": a title with "/" is searched and can be linked (review #10)', async () => {
+  const editor = createEditor('Band: ');
+  await wait(0);
+  typeAtEnd(editor, '[[AC/DC');
+  await wait(300);
+  const rows = Array.from(document.querySelectorAll('.citation-subject-search .citation-subject-row .citation-subject-name'), (r) => r.textContent);
+  expect(rows).toEqual(['new_subject AC/DC']);
+  currentView(editor).dom.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+  expect(editor.getMarkdown()).toBe('Band: [AC/DC](subject/AC%2FDC)');
+});
+
+test('moving the caret out of the "[[" query ends the list, the text untouched (review #11)', async () => {
+  const editor = createEditor('Text ');
+  await wait(0);
+  typeAtEnd(editor, '[[Apollo');
+  await wait(300);
+  expect(document.querySelector('.citation-subject-search')).not.toBeNull();
+  const view = currentView(editor);
+  putCaret(view, findText(view, 'llo')); // ← into the query
+  view.dom.dispatchEvent(new KeyboardEvent('keyup', {key: 'ArrowLeft', bubbles: true}));
+  await wait(10);
+  expect(document.querySelector('.citation-subject-search')).toBeNull();
+  expect(editor.getMarkdown()).toBe('Text [[Apollo');
+});
+
+test('the link card acts on the link as it is now, after typing in it (review #5)', async () => {
+  const editor = createEditor('See [abc](subject/Apollo 11) here.');
+  await wait(0);
+  const view = currentView(editor);
+  view.focus();
+  const at = findText(view, 'abc') + 2;
+  putCaret(view, at);
+  view.dom.dispatchEvent(new MouseEvent('mouseup', {bubbles: true}));
+  await wait(50);
+  const card = document.querySelector('[data-role="link-card"]');
+  expect(card).not.toBeNull();
+  // type in the label while the card is open
+  view.dispatch(view.state.tr.insertText('X', at));
+  card.querySelector<HTMLButtonElement>('[data-action="remove"]').click();
+  expect(editor.getMarkdown()).toBe('See abXc here.');
 });

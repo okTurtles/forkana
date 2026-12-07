@@ -12,7 +12,8 @@ test.describe('Evidence-based policy (#158)', () => {
     await expect(page.locator('.help-nav-item.active')).toHaveAttribute('href', '/help/contributing-guidelines');
     const policy = page.locator('[data-role="evidence-policy"]');
     await expect(policy).toContainText('Evidence-based content is Forkana’s #1 policy, above all others.');
-    await expect(policy).toContainText('can be deleted, and their accounts banned');
+    await expect(policy).toContainText('can be deleted, and their authors’ accounts banned');
+    await expect(policy).toContainText('Every factual claim');
     await expect(page.locator('#evidence a', {hasText: 'primary-source material'})).toHaveAttribute('href', 'https://en.wikipedia.org/wiki/Primary_source');
     await expect(page.locator('#evidence .help-examples-box')).toHaveCount(2);
     await expect(page.locator('#consequences a.help-reason-link')).toHaveAttribute('href', '/help/what-can-be-reported#no-source');
@@ -38,7 +39,7 @@ test.describe('Evidence-based policy (#158)', () => {
       const box = page.locator('[data-role="evidence-agreement"]');
       await expect(box).toContainText('I agree to abide by the Community Guidelines and to provide evidence-based sources for all claims in this article.');
       await expect(box.locator('a')).toHaveAttribute('href', '/help/contributing-guidelines');
-      // Frame 758532253: 12px padding inside a 1px border, 8px corners; Inter 400 12/20
+      // Frame 758532253: 12px padding, here 11px + the 1px border; 8px corners; Inter 400 12/20
       expect(await box.evaluate((el) => {
         const s = getComputedStyle(el);
         return [s.paddingTop, s.borderTopWidth, s.borderTopLeftRadius];
@@ -73,9 +74,16 @@ test.describe('Evidence-based policy (#158)', () => {
         await expect(page.locator('#commit-button')).toBeEnabled({timeout: 10000});
         const box = page.locator('[data-role="evidence-agreement"]');
         await expect(box).toBeVisible();
+        // a wrongful submit would post to _new: count the posts (review #38)
+        let posts = 0;
+        await page.route('**/_new/**', async (route) => {
+          if (route.request().method() === 'POST') posts++;
+          await route.continue();
+        });
         await page.locator('#commit-button').click();
         await expect(box).toHaveClass(/is-missing/);
-        await expect(page).toHaveURL(/\/_new\//);
+        await page.waitForTimeout(500); // eslint-disable-line playwright/no-wait-for-timeout -- a post would have started by now
+        expect(posts).toBe(0);
       } finally {
         try {
           await delete_repo(page, workerInfo, 'user2', repoName);

@@ -81,6 +81,13 @@
 
 /* ---------- popovers anchored at the caret ---------- */
 
+/* what the tools hide stays hidden whatever display its class sets (review #2, #35: the
+   "Already cited" list is a flex box) */
+.citation-popover [hidden],
+.citation-dialog [hidden] {
+  display: none !important;
+}
+
 .citation-popover {
   position: absolute;
   z-index: var(--z-index-modal);
@@ -167,10 +174,6 @@
   line-height: 18px;
   font-weight: var(--font-weight-semibold);
   color: var(--color-citation-muted);
-}
-
-.citation-subject-heading[hidden] {
-  display: none;
 }
 
 /* "Or a specific article" (Group heading 6761:52199): padding 8/10/2/10 */
@@ -358,42 +361,16 @@
   padding-top: 8px;
 }
 
-.citation-link-card.is-missing .citation-card-button {
+.citation-link-card.is-missing .citation-button {
   flex: 1;
 }
 
-/* Button 36:1619: 26 high, padding 4/8, radius 6, #f6f8fa with a 1px #d1d9e0 border and a
-   0 1 0 #1f2328 @4% shadow, Inter 600 12/18 #25292e; Create subject #4e40fa, white */
-.citation-card-button {
-  display: inline-flex;
-  align-items: center;
+/* the card's buttons (Button 36:1619): 26 high, padding 4/8 inside the 1px border, the
+   secondary look of .citation-button-secondary; Create subject is the primary button */
+.citation-link-card .citation-button {
   justify-content: center;
   height: 26px;
   padding: 3px 7px;
-  border: 1px solid var(--color-citation-border);
-  border-radius: 6px;
-  background: var(--color-citation-surface-muted);
-  color: var(--color-text);
-  font: inherit;
-  font-size: 12px;
-  line-height: 18px;
-  font-weight: var(--font-weight-semibold);
-  box-shadow: 0 1px 0 rgba(31, 35, 40, 0.04);
-  cursor: pointer;
-}
-
-.citation-card-button:hover {
-  background: var(--color-hover-opaque);
-}
-
-.citation-card-button.is-primary {
-  border-color: rgba(31, 35, 40, 0.15);
-  background: var(--color-primary);
-  color: var(--color-primary-contrast);
-}
-
-.citation-card-button.is-primary:hover {
-  background: var(--color-primary-hover);
 }
 
 /* Link popover – URL detected 6597:45396 (380 wide) and Cite popover 6597:45615 (420 wide):
@@ -614,6 +591,25 @@
   line-height: 20px;
 }
 
+/* The buttons of the Nov 26 frames (#158: Button 36:1619 of the link card, 40000774:82688 of
+   the dialog), Primer's: secondary #f6f8fa with a 1px #d1d9e0 border and a 0 1 0 #1f2328 @4%
+   shadow, text #25292e; primary #4e40fa with a 1px #1f2328 @15% border, white */
+.citation-button-secondary {
+  background: var(--color-citation-surface-muted);
+  color: var(--color-text);
+  box-shadow: var(--shadow-citation-button);
+}
+
+.citation-button-secondary:hover {
+  background: var(--color-hover-opaque);
+}
+
+.citation-dialog .citation-button-primary,
+.citation-link-card .citation-button-primary {
+  border-color: var(--color-citation-button-primary-border);
+  box-shadow: var(--shadow-citation-button);
+}
+
 /* ---------- Insert citation / Edit citation [n] (#158) ----------
    Figma "Citations and references" 7017:69710: citation modal Website 7036:62858, pasted link
    7036:63119, Journal 7036:63392, Book 7036:63682, Other 7036:63924, Edit 7036:64118. */
@@ -808,10 +804,6 @@
   line-height: 18px;
 }
 
-.citation-dialog-notice[hidden] {
-  display: none;
-}
-
 .citation-dialog-notice-text {
   flex: 1;
 }
@@ -943,10 +935,6 @@
   color: var(--color-citation-warning);
 }
 
-.citation-lookup-status[hidden] {
-  display: none;
-}
-
 /* Preview 40000785:10131: #f6f8fa, 1px #d1d9e0, radius 6, padding 10/12, gap 4; the title
    Inter 400 12/16 #59636e, the citation Inter 400 12/18 #1f2328 */
 .citation-dialog-preview {
@@ -957,10 +945,6 @@
   border: 1px solid var(--color-citation-border);
   border-radius: 6px;
   background: var(--color-citation-surface-muted);
-}
-
-.citation-dialog-preview[hidden] {
-  display: none;
 }
 
 .citation-dialog-preview-title {
@@ -993,30 +977,14 @@
   flex: 1 1 auto;
 }
 
-/* the dialog's buttons (Button 40000774:82688): 40 high, padding 10/16, radius 6, Inter 600
-   14/20; Cancel #f6f8fa with a 1px #d1d9e0 border and a 0 1 0 #1f2328 @4% shadow; Insert [n]
-   #4e40fa with a 1px #1f2328 @15% border, white; disabled #dad5ff, white @80%; Remove
-   (40000774:82905) Cancel's look with #d1242f text */
+/* the dialog's buttons (Button 40000774:82688): 40 high, padding 10/16 inside the 1px
+   border, radius 6, Inter 600 14/20 (.citation-button-large); Cancel and Remove secondary,
+   Insert [n] / Save primary; disabled #dad5ff, white @80%; Remove (40000774:82905) with
+   #d1242f text */
 .citation-dialog .citation-button-large {
   height: 40px;
   padding: 9px 15px;
-  border: 1px solid var(--color-citation-border);
-  background: var(--color-citation-surface-muted);
-  color: var(--color-text);
-  font-size: 14px;
-  line-height: 20px;
-  box-shadow: 0 1px 0 rgba(31, 35, 40, 0.04);
   white-space: nowrap;
-}
-
-.citation-dialog .citation-button-large.citation-button-primary {
-  border-color: rgba(31, 35, 40, 0.15);
-  background: var(--color-primary);
-  color: var(--color-primary-contrast);
-}
-
-.citation-dialog .citation-button-large.citation-button-primary:hover {
-  background: var(--color-primary-hover);
 }
 
 .citation-dialog .citation-button-large.citation-button-primary:disabled {

@@ -53,7 +53,7 @@ export function caretRect(view: any): DOMRect {
   }
 }
 
-function setCaret(view: any, pos: number): void {
+export function setCaret(view: any, pos: number): void {
   const {state} = view;
   const SelectionCtor: any = state.selection.constructor; // TextSelection: Toast UI bundles its own prosemirror-state
   const clamped = Math.max(0, Math.min(pos, state.doc.content.size));

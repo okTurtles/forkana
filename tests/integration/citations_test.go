@@ -79,6 +79,31 @@ func TestCitationEditorEndpoints(t *testing.T) {
 		}
 	})
 
+	t.Run("AnArticleMissingOnDiskLeavesItsCountOut", func(t *testing.T) {
+		// review #3: one article that can't be read must not fail the list (the link card
+		// would then call an existing subject missing). user30/repo50 has no git data.
+		subject, err := repo_model.GetOrCreateSubject(t.Context(), "Missing on disk")
+		require.NoError(t, err)
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 50})
+		repo.SubjectID = subject.ID
+		require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), repo, "subject_id"))
+
+		resp := MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/articles?detail=1&subject=Missing+on+disk"), http.StatusOK)
+		var parsed struct {
+			Subject  string `json:"subject"`
+			Articles []struct {
+				Owner   string `json:"owner"`
+				Sources *int   `json:"sources"`
+			} `json:"articles"`
+		}
+		DecodeJSON(t, resp, &parsed)
+		assert.Equal(t, "Missing on disk", parsed.Subject)
+		if assert.Len(t, parsed.Articles, 1) {
+			assert.Equal(t, "user30", parsed.Articles[0].Owner)
+			assert.Nil(t, parsed.Articles[0].Sources)
+		}
+	})
+
 	t.Run("SubjectHeadings", func(t *testing.T) {
 		// #158: the sections of an article, for "[[Subject/Owner#"
 		resp := MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/headings?subject=example-subject&owner=user2"), http.StatusOK)

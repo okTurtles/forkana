@@ -10,6 +10,7 @@ import (
 
 	"code.gitea.io/gitea/models/db"
 	repo_model "code.gitea.io/gitea/models/repo"
+	"code.gitea.io/gitea/modules/log"
 	"code.gitea.io/gitea/services/context"
 )
 
@@ -143,12 +144,12 @@ func SubjectArticles(ctx *context.Context) {
 	for i, a := range found {
 		articles[i] = subjectArticle{Owner: a.OwnerName, Updated: int64(a.UpdatedUnix)}
 		if detail && i < articleSourcesLimit {
+			// the count is an extra: an article that can't be read (a repository missing on disk)
+			// leaves it out rather than failing the list (review #3)
 			_, content, ok, err := readArticleReadme(ctx, subject.Name, a.OwnerName)
 			if err != nil {
-				ctx.ServerError("readArticleReadme", err)
-				return
-			}
-			if ok {
+				log.Warn("SubjectArticles: sources of %s/%s: %v", subject.Name, a.OwnerName, err)
+			} else if ok {
 				n := countCitedSources(content)
 				articles[i].Sources = &n
 			}
