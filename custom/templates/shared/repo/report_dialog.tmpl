@@ -156,6 +156,11 @@
 			<div class="article-report-done-note" data-role="article-report-done-repeated" hidden>
 				{{svg "octicon-info" 16}}<span></span>
 			</div>
+			{{/* the closing line (8159:1286): Figma's "Your reports: 5 filed · 4 upheld." before
+			     it waits until the backend sends the reader's report counts */}}
+			<div class="article-report-done-note article-report-done-thanks">
+				{{svg "octicon-shield-check" 16}}<span>{{ctx.Locale.Tr "moderation.report.done_thanks"}}</span>
+			</div>
 		</div>
 		<div class="article-report-done-actions">
 			<button type="button" class="forkana-btn forkana-btn-secondary" data-role="article-report-watch"

@@ -754,6 +754,11 @@ dialog.article-report.is-done {
   flex-shrink: 0;
 }
 
+/* (8159:1287: the shield-check-24 #1a7f37) */
+.article-report-done-thanks > .svg {
+  color: var(--color-green-dark-1);
+}
+
 .article-report-done-actions {
   display: flex;
   flex-shrink: 0;

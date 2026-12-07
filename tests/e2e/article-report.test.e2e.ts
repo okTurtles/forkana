@@ -138,6 +138,7 @@ test.describe('Report an article (#539)', () => {
     await expect(done.locator('.article-report-chip')).toHaveText(['No source', 'Plagiarism or copyright']);
     await expect(done.locator('[data-role="article-report-done-part"]')).toHaveText('“repo1”');
     await expect(done.locator('[data-role="article-report-done-repeated"]')).toBeHidden();
+    await expect(done.locator('.article-report-done-thanks')).toHaveText('Thanks for keeping Forkana evidence-based.');
 
     // Watch this article watches it through the article's own Watch control
     const watch = done.locator('[data-role="article-report-watch"]');
@@ -166,7 +167,7 @@ test.describe('Report an article (#539)', () => {
     await submit.click();
     await expect(done).toBeVisible();
     await expect(done.locator('.article-report-chip')).toHaveText(['Doxxing', 'No source']);
-    await expect(done.locator('[data-role="article-report-done-repeated"]')).toHaveText('You had already reported No source on this part, and it is still waiting for a decision, so only the other reasons were filed.');
+    await expect(done.locator('[data-role="article-report-done-repeated"]')).toHaveText('You had already reported “No source” on this part, and it is still waiting for a decision, so only the other reasons were filed.');
     await expect(watch).toBeDisabled();
     await done.locator('[data-role="article-report-done-close"]').click();
     await expect(dialog).toBeHidden();

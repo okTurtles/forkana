@@ -95,7 +95,7 @@ export function repeatNote(result: ReportResponse, name: (key: string) => string
   if (!(result.filed ?? []).length) {
     return tn(repeated.length, 'moderation.report.done_all_repeated_1', 'moderation.report.done_all_repeated_n');
   }
-  const names = repeated.map(name);
+  const names = repeated.map((key) => `“${name(key)}”`);
   let list = names.join(', ');
   try {
     list = new Intl.ListFormat(document.documentElement.lang || 'en', {type: 'conjunction'}).format(names);
@@ -158,10 +158,13 @@ class ReportDialog {
     role(this.dialog, 'article-report-done-close').addEventListener('click', () => this.dialog.close());
     role(this.dialog, 'article-report-back').addEventListener('click', () => this.dialog.close());
     role(this.dialog, 'article-report-watch').addEventListener('click', () => this.watch());
-    // the article's Watch control answers with a new control: follow its state
-    document.addEventListener('htmx:afterSettle', () => {
-      if (!role(this.dialog, 'article-report-done').hidden) this.updateWatch();
-    });
+    // the article's Watch control answers with a new control: follow its state, and after a
+    // failed request (no new control) make the button usable again
+    for (const event of ['htmx:afterSettle', 'htmx:afterRequest']) {
+      document.addEventListener(event, () => {
+        if (!role(this.dialog, 'article-report-done').hidden) this.updateWatch();
+      });
+    }
     role(this.dialog, 'article-report-part-back').addEventListener('click', () => this.closeParts(true));
     this.select.addEventListener('click', () => {
       if (this.partsList.hidden) this.openParts();
