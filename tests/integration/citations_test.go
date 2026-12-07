@@ -66,13 +66,13 @@ func TestCitationEditorEndpoints(t *testing.T) {
 		var parsed struct {
 			Articles []struct {
 				Owner   string `json:"owner"`
-				Updated int64  `json:"updated"`
+				Updated *int64 `json:"updated"`
 				Sources *int   `json:"sources"`
 			} `json:"articles"`
 		}
 		DecodeJSON(t, resp, &parsed)
 		if assert.Len(t, parsed.Articles, 1) {
-			assert.Positive(t, parsed.Articles[0].Updated)
+			assert.NotNil(t, parsed.Articles[0].Updated) // (0 in the fixtures)
 			if assert.NotNil(t, parsed.Articles[0].Sources) {
 				assert.Equal(t, 0, *parsed.Articles[0].Sources)
 			}

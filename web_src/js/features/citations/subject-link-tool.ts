@@ -636,7 +636,8 @@ async function search(s: Session): Promise<void> {
         .map((article): Row => ({kind: 'author', subject: name, article}))] : [];
       s.hints = 'insert';
     }
-    s.active = s.rows.length > 1 && owner ? 1 : 0;
+    // a typed owner highlights its first article, after the whole subject; a section list starts on top
+    s.active = s.hints !== 'sections' && s.rows.length > 1 && owner ? 1 : 0;
     renderRows(s);
     return;
   }
