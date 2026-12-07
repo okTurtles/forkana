@@ -88,15 +88,35 @@ test.describe('Report an article (#539)', () => {
     await plagiarism.locator('.article-report-textarea').fill('Copied from history.com without credit.');
     await expect(plagiarism.locator('.article-report-validation')).toBeHidden();
 
-    const [response] = await Promise.all([
-      page.waitForResponse((r) => r.url().endsWith('/-/report') && r.request().method() === 'POST'),
-      submit.click(),
-    ]);
+    // While the report is being sent (held back here), the form can't be closed, so it
+    // can't be reopened and sent a second time with a new client token.
+    let posts = 0;
+    let release: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve });
+    await page.route('**/-/report', async (route) => {
+      if (route.request().method() === 'POST') {
+        posts++;
+        await held;
+      }
+      await route.continue();
+    });
+    const answered = page.waitForResponse((r) => r.url().endsWith('/-/report') && r.request().method() === 'POST');
+    await submit.click();
+    await expect.poll(() => posts).toBe(1);
+    await expect(submit).toBeDisabled();
+    await expect(dialog.locator('[data-role="article-report-cancel"]')).toBeDisabled();
+    await expect(dialog.locator('[data-role="article-report-close"]')).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeVisible();
+    release();
+    const response = await answered;
     expect(response.status()).toBe(200);
+    expect(posts).toBe(1);
     const body = await response.json();
-    expect(body.status).toBe('filed');
+    // (a CI retry runs against the same database: then the reasons come back as repeats)
+    expect(['filed', 'already_reported']).toContain(body.status);
     expect(body.part).toEqual({id: 'user-content-repo1', kind: 'section', title: 'repo1'});
-    expect(body.filed).toEqual(['no-source', 'plagiarism-or-copyright']);
+    expect([...body.filed ?? [], ...body.repeated ?? []].sort()).toEqual(['no-source', 'plagiarism-or-copyright']);
     await context.close();
   });
 

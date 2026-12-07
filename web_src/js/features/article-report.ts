@@ -107,6 +107,8 @@ class ReportDialog {
   part: ArticlePart | null = null;
   clientToken = '';
   sending = false;
+  // counts the openings of the form: an answer to a report sent from an earlier one is ignored
+  generation = 0;
 
   constructor(dialog: HTMLDialogElement) {
     this.dialog = dialog;
@@ -121,8 +123,8 @@ class ReportDialog {
   }
 
   bind() {
-    role(this.dialog, 'article-report-close').addEventListener('click', () => this.dialog.close());
-    role(this.dialog, 'article-report-cancel').addEventListener('click', () => this.dialog.close());
+    role(this.dialog, 'article-report-close').addEventListener('click', () => this.close());
+    role(this.dialog, 'article-report-cancel').addEventListener('click', () => this.close());
     role(this.dialog, 'article-report-part-back').addEventListener('click', () => this.closeParts(true));
     this.select.addEventListener('click', () => {
       if (this.partsList.hidden) this.openParts();
@@ -142,8 +144,12 @@ class ReportDialog {
     this.dialog.addEventListener('click', (e) => {
       if (!this.partsList.hidden && !(e.target as Element).closest('[data-role="article-report-part"]')) this.closeParts(false);
     });
-    // Escape closes the menu first, then the form
+    // Escape closes the menu first, then the form, but not while the report is being sent
     this.dialog.addEventListener('cancel', (e) => {
+      if (this.sending) {
+        e.preventDefault();
+        return;
+      }
       if (this.partsList.hidden) return;
       e.preventDefault();
       this.closeParts(true);
@@ -170,12 +176,20 @@ class ReportDialog {
   }
 
   async open() {
+    if (this.dialog.open) return;
     this.reset();
     this.dialog.showModal();
     await this.load();
   }
 
+  // close closes the form, unless the report is being sent: it stays open until the answer
+  // comes, so the same report can't be sent twice with two client tokens
+  close() {
+    if (!this.sending) this.dialog.close();
+  }
+
   reset() {
+    this.generation++;
     this.clientToken = newClientToken();
     this.sending = false;
     this.part = null;
@@ -199,6 +213,7 @@ class ReportDialog {
     if (this.data) return Promise.resolve();
     this.loading ??= (async () => {
       const status = role(this.dialog, 'article-report-status');
+      if (status) status.textContent = t('moderation.report.loading');
       try {
         const resp = await GET(this.dialog.getAttribute('data-form-url'));
         if (!resp.ok) throw new Error(resp.statusText);
@@ -237,6 +252,8 @@ class ReportDialog {
       row.querySelector('.article-report-reason-name').textContent = reason.name;
       const caption = row.querySelector<HTMLElement>('.article-report-reason-caption');
       caption.id = `${id}-caption`;
+      // (/form's description, the help page's longer text, only shows for a reason added on
+      // the server before the form has its own caption for it)
       caption.textContent = reasonMessage(reason.key, 'caption') || reason.description;
       const short = row.querySelector<HTMLElement>('.article-report-reason-caption-short');
       short.id = `${id}-caption-short`;
@@ -263,7 +280,8 @@ class ReportDialog {
       if (part.kind === 'whole' && index > 0) {
         const divider = document.createElement('li');
         divider.className = 'article-report-parts-divider';
-        divider.setAttribute('role', 'separator');
+        divider.setAttribute('role', 'presentation');
+        divider.setAttribute('aria-hidden', 'true');
         items.push(divider);
       }
       const item = document.createElement('li');
@@ -315,8 +333,14 @@ class ReportDialog {
         e.preventDefault();
         if (current >= 0) this.choosePart(Number(options[current].getAttribute('data-index')));
         return;
+      case 'Escape':
+        e.preventDefault();
+        e.stopPropagation();
+        this.closeParts(true);
+        return;
       case 'Tab':
-        this.closeParts(false);
+        // (from the field, so that Tab and Shift+Tab go on from there)
+        this.closeParts(true);
         return;
       default:
         return;
@@ -338,6 +362,7 @@ class ReportDialog {
   showPartError(show: boolean) {
     this.partError.hidden = !show;
     this.select.classList.toggle('is-invalid', show);
+    this.select.setAttribute('aria-invalid', String(show));
     if (show) this.select.setAttribute('aria-describedby', 'article-report-part-error');
     else this.select.removeAttribute('aria-describedby');
   }
@@ -372,6 +397,8 @@ class ReportDialog {
     const ticked = this.tickedReasons().length > 0;
     this.dialog.classList.toggle('has-reason', ticked);
     this.submit.disabled = !ticked || this.sending;
+    role<HTMLButtonElement>(this.dialog, 'article-report-cancel').disabled = this.sending;
+    role<HTMLButtonElement>(this.dialog, 'article-report-close').disabled = this.sending;
   }
 
   async send() {
@@ -391,6 +418,7 @@ class ReportDialog {
       return;
     }
 
+    const generation = this.generation;
     this.sending = true;
     this.updateSubmit();
     this.submit.setAttribute('aria-busy', 'true');
@@ -398,6 +426,7 @@ class ReportDialog {
       const resp = await POST(this.dialog.getAttribute('data-report-url'), {
         data: reportBody(draft, this.data.commit_sha, this.clientToken),
       });
+      if (generation !== this.generation) return;
       if (!resp.ok) {
         let message = resp.statusText || String(resp.status);
         try {
@@ -406,18 +435,26 @@ class ReportDialog {
         showErrorToast(t('moderation.report.submit_failed', message));
         return;
       }
-      this.done(await resp.json());
+      const result: ReportResponse = await resp.json();
+      if (generation !== this.generation) return;
+      this.sending = false;
+      this.done(result);
     } catch (err) {
       // a network error: the same client token is sent again on the next try
+      if (generation !== this.generation) return;
       showErrorToast(t('moderation.report.submit_failed', err instanceof Error ? err.message : String(err)));
     } finally {
-      this.sending = false;
-      this.submit.removeAttribute('aria-busy');
-      this.updateSubmit();
+      // (an answer to an earlier opening leaves the form of this one alone)
+      if (generation === this.generation) {
+        this.sending = false;
+        this.submit.removeAttribute('aria-busy');
+        this.updateSubmit();
+      }
     }
   }
 
-  // done is called with the server's answer once the report is filed (or was already).
+  // done is called with the server's answer once the report is filed (or was already); the
+  // confirmation that shows it is #540.
   done(_result: ReportResponse) {
     this.dialog.close();
   }

@@ -11,6 +11,7 @@ export const reportMessages = {
   'moderation.report.part_whole': 'The whole article',
   'moderation.report.explanation_label': 'Why you ticked “%s”',
   'moderation.report.explanation_missing': 'Tell us why you ticked “%s”.',
+  'moderation.report.loading': 'Loading the report form…',
   'moderation.report.load_failed': 'The report form couldn’t be loaded. Close it and try again.',
   'moderation.report.submit_failed': 'Your report couldn’t be sent: %s',
   'help.report.group_harmful': 'Harmful or unsafe',
@@ -25,10 +26,8 @@ export const reportMessages = {
   'moderation.report.reason.doxxing.caption_short': 'Shares private details, like an address.',
   'moderation.report.reason.doxxing.placeholder': 'Which private details are shared?',
   'moderation.report.reason.graphic_violence.caption': 'Shows real gore or violence.',
-  'moderation.report.reason.graphic_violence.caption_short': 'Shows real gore or violence.',
   'moderation.report.reason.graphic_violence.placeholder': 'What is shown, and where?',
   'moderation.report.reason.adult_sexual_content.caption': 'Sexually explicit text or images.',
-  'moderation.report.reason.adult_sexual_content.caption_short': 'Sexually explicit text or images.',
   'moderation.report.reason.adult_sexual_content.placeholder': 'What is explicit, and where?',
   'moderation.report.reason.illegal_in_region.caption': 'Breaks the law where you live. It may be hidden only there.',
   'moderation.report.reason.illegal_in_region.caption_short': 'Breaks the law where you live.',
@@ -43,7 +42,6 @@ export const reportMessages = {
   'moderation.report.reason.off_topic_or_spam.caption_short': 'Unrelated, ads, or repeated content.',
   'moderation.report.reason.off_topic_or_spam.placeholder': 'What is unrelated or repeated?',
   'moderation.report.reason.something_else.caption': 'Anything not listed above.',
-  'moderation.report.reason.something_else.caption_short': 'Anything not listed above.',
   'moderation.report.reason.something_else.placeholder': 'What’s wrong with it?',
 } as const;
 

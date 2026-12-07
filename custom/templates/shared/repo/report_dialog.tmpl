@@ -22,6 +22,7 @@
 		"moderation.report.part_whole" (ctx.Locale.Tr "moderation.report.part_whole")
 		"moderation.report.explanation_label" (ctx.Locale.Tr "moderation.report.explanation_label")
 		"moderation.report.explanation_missing" (ctx.Locale.Tr "moderation.report.explanation_missing")
+		"moderation.report.loading" (ctx.Locale.Tr "moderation.report.loading")
 		"moderation.report.load_failed" (ctx.Locale.Tr "moderation.report.load_failed")
 		"moderation.report.submit_failed" (ctx.Locale.Tr "moderation.report.submit_failed")
 		"help.report.group_harmful" (ctx.Locale.Tr "help.report.group_harmful")
@@ -36,10 +37,8 @@
 		"moderation.report.reason.doxxing.caption_short" (ctx.Locale.Tr "moderation.report.reason.doxxing.caption_short")
 		"moderation.report.reason.doxxing.placeholder" (ctx.Locale.Tr "moderation.report.reason.doxxing.placeholder")
 		"moderation.report.reason.graphic_violence.caption" (ctx.Locale.Tr "moderation.report.reason.graphic_violence.caption")
-		"moderation.report.reason.graphic_violence.caption_short" (ctx.Locale.Tr "moderation.report.reason.graphic_violence.caption_short")
 		"moderation.report.reason.graphic_violence.placeholder" (ctx.Locale.Tr "moderation.report.reason.graphic_violence.placeholder")
 		"moderation.report.reason.adult_sexual_content.caption" (ctx.Locale.Tr "moderation.report.reason.adult_sexual_content.caption")
-		"moderation.report.reason.adult_sexual_content.caption_short" (ctx.Locale.Tr "moderation.report.reason.adult_sexual_content.caption_short")
 		"moderation.report.reason.adult_sexual_content.placeholder" (ctx.Locale.Tr "moderation.report.reason.adult_sexual_content.placeholder")
 		"moderation.report.reason.illegal_in_region.caption" (ctx.Locale.Tr "moderation.report.reason.illegal_in_region.caption")
 		"moderation.report.reason.illegal_in_region.caption_short" (ctx.Locale.Tr "moderation.report.reason.illegal_in_region.caption_short")
@@ -54,7 +53,6 @@
 		"moderation.report.reason.off_topic_or_spam.caption_short" (ctx.Locale.Tr "moderation.report.reason.off_topic_or_spam.caption_short")
 		"moderation.report.reason.off_topic_or_spam.placeholder" (ctx.Locale.Tr "moderation.report.reason.off_topic_or_spam.placeholder")
 		"moderation.report.reason.something_else.caption" (ctx.Locale.Tr "moderation.report.reason.something_else.caption")
-		"moderation.report.reason.something_else.caption_short" (ctx.Locale.Tr "moderation.report.reason.something_else.caption_short")
 		"moderation.report.reason.something_else.placeholder" (ctx.Locale.Tr "moderation.report.reason.something_else.placeholder")
 	)}}">
 	{{/* the header (8703:27733; on a phone 8703:28007): the title and the article
@@ -91,7 +89,7 @@
 					{{svg "octicon-triangle-down" 16 "article-report-select-caret"}}
 					{{svg "octicon-chevron-right" 16 "article-report-select-chevron"}}
 				</button>
-				<div class="article-report-validation" data-role="article-report-part-error" hidden>
+				<div class="article-report-validation" id="article-report-part-error" data-role="article-report-part-error" hidden>
 					{{svg "octicon-alert-fill" 12}}<span>{{ctx.Locale.Tr "moderation.report.part_missing"}}</span>
 				</div>
 				<ul class="article-report-parts" id="article-report-parts" data-role="article-report-parts" role="listbox"
@@ -103,7 +101,7 @@
 			</p>
 			<a class="article-report-help" href="{{AppSubUrl}}/help/what-can-be-reported" target="_blank" rel="noopener">{{ctx.Locale.Tr "moderation.report.what_can_be_reported"}}</a>
 			<div class="article-report-reasons" data-role="article-report-reasons" role="group" aria-label="{{ctx.Locale.Tr "moderation.report.reasons_label"}}">
-				<div class="article-report-status" data-role="article-report-status">{{ctx.Locale.Tr "moderation.report.loading"}}</div>
+				<div class="article-report-status" data-role="article-report-status" role="status">{{ctx.Locale.Tr "moderation.report.loading"}}</div>
 			</div>
 		</div>
 		{{/* the footer (8703:27781; on a phone 8703:28043, its buttons first): the note

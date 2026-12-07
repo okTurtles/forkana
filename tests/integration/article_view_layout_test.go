@@ -66,7 +66,7 @@ func TestArticleViewLayout(t *testing.T) {
 		assert.Contains(t, watch.AttrOr("href", ""), "/user/login?redirect_to=")
 
 		// #478: the "…" menu after it (figma Action 7368:264704), holding Report, marked
-		// unavailable (no report flow yet)
+		// unavailable because moderation is off by default (#539)
 		more := section.Find(`#article-tabs [data-role="article-more"]`)
 		require.Equal(t, 1, more.Length())
 		assert.NotEmpty(t, more.Find("button.article-more-button").AttrOr("aria-label", ""))
