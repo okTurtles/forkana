@@ -627,7 +627,7 @@ async function search(s: Session): Promise<void> {
       const headings = await fetchHeadings(name, exact.owner);
       if (session !== s || seq !== s.searchSeq) return;
       s.rows = sectionRows(name, exact.owner, headings, section);
-      s.heading = citationText('sections_in', name, citationText('by_author', exact.owner));
+      s.heading = citationText('sections_in', name, exact.owner);
       s.hints = 'sections';
     } else {
       // "[[Apollo 11/": the whole subject and its articles

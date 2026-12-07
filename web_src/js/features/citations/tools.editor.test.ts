@@ -155,7 +155,7 @@ test('"[[Subject/Owner#" lists the sections and links to one (#158)', async () =
   await wait(300);
   const rows = Array.from(document.querySelectorAll('.citation-subject-search .citation-subject-row .citation-subject-name'), (r) => r.textContent);
   expect(rows).toEqual(['Crew']);
-  expect(document.querySelector('.citation-subject-heading').textContent).toBe('sections_in Apollo 11 by_author tom66');
+  expect(document.querySelector('.citation-subject-heading').textContent).toBe('sections_in Apollo 11 tom66');
   currentView(editor).dom.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
   expect(editor.getMarkdown()).toBe('The crew of [Apollo 11 › Crew](subject/Apollo 11/tom66#crew)');
 });
