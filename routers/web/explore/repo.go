@@ -898,6 +898,10 @@ func prepareArticleView(ctx *context.Context, gitRepo *git.Repository, entries [
 	// is only a line of the page, so a failed lookup is logged and the line left out.
 	loadArticleBaseRepo(ctx)
 
+	// The "…" menu's Report opens the report form (#539) only while moderation is on; it is
+	// otherwise shown, unavailable.
+	ctx.Data["ModerationEnabled"] = setting.Moderation.Enabled
+
 	// The "…" menu only offers Settings to the article owner and the delegates managing
 	// its collaborators (#477), so both must be known in every mode (edit mode refines
 	// ownership via prepareArticleForkOnEditData).

@@ -22,17 +22,26 @@ import (
 
 	"code.gitea.io/gitea/cmd"
 	"code.gitea.io/gitea/models/unittest"
+	user_model "code.gitea.io/gitea/models/user"
 	"code.gitea.io/gitea/modules/graceful"
 	"code.gitea.io/gitea/modules/log"
 	"code.gitea.io/gitea/modules/setting"
+	"code.gitea.io/gitea/modules/test"
 	"code.gitea.io/gitea/modules/testlogger"
 	"code.gitea.io/gitea/modules/util"
 	"code.gitea.io/gitea/modules/web"
 	"code.gitea.io/gitea/routers"
+	moderation_service "code.gitea.io/gitea/services/moderation"
 	"code.gitea.io/gitea/tests"
 )
 
 var testE2eWebRoutes *web.Router
+
+// moderationSpecs are the spec files that need moderation, which is off by default
+// ([moderation] ENABLED): their Gitea runs with it on and its cases repository set up.
+var moderationSpecs = map[string]bool{
+	"article-report.test.e2e": true,
+}
 
 func TestMain(m *testing.M) {
 	// The delegate hooks of the test repositories call setting.AppPath, which is this test
@@ -104,7 +113,17 @@ func TestE2e(t *testing.T) {
 
 		t.Run(testname, func(t *testing.T) {
 			// Default 2 minute timeout
-			onGiteaRun(t, func(*testing.T, *url.URL) {
+			onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+				if moderationSpecs[testname] {
+					defer test.MockVariableValue(&setting.Moderation.Enabled, true)()
+					admin, err := user_model.GetUserByName(t.Context(), "user1")
+					if err != nil {
+						t.Fatal(err)
+					}
+					if _, err := moderation_service.EnsureSetup(t.Context(), moderation_service.SetupOptions{Owner: admin}); err != nil {
+						t.Fatal(err)
+					}
+				}
 				// Each subtest gets its own Gitea, so it runs its own spec file only: without the
 				// path, every subtest would run the whole suite again.
 				cmd := exec.Command(runArgs[0], slices.Concat(runArgs[1:], []string{path})...)

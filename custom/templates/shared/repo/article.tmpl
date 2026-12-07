@@ -113,11 +113,28 @@
                                     </a>
                                     <div class="article-more-divider" role="separator"></div>
                                 {{end}}
-                                <div class="item article-more-report" aria-disabled="true" data-tooltip-content="{{ctx.Locale.Tr "repo.article_report_unavailable"}}">
-                                    {{svg "forkana-flag-16" 16}}<span>{{ctx.Locale.Tr "repo.article_report"}}</span>
-                                </div>
+                                {{/* #539: while moderation is on, Report opens the report form
+                                     (shared/repo/report_dialog, below); a signed-out reader is
+                                     sent to sign in first. While it is off, Report stays
+                                     unavailable. */}}
+                                {{if and .ModerationEnabled .IsSigned}}
+                                    <div class="item article-more-report js-aria-clickable" data-global-click="onArticleReportOpen">
+                                        {{svg "forkana-flag-16" 16}}<span>{{ctx.Locale.Tr "repo.article_report"}}</span>
+                                    </div>
+                                {{else if .ModerationEnabled}}
+                                    <a class="item article-more-report" href="{{.ArticleSignInLink}}">
+                                        {{svg "forkana-flag-16" 16}}<span>{{ctx.Locale.Tr "repo.article_report"}}</span>
+                                    </a>
+                                {{else}}
+                                    <div class="item article-more-report" aria-disabled="true" data-tooltip-content="{{ctx.Locale.Tr "repo.article_report_unavailable"}}">
+                                        {{svg "forkana-flag-16" 16}}<span>{{ctx.Locale.Tr "repo.article_report"}}</span>
+                                    </div>
+                                {{end}}
                             </div>
                         </div>
+                        {{if and .ModerationEnabled .IsSigned}}
+                            {{template "shared/repo/report_dialog" .}}
+                        {{end}}
                     {{end}}
                     {{if and .IsArticleModeEdit (not .Repository.IsArchived)}}
                         {{/* Fork and Submit changes at the end of the row, 9px apart (Frame 9
