@@ -1,0 +1,89 @@
+import {expect, test} from '@playwright/test';
+import {create_first_article, delete_repo, load_logged_in_context, login_user} from './utils_e2e.ts';
+
+// Evidence-based policy (#158): the contributing guidelines, the policy on "What can be
+// reported", and the agreement under the article editor (Figma 7017:80851).
+// Fixtures: user2 owns repo1, the only article of the subject "example-subject".
+
+test.describe('Evidence-based policy (#158)', () => {
+  test('the contributing guidelines put evidence first and say what counts as evidence', async ({page}) => {
+    await page.setViewportSize({width: 1440, height: 900});
+    await page.goto('/help/contributing-guidelines');
+    await expect(page.locator('.help-nav-item.active')).toHaveAttribute('href', '/help/contributing-guidelines');
+    const policy = page.locator('[data-role="evidence-policy"]');
+    await expect(policy).toContainText('Evidence-based content is Forkana’s #1 policy, above all others.');
+    await expect(policy).toContainText('can be deleted, and their accounts banned');
+    await expect(page.locator('#evidence a', {hasText: 'primary-source material'})).toHaveAttribute('href', 'https://en.wikipedia.org/wiki/Primary_source');
+    await expect(page.locator('#evidence .help-examples-box')).toHaveCount(2);
+    await expect(page.locator('#consequences a.help-reason-link')).toHaveAttribute('href', '/help/what-can-be-reported#no-source');
+
+    // "What can be reported" shows the same policy above the reasons, linking here
+    await page.goto('/help/what-can-be-reported');
+    await expect(page.locator('[data-role="evidence-policy"]')).toContainText('#1 policy');
+    await expect(page.locator('[data-role="evidence-policy"] a.help-reason-link')).toHaveAttribute('href', '/help/contributing-guidelines');
+  });
+
+  test.describe('the article editor', () => {
+    test.beforeAll(async ({browser}, workerInfo) => {
+      await login_user(browser, workerInfo, 'user2');
+    });
+
+    test('Submit without the agreement scrolls to it and flashes it; ticked, it submits', async ({browser}, workerInfo) => {
+      const context = await load_logged_in_context(browser, workerInfo, 'user2');
+      const page = await context.newPage();
+      await page.goto('/article/user2/example-subject?mode=edit');
+      await page.locator('#article-summary-input').fill('A summary written by an E2E test');
+      await expect(page.locator('.toastui-editor').first()).toBeAttached({timeout: 20000});
+
+      const box = page.locator('[data-role="evidence-agreement"]');
+      await expect(box).toContainText('I agree to abide by the Community Guidelines and to provide evidence-based sources for all claims in this article.');
+      await expect(box.locator('a')).toHaveAttribute('href', '/help/contributing-guidelines');
+      // Frame 758532253: 12px padding inside a 1px border, 8px corners; Inter 400 12/20
+      expect(await box.evaluate((el) => {
+        const s = getComputedStyle(el);
+        return [s.paddingTop, s.borderTopWidth, s.borderTopLeftRadius];
+      })).toEqual(['11px', '1px', '8px']);
+      expect(await box.locator('label').evaluate((el) => [getComputedStyle(el).fontSize, getComputedStyle(el).lineHeight])).toEqual(['12px', '20px']);
+
+      let editRequests = 0;
+      await page.route('**/_edit/**', async (route) => {
+        editRequests++;
+        await route.fulfill({status: 200, contentType: 'application/json', body: '{}'});
+      });
+      await page.locator('#submit-changes-button').click();
+      await expect(box).toHaveClass(/is-missing/);
+      await expect(box).toBeInViewport();
+      expect(editRequests).toBe(0);
+
+      await box.locator('input[type="checkbox"]').check();
+      await expect(box).not.toHaveClass(/is-missing/);
+      await page.locator('#submit-changes-button').click();
+      await expect.poll(() => editRequests).toBe(1);
+      await context.close();
+    });
+
+    test('the first version of an article needs the agreement too', async ({browser}, workerInfo) => {
+      const subject = `e2e-evidence-${workerInfo.workerIndex}-${Date.now()}`;
+      const context = await load_logged_in_context(browser, workerInfo, 'user2');
+      const page = await context.newPage();
+      let repoName = subject;
+      try {
+        repoName = await create_first_article(page, 'user2', subject);
+        await page.locator('#article-summary-input').fill('A summary written by an E2E test');
+        await expect(page.locator('#commit-button')).toBeEnabled({timeout: 10000});
+        const box = page.locator('[data-role="evidence-agreement"]');
+        await expect(box).toBeVisible();
+        await page.locator('#commit-button').click();
+        await expect(box).toHaveClass(/is-missing/);
+        await expect(page).toHaveURL(/\/_new\//);
+      } finally {
+        try {
+          await delete_repo(page, workerInfo, 'user2', repoName);
+        } catch {
+          // best effort
+        }
+        await context.close();
+      }
+    });
+  });
+});

@@ -122,19 +122,20 @@ test.describe('Article Edit tab against figma 7368:264887', () => {
   test('editor toolbar: the figma\'s button set on the tabs\' row, and the Insert menu', async ({page}) => {
     await openEdit(page);
     // "Editor tools (compact)" 7601:68855: H B I | quote code link | lists | (mention,
-    // cross-reference) and a 40px button with a dropdown: here Cite, with the
-    // cross-reference icon, and the menu of the code block, image and table. Each group
-    // ends with its 9px separator but the last: 72 + 9, 72 + 9, 72 + 9 and 24 + 40.
+    // cross-reference) and a 40px button with a dropdown: here the menu of the code block,
+    // image and table. #158 (Nov 26 toolbar, Frame 758532240 7017:80844): the 28px Cite
+    // quote-mark button follows the link one. Each group ends with its 9px separator but the
+    // last: 72 + 9, 100 + 9, 72 + 9 and 40.
     const toolbar = page.locator('.article-editor-box .toastui-editor-defaultUI-toolbar');
     const names = await toolbar.locator('button.toastui-editor-toolbar-icons:visible').evaluateAll((els) => els.map((el) => Array.from(el.classList).find((c) => !['toastui-editor-toolbar-icons', 'forkana-toolbar-icon'].includes(c))));
-    expect(names).toEqual(['heading', 'bold', 'italic', 'quote', 'code', 'forkana-subject-link', 'bullet-list', 'ordered-list', 'task-list', 'forkana-cite', 'forkana-more']);
-    await expect(toolbar.locator('.forkana-cite svg.octicon-cross-reference')).toHaveCount(1);
+    expect(names).toEqual(['heading', 'bold', 'italic', 'quote', 'code', 'forkana-subject-link', 'forkana-cite', 'bullet-list', 'ordered-list', 'task-list', 'forkana-more']);
+    await expect(toolbar.locator('.forkana-cite svg.forkana-quote-icon')).toHaveCount(1);
     await expect(toolbar.locator('.forkana-more svg.octicon-reply')).toHaveCount(1);
     await expect(toolbar.locator('.forkana-more svg.octicon-triangle-down')).toHaveCount(1);
     const groups = toolbar.locator('.toastui-editor-toolbar-group:visible');
     const widths = [];
     for (let i = 0; i < await groups.count(); i++) widths.push(Math.round((await box(groups.nth(i))).width));
-    expect(widths).toEqual([81, 81, 81, 64]);
+    expect(widths).toEqual([81, 109, 81, 40]);
     const more = await box(toolbar.locator('.forkana-more'));
     expect([Math.round(more.width), Math.round(more.height)]).toEqual([40, 24]);
 

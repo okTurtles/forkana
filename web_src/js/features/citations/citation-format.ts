@@ -19,6 +19,15 @@ import newsHosts from '../../../../services/citation/news_hosts.json' with {type
 export type SourceType = 'website' | 'news' | 'journal' | 'book' | 'other';
 export const sourceTypes: SourceType[] = ['website', 'news', 'journal', 'book', 'other'];
 
+// The types the citation dialog offers (#158, "Type of source" 7036:62858): News is a website
+// with its publication there; readers still see news sites as News (classifyCitation).
+export type PickerType = 'website' | 'journal' | 'book' | 'other';
+export const pickerTypes: PickerType[] = ['website', 'journal', 'book', 'other'];
+
+export function pickerTypeOf(type: SourceType): PickerType {
+  return type === 'news' ? 'website' : type;
+}
+
 const newsHostSet = new Set<string>(newsHosts);
 
 // isNewsHost reports whether the host (or one of its parent domains) is a known news site.
@@ -112,6 +121,7 @@ export type CitationFields = {
   link?: string,
   citation?: string, // "other": the citation as written
   location?: string, // where in the source: "p. 42"
+  retrieved?: string, // a website's "Retrieved" date; today when empty
 };
 
 // requiredFields are the fields marked "*" in the dialog: only what a reader needs to find
@@ -187,7 +197,7 @@ export function formatCitation(type: SourceType, f: CitationFields, today: strin
       parts.push(`${title}.`);
       if (f.site?.trim()) parts.push(`*${escapeMarkdownText(f.site)}*.`);
       if (!authors && date) parts.push(`${date}.`);
-      parts.push(`Retrieved ${today}.`);
+      parts.push(`Retrieved ${f.retrieved?.trim() ? escapeMarkdownText(formatCitationDate(f.retrieved)) : today}.`);
       break;
     }
     case 'journal': {
@@ -237,6 +247,164 @@ export function formatCitation(type: SourceType, f: CitationFields, today: strin
 // content, a list or a heading: "1984. Letters", "- Notes", "# 12 Report".
 function escapeBlockStart(s: string): string {
   return s.replace(/^(\d+)([.)])(?=\s|$)/, '$1\\$2').replace(/^([-+#=])/, '\\$1');
+}
+
+// ---------- reading a citation back (#158: "Edit citation [n]") ----------
+
+const unescapeMarkdown = (s: string) => s.replace(/\\(.)/g, '$1');
+const destination = (s: string) => (s.startsWith('<') && s.endsWith('>') ? s.slice(1, -1) : s);
+// a sentence's text without the period formatCitation added
+const withoutPeriod = (s: string) => s.replace(/\.$/, '');
+
+const QUOTED = String.raw`"((?:[^"\\]|\\.)*)"`;
+const DEST = String.raw`(<[^>]*>|[^)\s]*)`;
+const EMPH = String.raw`\*((?:[^*\\]|\\.)+)\*`;
+// "Authors (date). " or "Authors. " before a title (which starts with ", [ or *)
+const authorsDateRe = /^([^"[*]+?) \(([^()]*)\)\. /;
+const authorsRe = /^([^"[*(]+?)\. (?=["[*])/;
+const quotedTitleRe = new RegExp(String.raw`^(?:\[${QUOTED}\]\(${DEST}\)|${QUOTED})\.(?: |$)`);
+const emphRe = new RegExp(String.raw`^${EMPH}\.(?: |$)`);
+const bookTitleRe = new RegExp(String.raw`^(?:\[${EMPH}\]\(${DEST}\)|${EMPH})(?: \(([^)]*?) ed\.\))?\.(?: |$)`);
+
+type Cursor = {rest: string, fields: CitationFields};
+
+function takeAuthors(c: Cursor): boolean {
+  let m = authorsDateRe.exec(c.rest);
+  if (m) {
+    c.fields.authors = unescapeMarkdown(m[1]);
+    c.fields.published = unescapeMarkdown(m[2]);
+    c.rest = c.rest.slice(m[0].length);
+    return true;
+  }
+  m = authorsRe.exec(c.rest);
+  if (m) {
+    c.fields.authors = unescapeMarkdown(m[1]);
+    c.rest = c.rest.slice(m[0].length);
+    return true;
+  }
+  return false;
+}
+
+function take(c: Cursor, re: RegExp): RegExpExecArray | null {
+  const m = re.exec(c.rest);
+  if (m) c.rest = c.rest.slice(m[0].length);
+  return m;
+}
+
+function parseWebsite(text: string): CitationFields | null {
+  const c: Cursor = {rest: text, fields: {}};
+  const hasAuthors = takeAuthors(c);
+  const t = take(c, quotedTitleRe);
+  if (!t) return null;
+  if (t[2] !== undefined) {
+    c.fields.url = destination(t[2]);
+    const title = unescapeMarkdown(t[1]);
+    if (title !== c.fields.url) c.fields.title = title;
+  } else {
+    c.fields.title = unescapeMarkdown(t[3]);
+  }
+  const site = take(c, emphRe);
+  if (site) c.fields.site = unescapeMarkdown(site[1]);
+  if (!hasAuthors) {
+    const date = take(c, /^((?:(?!Retrieved )[^.])+)\. /);
+    if (date) c.fields.published = unescapeMarkdown(date[1]);
+  }
+  const retrieved = take(c, /^Retrieved ([^.]+)\.(?: |$)/);
+  if (!retrieved) return null;
+  c.fields.retrieved = unescapeMarkdown(retrieved[1]);
+  if (c.rest) c.fields.location = unescapeMarkdown(withoutPeriod(c.rest));
+  return c.fields;
+}
+
+function parseJournal(text: string): CitationFields | null {
+  const c: Cursor = {rest: text, fields: {}};
+  const hasAuthors = takeAuthors(c);
+  if (hasAuthors && c.fields.published) c.fields.published = yearOf(c.fields.published);
+  const t = take(c, quotedTitleRe);
+  if (t) {
+    c.fields.title = unescapeMarkdown(t[1] ?? t[3]);
+    if (t[2] !== undefined) c.fields.url = destination(t[2]);
+  }
+  const journal = take(c, emphRe);
+  if (journal) c.fields.journal = unescapeMarkdown(journal[1]);
+  // "167 (3918): 449–458", then the year when there are no authors
+  if (!c.rest.startsWith('doi:') && !(!hasAuthors && /^\d{4}\.(?: |$)/.test(c.rest))) {
+    const where = take(c, /^([^.]*)\.(?: |$)/);
+    if (where) {
+      const w = /^([^\s(:]*)(?: ?\(([^)]*)\))?:? ?(.*)$/.exec(unescapeMarkdown(where[1]));
+      if (w) {
+        if (w[1] || w[2]) c.fields.volumeIssue = w[2] ? `${w[1]} / ${w[2]}` : w[1];
+        if (w[3]) c.fields.pages = w[3];
+      }
+    }
+  }
+  if (!hasAuthors) {
+    const year = take(c, /^(\d{4})\.(?: |$)/);
+    if (year) c.fields.published = year[1];
+  }
+  const doi = take(c, /^doi:\[((?:[^\]\\]|\\.)*)\]\((?:<[^>]*>|[^)\s]*)\)\.(?: |$)/);
+  if (!doi) return null;
+  c.fields.doi = unescapeMarkdown(doi[1]);
+  if (c.rest) c.fields.location = unescapeMarkdown(withoutPeriod(c.rest));
+  return c.fields;
+}
+
+function parseBook(text: string): CitationFields | null {
+  const c: Cursor = {rest: text, fields: {}};
+  const hasAuthors = takeAuthors(c);
+  if (hasAuthors && c.fields.published) c.fields.published = yearOf(c.fields.published);
+  const t = take(c, bookTitleRe);
+  if (!t) return null;
+  c.fields.title = unescapeMarkdown(t[1] ?? t[3]);
+  if (t[2] !== undefined) c.fields.link = destination(t[2]);
+  if (t[4]) c.fields.edition = unescapeMarkdown(t[4]);
+  // the publisher: up to the year (without authors), the ISBN or the end
+  if (c.rest && !c.rest.startsWith('ISBN ') && !(!hasAuthors && /^\d{4}\./.test(c.rest))) {
+    const publisher = take(c, /^(.*?)\.(?: |$)(?=ISBN |\d{4}\.|$)/);
+    if (publisher) c.fields.publisher = unescapeMarkdown(publisher[1]);
+  }
+  if (!hasAuthors) {
+    const year = take(c, /^(\d{4})\.(?: |$)/);
+    if (year) c.fields.published = year[1];
+  }
+  const isbn = take(c, /^ISBN (\S+?)\.(?: |$)/);
+  if (isbn) c.fields.isbn = unescapeMarkdown(isbn[1]);
+  if (c.rest) c.fields.location = unescapeMarkdown(withoutPeriod(c.rest));
+  return c.fields;
+}
+
+function parseOther(text: string): CitationFields {
+  const m = /^(.*?) <(https?:[^>\s]+)>(?: (.*))?$/.exec(text);
+  if (m) {
+    const f: CitationFields = {citation: unescapeMarkdown(withoutPeriod(m[1])), link: decodeURIComponent(m[2])};
+    if (m[3]) f.location = unescapeMarkdown(withoutPeriod(m[3]));
+    return f;
+  }
+  return {citation: unescapeMarkdown(withoutPeriod(text))};
+}
+
+export type ParsedCitation = {
+  type: PickerType,
+  fields: CitationFields,
+  // the fields write the citation back as it is: Save without changes leaves it unchanged
+  exact: boolean,
+};
+
+// parseCitation reads the fields of a citation (the text of its footnote definition) back from
+// the forms formatCitation writes. A citation in another form opens as Other, with its text as
+// the citation: exact is then false, and saving it unchanged keeps the text as it was.
+export function parseCitation(markdown: string): ParsedCitation {
+  const text = markdown.trim();
+  const attempts: Array<[PickerType, (s: string) => CitationFields | null]> = [];
+  if (/\bdoi:\[/.test(text)) attempts.push(['journal', parseJournal]);
+  if (/\bRetrieved [^.]+\./.test(text)) attempts.push(['website', parseWebsite]);
+  attempts.push(['book', parseBook], ['other', parseOther]);
+  for (const [type, parse] of attempts) {
+    const fields = parse(text);
+    if (!fields) continue;
+    if (formatCitation(type, fields, '') === text) return {type, fields, exact: true};
+  }
+  return {type: 'other', fields: {citation: unescapeMarkdown(text)}, exact: false};
 }
 
 // A citation as readers see it, read from its rendered HTML.

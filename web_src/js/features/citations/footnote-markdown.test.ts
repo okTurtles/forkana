@@ -1,5 +1,9 @@
 import {
   appendFootnoteDefinition,
+  countReferencesBefore,
+  referenceAt,
+  removeFootnoteReference,
+  replaceFootnoteDefinition,
   footnoteDefinitions,
   footnoteSources,
   nextFootnoteLabel,
@@ -69,4 +73,19 @@ test('plainCitationSummary', () => {
   expect(plainCitationSummary('["The "Moon" hoax"](https://x). *Site*.')).toEqual({title: '"The "Moon" hoax"', publisher: 'Site'});
   expect(plainCitationSummary('"The "Moon" hoax". Retrieved 1 October 2026.').title).toBe('"The "Moon" hoax"');
   expect(plainCitationSummary('Notes on 5\\*3 and a\\_b.').title).toBe('Notes on 5*3 and a_b.');
+});
+
+test('editing a citation (#158): replace, count, remove', () => {
+  const md = 'A.[^1] B.[^2] C.[^1]\n\n`[^1]` code\n\n[^1]: One.\n[^2]: Two.\n';
+  expect(replaceFootnoteDefinition(md, '2', 'Deux.')).toBe('A.[^1] B.[^2] C.[^1]\n\n`[^1]` code\n\n[^1]: One.\n[^2]: Deux.\n');
+  expect(countReferencesBefore('A.[^1] B.[^2] C.', '1')).toBe(1);
+  expect(countReferencesBefore('A.', '1')).toBe(0);
+  // the second use of [^1] goes, the source stays
+  expect(removeFootnoteReference(md, '1', 1)).toBe('A.[^1] B.[^2] C.\n\n`[^1]` code\n\n[^1]: One.\n[^2]: Two.\n');
+  // the only use of [^2] goes with its definition
+  expect(removeFootnoteReference(md, '2', 0)).toBe('A.[^1] B. C.[^1]\n\n`[^1]` code\n\n[^1]: One.\n');
+  expect(removeFootnoteReference('A.[^1]\n\n[^1]: One.\n', '1', 0)).toBe('A.\n');
+  expect(referenceAt('Landed.[^12] Then', 9)).toEqual({label: '12', start: 7, end: 12});
+  expect(referenceAt('[^12]: definition', 2)).toBeNull();
+  expect(referenceAt('no reference', 3)).toBeNull();
 });

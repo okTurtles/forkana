@@ -32,6 +32,13 @@
   gap: 0;
 }
 
+/* #158: the Cite button after the link one ("Icon 4" 7017:80846): 28×24, its quote marks drawn
+   in the whole box (article-tools.ts) */
+[data-theme] .toastui-editor-defaultUI-toolbar button.toastui-editor-toolbar-icons.forkana-cite {
+  width: 28px;
+  padding: 0;
+}
+
 .forkana-more-popup.toastui-editor-popup {
   width: auto;
   min-width: 160px;
@@ -84,52 +91,115 @@
   line-height: 20px;
 }
 
-/* Subject search 6597:45382: 340 wide, radius 10, padding 6/6/10/6, gap 2 */
+/* Subject search (#158, "Subject search" 7017:81034 and "– from toolbar" 7017:81406): 300
+   wide, 1px #d1d9e0, radius 12, padding 6, gap 2, the popover shadow. The article submenu
+   beside it (7017:81035) is 310 wide; the section popover (7017:81405) 300. */
 .citation-subject-search {
-  width: 340px;
+  width: 300px;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 6px 6px 10px;
+  padding: 6px;
   border: 1px solid var(--color-citation-border);
-  border-radius: 10px;
-  box-shadow: var(--shadow-citation-card);
+  border-radius: 12px;
+  box-shadow: var(--shadow-citation-popover);
 }
 
-/* the author list (6597:45384) is narrower */
-.citation-subject-search.is-authors {
-  width: 220px;
+.citation-subject-side {
+  width: 310px;
+}
+
+.citation-subject-side.is-sections {
+  width: 300px;
 }
 
 .citation-subject-header {
   padding: 0 4px;
 }
 
+/* Search 40000617:33452: padding 4/4/6/4; TextInput 32 high, radius 6, padding 0 8, gap 8,
+   a 16px search icon, Inter 400 14/20; focused 2px #4e40fa */
 .citation-subject-field {
-  margin: 4px 4px 6px;
+  display: block;
+  padding: 4px 4px 6px;
+}
+
+.citation-subject-field-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 1px solid var(--color-citation-border);
+  border-radius: 6px;
+  background: var(--color-citation-surface);
+  color: var(--color-citation-muted);
+}
+
+.citation-subject-field-box:focus-within {
+  border: 2px solid var(--color-citation-accent);
+  padding: 0 7px;
+}
+
+.citation-subject-field-box input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-citation-text);
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.citation-subject-field-box input:focus {
+  outline: none;
+}
+
+/* Heading 40000617:33427 ("Recently linked") and Context 40000777:4254 ("Sections in …"):
+   padding 6/10/2/10 (6/10/4/10), Inter 600 12/18 #59636e */
+.citation-subject-heading,
+.citation-subject-group {
+  padding: 6px 10px 2px;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-citation-muted);
+}
+
+.citation-subject-heading[hidden] {
+  display: none;
+}
+
+/* "Or a specific article" (Group heading 6761:52199): padding 8/10/2/10 */
+.citation-subject-group {
+  padding-top: 8px;
 }
 
 .citation-subject-results {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  max-height: 320px;
+  max-height: 360px;
   overflow-y: auto;
 }
 
-/* Result: padding 7/10, gap 10, radius 6; highlighted #eef2ff */
+/* Row 40000617:33454: padding 8/10, gap 10, radius 8; highlighted #e9e7ff @40%; the name
+   Inter 400 14/20 #1f2328, the meta Inter 400 12/16 #59636e, a 16px chevron */
 .citation-subject-row {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 7px 10px;
-  border-radius: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
   cursor: pointer;
 }
 
 .citation-subject-row.is-active,
 .citation-subject-row:hover {
-  background: var(--color-citation-highlight);
+  background: var(--color-citation-row-active);
 }
 
 .citation-subject-icon {
@@ -145,24 +215,26 @@
 }
 
 .citation-subject-name {
-  font-size: 13px;
-  line-height: 16px;
+  font-size: 14px;
+  line-height: 20px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.citation-subject-row.is-active .citation-subject-name {
-  font-weight: var(--font-weight-medium);
+/* the whole subject (Row 6761:52193): its name Inter 600 */
+.citation-subject-whole .citation-subject-name {
+  font-weight: var(--font-weight-semibold);
 }
 
 .citation-subject-meta {
-  font-size: 11.5px;
-  line-height: 14px;
+  font-size: 12px;
+  line-height: 16px;
   color: var(--color-citation-muted);
 }
 
 .citation-subject-chevron {
+  display: inline-flex;
   flex-shrink: 0;
   color: var(--color-citation-muted);
 }
@@ -173,17 +245,155 @@
   background: var(--color-citation-border);
 }
 
-.citation-subject-plus {
-  width: 16px;
-  text-align: center;
+/* "See all 4 articles" (6761:52217): padding 8/10, Inter 600 12/18 #4e40fa */
+.citation-subject-see-all {
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-citation-accent);
+}
+
+/* a section (Heading 40000777:4261): "#" Inter 600 14/20 #59636e (#4e40fa highlighted), 10px
+   from the heading; a sub-section 20px further in (padding-left 30, 40000777:4273) */
+.citation-section-hash {
+  width: 10px;
+  flex-shrink: 0;
   font-size: 14px;
+  line-height: 20px;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-citation-muted);
 }
 
+.citation-subject-row.is-active .citation-section-hash {
+  color: var(--color-citation-accent);
+}
+
+.citation-section-row[data-level="3"] {
+  padding-left: 30px;
+}
+
 .citation-subject-empty {
-  padding: 7px 10px;
-  font-size: 13px;
+  padding: 8px 10px;
+  font-size: 14px;
+  line-height: 20px;
   color: var(--color-citation-muted);
+}
+
+/* Keyboard hints 40000617:33477: a 1px #d1d9e0 rule on top, padding 8/10/4/10, gap 14, Inter
+   400 12/16 #59636e */
+.citation-subject-hints {
+  display: flex;
+  gap: 14px;
+  padding: 8px 10px 4px;
+  border-top: 1px solid var(--color-citation-border);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-citation-muted);
+}
+
+.citation-subject-hints:empty {
+  display: none;
+}
+
+.citation-side-back {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 4px;
+  border: 0;
+  background: none;
+  color: var(--color-citation-accent);
+  font: inherit;
+  font-weight: var(--font-weight-semibold);
+}
+
+/* Link card 7017:83511 and Missing subject card 7017:83525: 340 wide, 1px #d1d9e0, radius 12,
+   padding 14/16, the popover shadow; the link Inter 400 14/20 #59636e after a 16px atom (gap
+   8), the buttons 12px under it; the missing subject's title Inter 600 16/24, its text Inter
+   400 14/20 #59636e, 6px apart, the buttons 8px further down and sharing the width */
+.citation-link-card {
+  width: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--color-citation-border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-citation-popover);
+}
+
+.citation-link-card.is-missing {
+  gap: 6px;
+}
+
+.citation-link-card-url {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-citation-muted);
+  overflow-wrap: anywhere;
+}
+
+.citation-link-card-url .svg {
+  flex-shrink: 0;
+  color: var(--color-citation-text);
+}
+
+.citation-link-card-title {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: var(--font-weight-semibold);
+}
+
+.citation-link-card-text {
+  color: var(--color-citation-muted);
+}
+
+.citation-link-card-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.citation-link-card.is-missing .citation-link-card-actions {
+  padding-top: 8px;
+}
+
+.citation-link-card.is-missing .citation-card-button {
+  flex: 1;
+}
+
+/* Button 36:1619: 26 high, padding 4/8, radius 6, #f6f8fa with a 1px #d1d9e0 border and a
+   0 1 0 #1f2328 @4% shadow, Inter 600 12/18 #25292e; Create subject #4e40fa, white */
+.citation-card-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 3px 7px;
+  border: 1px solid var(--color-citation-border);
+  border-radius: 6px;
+  background: var(--color-citation-surface-muted);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: var(--font-weight-semibold);
+  box-shadow: 0 1px 0 rgba(31, 35, 40, 0.04);
+  cursor: pointer;
+}
+
+.citation-card-button:hover {
+  background: var(--color-hover-opaque);
+}
+
+.citation-card-button.is-primary {
+  border-color: rgba(31, 35, 40, 0.15);
+  background: var(--color-primary);
+  color: var(--color-primary-contrast);
+}
+
+.citation-card-button.is-primary:hover {
+  background: var(--color-primary-hover);
 }
 
 /* Link popover – URL detected 6597:45396 (380 wide) and Cite popover 6597:45615 (420 wide):
@@ -404,8 +614,11 @@
   line-height: 20px;
 }
 
-/* ---------- Add citation dialog (6597:44669) ---------- */
+/* ---------- Insert citation / Edit citation [n] (#158) ----------
+   Figma "Citations and references" 7017:69710: citation modal Website 7036:62858, pasted link
+   7036:63119, Journal 7036:63392, Book 7036:63682, Other 7036:63924, Edit 7036:64118. */
 
+/* over the page dimmed by "Rectangle 79" (7017:83542, #59636e @60%) */
 .citation-dialog-backdrop {
   position: fixed;
   inset: 0;
@@ -415,47 +628,90 @@
   justify-content: center;
   padding: 64px 16px;
   overflow-y: auto;
-  background: var(--color-citation-dialog-scrim);
+  background: var(--color-citation-scrim);
 }
 
-/* 540 wide, radius 10, padding 20, gap 16 */
+/* 600 wide, 1px #d1d9e0, radius 12, shadow 0 40 80 #25292e @24% and a 1px #d1d9e0 @50% ring */
 .citation-dialog {
-  width: 540px;
+  width: 600px;
   max-width: 100%;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 20px;
   border: 1px solid var(--color-citation-border);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--color-citation-surface);
   color: var(--color-citation-text);
-  box-shadow: var(--shadow-citation-card);
+  box-shadow: var(--shadow-citation-dialog);
   font-size: 14px;
   line-height: 20px;
 }
 
+/* Header 40000774:82662: padding 14/16, Inter 600 16/24, a 16px x; a 1px divider under it */
 .citation-dialog-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 15px;
-  line-height: 18px;
+  gap: 8px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--color-citation-border);
+  font-size: 16px;
+  line-height: 24px;
   font-weight: var(--font-weight-semibold);
 }
 
-.citation-dialog-section {
+.citation-dialog-close {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-citation-muted);
+  cursor: pointer;
+}
+
+.citation-dialog-close:hover {
+  color: var(--color-citation-text);
+}
+
+/* Body 40000774:82668: padding 16, gap 14 */
+.citation-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+}
+
+/* Reuse 40000774:82669: 36 high, 1px #d1d9e0, radius 6, padding 8/12, gap 8; a 14px search,
+   Inter 400 12/18 #59636e, a 14px chevron at the end */
+.citation-dialog-reuse {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
-.citation-dialog-section-title {
-  font-size: 12px;
-  line-height: 15px;
-  font-weight: var(--font-weight-medium);
+.citation-reuse-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--color-citation-border);
+  border-radius: 6px;
+  background: var(--color-citation-surface);
   color: var(--color-citation-muted);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.citation-reuse-toggle > span {
+  flex: 1;
+}
+
+.citation-reuse-toggle[aria-expanded="true"] .citation-reuse-chevron {
+  transform: rotate(90deg);
 }
 
 .citation-dialog-reuse .citation-reuse-row {
@@ -469,84 +725,169 @@
   font-weight: var(--font-weight-medium);
 }
 
-/* Type picker: 38 high, radius 8, padding 3, gap 4; tab padding 5/10, radius 6, 12/18 semibold */
+/* Type 40000774:82674: "Type of source" Inter 600 12/18, 6px above the SegmentedControl */
+.citation-dialog-type {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.citation-dialog-type-title {
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: var(--font-weight-semibold);
+}
+
+/* SegmentedControl 40000785:7475: 38 high, 1px #d1d9e0 @70%, radius 8, padding 3, gap 2; four
+   equal buttons, 32 high, padding 6/12, radius 6, a 16px icon 8px from Inter 400 14/20
+   #59636e; the chosen one #4e40fa, white Inter 600; 1×16 dividers between the others */
 .citation-type-picker {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+  gap: 2px;
   padding: 3px;
-  border: 1px solid var(--color-citation-border);
+  border: 1px solid color-mix(in srgb, var(--color-citation-border) 70%, transparent);
   border-radius: 8px;
 }
 
 .citation-type-tab {
+  position: relative;
+  flex: 1 1 0;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 10px;
-  border: 1px solid transparent;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 12px;
+  border: 0;
   border-radius: 6px;
   background: none;
   color: var(--color-citation-muted);
   font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.citation-type-tab:hover {
+  background: var(--color-citation-surface-muted);
+}
+
+.citation-type-tab + .citation-type-tab::before {
+  content: "";
+  position: absolute;
+  left: -2px;
+  top: 8px;
+  width: 1px;
+  height: 16px;
+  background: var(--color-citation-border);
+}
+
+.citation-type-tab[aria-checked="true"],
+.citation-type-tab[aria-checked="true"]:hover {
+  background: var(--color-primary);
+  color: var(--color-primary-contrast);
+  font-weight: var(--font-weight-semibold);
+}
+
+.citation-type-tab[aria-checked="true"]::before,
+.citation-type-tab[aria-checked="true"] + .citation-type-tab::before {
+  display: none;
+}
+
+/* Notice 40000785:8129: #e9e7ff, radius 6, padding 10, gap 8; a 14px zap and Inter 400 12/18
+   #4e40fa, "Undo" Inter 600 */
+.citation-dialog-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 6px;
+  background: var(--color-citation-notice);
+  color: var(--color-citation-accent);
   font-size: 12px;
   line-height: 18px;
+}
+
+.citation-dialog-notice[hidden] {
+  display: none;
+}
+
+.citation-dialog-notice-text {
+  flex: 1;
+}
+
+.citation-dialog-notice-undo {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
   font-weight: var(--font-weight-semibold);
   cursor: pointer;
 }
 
-.citation-type-tab[aria-checked="true"] {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  color: var(--color-primary-contrast);
-}
-
-/* Fields: gap 10/12; label 12/18 semibold; input 38 high, padding 8/10, radius 6 */
+/* Field rows 40000774:82677: the rows 14px apart, two half fields 12px apart */
 .citation-dialog-fields {
   display: flex;
-  flex-wrap: wrap;
-  gap: 10px 12px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
 }
 
+.citation-field-row {
+  display: flex;
+  gap: 12px;
+  align-self: stretch;
+}
+
+/* TextInput: label Inter 600 14/20 #1f2328, 4px, a 40px box (1px #d1d9e0, radius 6, padding
+   0 12, gap 8, inner shadow 0 1 0 #1f2328 @4%; focused 2px #4e40fa), 4px, the caption Inter
+   400 12/18 #59636e; the placeholder #59636e */
 .citation-field {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  flex: 1 1 100%;
+  flex: 1 1 0;
   min-width: 0;
 }
 
-.citation-field-half {
-  flex: 1 1 calc(50% - 6px);
-}
-
-.citation-field-label-row {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-}
-
 .citation-field-label {
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 14px;
+  line-height: 20px;
   font-weight: var(--font-weight-semibold);
 }
 
-.citation-field-filled {
-  font-size: 11px;
-  line-height: 13px;
-  font-weight: var(--font-weight-medium);
-  color: var(--color-citation-accent);
-}
-
-.citation-field-input {
+.citation-field-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
   box-sizing: border-box;
-  width: 100%;
-  height: 38px;
-  padding: 8px 10px;
+  padding: 0 12px;
   border: 1px solid var(--color-citation-border);
   border-radius: 6px;
   background: var(--color-citation-surface);
+  box-shadow: inset 0 1px 0 rgba(31, 35, 40, 0.04);
+}
+
+.citation-field-box:focus-within {
+  border: 2px solid var(--color-citation-accent);
+  padding: 0 11px;
+}
+
+.citation-field-icon {
+  flex-shrink: 0;
+  color: var(--color-citation-muted);
+}
+
+.citation-field-input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--color-citation-text);
   font: inherit;
   font-size: 14px;
@@ -555,19 +896,45 @@
 
 .citation-field-input:focus {
   outline: none;
-  border: 1.5px solid var(--color-citation-accent);
-  padding: 7.5px 9.5px;
 }
 
 .citation-field-input::placeholder {
   color: var(--color-citation-muted);
 }
 
-/* "✦ Reading the page" (6597:44313) */
+.citation-field-caption {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--color-citation-muted);
+}
+
+/* More fields 40000774:82684: 26 high, padding 4/8, gap 4, a 16px plus, Inter 600 12/18
+   #25292e, transparent */
+.citation-more-fields {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+}
+
+.citation-more-fields:hover {
+  background: var(--color-citation-surface-muted);
+}
+
+/* "✦ Reading the page" while the details are looked up */
 .citation-lookup-status {
   margin-top: -6px;
   font-size: 12px;
-  line-height: 15px;
+  line-height: 18px;
   font-weight: var(--font-weight-medium);
   color: var(--color-citation-accent);
 }
@@ -576,25 +943,33 @@
   color: var(--color-citation-warning);
 }
 
-/* Preview: #f6f8fa, border, radius 6, padding 10/12, gap 3 */
+.citation-lookup-status[hidden] {
+  display: none;
+}
+
+/* Preview 40000785:10131: #f6f8fa, 1px #d1d9e0, radius 6, padding 10/12, gap 4; the title
+   Inter 400 12/16 #59636e, the citation Inter 400 12/18 #1f2328 */
 .citation-dialog-preview {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   padding: 10px 12px;
   border: 1px solid var(--color-citation-border);
   border-radius: 6px;
   background: var(--color-citation-surface-muted);
 }
 
+.citation-dialog-preview[hidden] {
+  display: none;
+}
+
 .citation-dialog-preview-title {
-  font-size: 11px;
-  line-height: 13px;
+  font-size: 12px;
+  line-height: 16px;
   color: var(--color-citation-muted);
 }
 
 .citation-dialog-preview-text {
-  min-height: 18px;
   font-size: 12px;
   line-height: 18px;
   overflow-wrap: anywhere;
@@ -604,21 +979,56 @@
   color: var(--color-citation-accent);
 }
 
-.citation-dialog-error {
-  margin-top: -8px;
-  font-size: 12px;
-  color: var(--color-citation-missing);
-}
-
-/* Footer: "Where in the source", Cancel, Insert [n]; gap 8, bottom-aligned */
+/* Footer 40000774:82686: a 1px divider, padding 16, gap 8, bottom-aligned: "Where in the
+   source (optional)" (374 of 566), Cancel, Insert [n] */
 .citation-dialog-footer {
   display: flex;
   align-items: flex-end;
   gap: 8px;
+  padding: 16px;
+  border-top: 1px solid var(--color-citation-border);
 }
 
 .citation-dialog-footer .citation-field {
   flex: 1 1 auto;
+}
+
+/* the dialog's buttons (Button 40000774:82688): 40 high, padding 10/16, radius 6, Inter 600
+   14/20; Cancel #f6f8fa with a 1px #d1d9e0 border and a 0 1 0 #1f2328 @4% shadow; Insert [n]
+   #4e40fa with a 1px #1f2328 @15% border, white; disabled #dad5ff, white @80%; Remove
+   (40000774:82905) Cancel's look with #d1242f text */
+.citation-dialog .citation-button-large {
+  height: 40px;
+  padding: 9px 15px;
+  border: 1px solid var(--color-citation-border);
+  background: var(--color-citation-surface-muted);
+  color: var(--color-text);
+  font-size: 14px;
+  line-height: 20px;
+  box-shadow: 0 1px 0 rgba(31, 35, 40, 0.04);
+  white-space: nowrap;
+}
+
+.citation-dialog .citation-button-large.citation-button-primary {
+  border-color: rgba(31, 35, 40, 0.15);
+  background: var(--color-primary);
+  color: var(--color-primary-contrast);
+}
+
+.citation-dialog .citation-button-large.citation-button-primary:hover {
+  background: var(--color-primary-hover);
+}
+
+.citation-dialog .citation-button-large.citation-button-primary:disabled {
+  border-color: var(--color-citation-primary-disabled);
+  background: var(--color-citation-primary-disabled);
+  color: rgba(255, 255, 255, 0.8);
+  box-shadow: none;
+  cursor: default;
+}
+
+.citation-dialog .citation-button-large.citation-button-danger {
+  color: var(--color-citation-missing);
 }
 
 /* ---------- phones: full-screen sheets (M3 6597:45437, M5 6597:45453) ---------- */
@@ -661,26 +1071,51 @@
   padding: 0 11px;
 }
 
+/* Phones: "Forkana/Mobile/Citation dialog" (7039:59550 in the 375px frame 7017:84044): the
+   same dialog 16px from the edges with its 12px corners; every field takes the row; the type
+   buttons 28 high (padding 5/8) with only their Inter 400 12/18 label; the footer (padding
+   12/16/16/16, gap 10) stacks "Where in the source" over a full-width Insert [n], the header's
+   x being the way out. */
 @media (max-width: 767.98px) {
   .citation-dialog-backdrop {
-    padding: 0;
+    padding: 16px;
   }
 
-  .citation-dialog {
-    min-height: 100%;
-    border: none;
-    border-radius: 0;
+  .citation-field-row {
+    flex-direction: column;
+    gap: 14px;
   }
 
-  .citation-field-half {
-    flex-basis: 100%;
+  .citation-type-tab {
+    padding: 5px 8px;
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  .citation-type-tab .svg {
+    display: none;
+  }
+
+  .citation-type-tab + .citation-type-tab::before {
+    top: 6px;
   }
 
   .citation-dialog-footer {
     flex-wrap: wrap;
+    gap: 10px 8px;
+    padding: 12px 16px 16px;
   }
 
   .citation-dialog-footer .citation-field {
     flex-basis: 100%;
+  }
+
+  .citation-dialog-footer [data-action="cancel"] {
+    display: none;
+  }
+
+  .citation-dialog-footer [data-action="insert"],
+  .citation-dialog-footer [data-action="remove"] {
+    flex: 1;
   }
 }

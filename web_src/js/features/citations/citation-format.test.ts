@@ -8,6 +8,7 @@ import {
   missingRequiredFields,
   normalizeDOI,
   normalizeISBN,
+  parseCitation,
 } from './citation-format.ts';
 
 const today = '1 October 2026';
@@ -148,4 +149,36 @@ test('citationPreviewHTML', async () => {
   expect(citationPreviewHTML('A. <https://x.org/?a=1&b=2>'))
     .toBe('A. <a class="external-link" href="https://x.org/?a=1&amp;b=2" target="_blank" rel="noopener">https://x.org/?a=1&amp;b=2</a>');
   expect(citationPreviewHTML('*Pub* \\*not\\*')).toBe('<em>Pub</em> *not*');
+});
+
+test('parseCitation reads back what formatCitation wrote (#158, Edit citation)', () => {
+  const cases: Array<[Parameters<typeof formatCitation>[0], Parameters<typeof formatCitation>[1]]> = [
+    ['website', {url: 'https://nssdc.gsfc.nasa.gov/x?id=1959-014A', title: 'Luna 2', site: 'NASA–NSSDC', retrieved: '6 February 2008'}],
+    ['website', {url: 'https://www.theguardian.com/x', title: 'India lands spacecraft near south pole of moon in world first', authors: 'Dhillon, Amrit', site: 'The Guardian', published: '23 August 2023', retrieved: '14 October 2026', location: 'section 2'}],
+    ['website', {url: 'https://apnews.com/x', title: "Chinese spacecraft makes first landing on moon's far side", site: 'AP News', published: '3 January 2019', retrieved: '3 January 2019'}],
+    ['website', {url: 'https://example.com/a (b)', title: 'T [x] *y*', retrieved: '1 October 2026'}],
+    ['journal', {doi: '10.1126/science.167.3918.449', title: 'Preliminary examination of lunar samples from Apollo 11', authors: 'Lunar Sample Preliminary Examination Team', journal: 'Science', published: '1970', volumeIssue: '167 / 3918', pages: '449–458'}],
+    ['journal', {doi: '10.1016/S0140-6736(20)30183-5', journal: 'The Lancet', published: '2020', location: 'p. 3'}],
+    ['book', {isbn: '978-0-670-81446-6', title: 'A Man on the Moon', authors: 'Chaikin, Andrew', published: '1994', publisher: 'Viking', edition: '1st', location: 'p. 42'}],
+    ['book', {title: 'A Man on the Moon', publisher: 'Viking', published: '1994', link: 'https://openlibrary.org/x'}],
+    ['other', {citation: 'Armstrong, Neil. Oral history interview, NASA JSC Oral History Project, 19 September 2001', link: 'https://historycollection.jsc.nasa.gov/x', location: '03:15'}],
+    ['other', {citation: '1984. Orwell estate letters'}],
+  ];
+  for (const [type, fields] of cases) {
+    const text = formatCitation(type, fields, today);
+    const parsed = parseCitation(text);
+    expect({text, exact: parsed.exact}).toEqual({text, exact: true});
+    expect(parsed.type).toBe(type);
+    expect(formatCitation(parsed.type, parsed.fields, 'another day')).toBe(text);
+  }
+  expect(parseCitation(formatCitation('book', {title: 'T', authors: 'A', isbn: '978-0-670-81446-6'}, today)).fields)
+    .toEqual({title: 'T', authors: 'A', isbn: '978-0-670-81446-6'});
+
+  // written by hand: Other, with the text as it is
+  expect(parseCitation('See [the report](https://example.com) of *1999*'))
+    .toEqual({type: 'other', fields: {citation: 'See [the report](https://example.com) of *1999*'}, exact: false});
+});
+
+test('formatCitation keeps the Retrieved date of an edited website citation', () => {
+  expect(formatCitation('website', {url: 'https://x.org', title: 'X', retrieved: '2008-02-06'}, today)).toBe('["X"](https://x.org). Retrieved 6 February 2008.');
 });

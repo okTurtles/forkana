@@ -11,7 +11,19 @@ import {openCiteTool} from './cite-tool.ts';
 
 let lookupResult: Promise<Response>;
 vi.mock('../../modules/fetch.ts', () => ({
-  GET: () => Promise.resolve(new Response(JSON.stringify({subjects: []}))),
+  // the subject search's endpoints: one subject, "Apollo 11", with tom66's article (#158)
+  GET: (url: string) => {
+    if (url.includes('/explore/subjects/articles')) {
+      return Promise.resolve(new Response(JSON.stringify({subject: 'Apollo 11', articles: [{owner: 'tom66', updated: 1, sources: 14}]})));
+    }
+    if (url.includes('/explore/subjects/headings')) {
+      return Promise.resolve(new Response(JSON.stringify({subject: 'Apollo 11', owner: 'tom66', headings: [
+        {level: 2, text: 'Background', anchor: 'background'},
+        {level: 2, text: 'Crew', anchor: 'crew'},
+      ]})));
+    }
+    return Promise.resolve(new Response(JSON.stringify({subjects: []})));
+  },
   POST: () => lookupResult,
 }));
 
@@ -125,4 +137,81 @@ test('the editor loses its combobox state when the list closes from outside (rev
   expect(document.querySelector('.citation-subject-search')).toBeNull();
   expect(view.dom.hasAttribute('aria-expanded')).toBe(false);
   expect(view.dom.hasAttribute('aria-controls')).toBe(false);
+});
+
+// typeAtEnd types text at the end of the document, the caret after it, as the writer would
+function typeAtEnd(editor: any, text: string) {
+  const view = currentView(editor);
+  const end = view.state.doc.content.size - 1;
+  const tr = view.state.tr.insertText(text, end);
+  view.dispatch(tr.setSelection(view.state.selection.constructor.create(tr.doc, end + text.length)));
+  view.dom.dispatchEvent(new Event('input', {bubbles: true}));
+}
+
+test('"[[Subject/Owner#" lists the sections and links to one (#158)', async () => {
+  const editor = createEditor('The crew of ');
+  await wait(0);
+  typeAtEnd(editor, '[[Apollo 11/tom66#cr');
+  await wait(300);
+  const rows = Array.from(document.querySelectorAll('.citation-subject-search .citation-subject-row .citation-subject-name'), (r) => r.textContent);
+  expect(rows).toEqual(['Crew']);
+  expect(document.querySelector('.citation-subject-heading').textContent).toBe('sections_in Apollo 11 by_author tom66');
+  currentView(editor).dom.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+  expect(editor.getMarkdown()).toBe('The crew of [Apollo 11 › Crew](subject/Apollo 11/tom66#crew)');
+});
+
+test('"[[Subject/" lists the whole subject and its articles (#158)', async () => {
+  const editor = createEditor('See ');
+  await wait(0);
+  typeAtEnd(editor, '[[Apollo 11/');
+  await wait(300);
+  const rows = Array.from(document.querySelectorAll('.citation-subject-search .citation-subject-row .citation-subject-name'), (r) => r.textContent);
+  expect(rows).toEqual(['Apollo 11', 'by_author tom66']);
+  currentView(editor).dom.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true}));
+  currentView(editor).dom.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+  expect(editor.getMarkdown()).toBe('See [Apollo 11](subject/Apollo 11/tom66)');
+});
+
+test('Edit citation [n]: the fields come back, Save keeps the Retrieved date, Remove drops it (#158)', async () => {
+  const source = '["Luna 2"](https://nssdc.example.org/x). *NASA–NSSDC*. Retrieved 6 February 2008.';
+  const editor = createEditor(`Luna 2 came first.[^1]\n\n[^1]: ${source}\n`);
+  await wait(0);
+  const view = currentView(editor);
+  const ref = findText(view, '[^1]');
+  openCiteTool(editor, {from: ref, to: ref + 4, edit: {label: '1', index: 0}});
+  expect(document.querySelector('#citation-dialog-title').textContent).toBe('edit_citation 1');
+  const title = document.querySelector<HTMLInputElement>('.citation-field[data-key="title"] input');
+  expect(title.value).toBe('Luna 2');
+  expect(document.querySelector<HTMLInputElement>('.citation-field[data-key="site"] input').value).toBe('NASA–NSSDC');
+  title.value = 'Luna 2 mission';
+  title.dispatchEvent(new Event('input'));
+  document.querySelector<HTMLButtonElement>('.citation-dialog [data-action="insert"]').click();
+  expect(editor.getMarkdown()).toBe('Luna 2 came first.[^1]\n\n[^1]: ["Luna 2 mission"](https://nssdc.example.org/x). *NASA–NSSDC*. Retrieved 6 February 2008.\n');
+
+  const again = findText(currentView(editor), '[^1]');
+  openCiteTool(editor, {from: again, to: again + 4, edit: {label: '1', index: 0}});
+  document.querySelector<HTMLButtonElement>('.citation-dialog [data-action="remove"]').click();
+  expect(editor.getMarkdown()).toBe('Luna 2 came first.\n');
+});
+
+test('Insert [n] stays disabled until the link is there; a DOI pasted as a link switches to Journal, Undo goes back (#158)', async () => {
+  lookupResult = Promise.resolve(new Response('', {status: 404}));
+  const editor = createEditor('Text.');
+  await wait(0);
+  const view = currentView(editor);
+  const at = view.state.doc.content.size - 1;
+  openCiteTool(editor, {from: at, to: at});
+  const insert = document.querySelector<HTMLButtonElement>('.citation-dialog [data-action="insert"]');
+  expect(insert.disabled).toBe(true);
+  const url = document.querySelector<HTMLInputElement>('.citation-field[data-key="url"] input');
+  url.value = '10.1126/science.167.3918.449';
+  url.dispatchEvent(new Event('input'));
+  url.dispatchEvent(new Event('change'));
+  expect(document.querySelector('.citation-type-tab[aria-checked="true"]').textContent).toContain('type_journal');
+  expect(document.querySelector<HTMLElement>('.citation-dialog-notice').hidden).toBe(false);
+  expect(document.querySelector<HTMLInputElement>('.citation-field[data-key="doi"] input').value).toBe('10.1126/science.167.3918.449');
+  expect(insert.disabled).toBe(false);
+  document.querySelector<HTMLButtonElement>('.citation-dialog-notice-undo').click();
+  expect(document.querySelector('.citation-type-tab[aria-checked="true"]').textContent).toContain('type_website');
+  expect(document.querySelector<HTMLInputElement>('.citation-field[data-key="url"] input').value).toBe('10.1126/science.167.3918.449');
 });

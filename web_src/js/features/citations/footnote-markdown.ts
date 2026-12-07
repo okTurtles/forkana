@@ -122,6 +122,73 @@ export function appendFootnoteDefinition(markdown: string, label: string, text: 
   return `${body}${separator}${definition}\n`;
 }
 
+// replaceFootnoteDefinition puts text in place of the first definition of label (#158, Edit
+// citation [n] → Save).
+export function replaceFootnoteDefinition(markdown: string, label: string, text: string): string {
+  const {lines} = markdownLines(markdown);
+  const out = lines.map((l) => l.text);
+  for (const [i, line] of lines.entries()) {
+    const m = line.inCode ? null : DEFINITION_RE.exec(line.text);
+    if (m && m[1] === label) {
+      out[i] = `${line.text.slice(0, line.text.indexOf(']:') + 2)} ${text}`;
+      break;
+    }
+  }
+  return out.join('\n');
+}
+
+// countReferencesBefore counts the uses of "[^label]" in text, which ends where a use starts:
+// that use's index among the label's uses (definitions are not uses).
+export function countReferencesBefore(text: string, label: string): number {
+  const ref = `[^${label}]`;
+  let n = 0;
+  for (const line of markdownLines(text).lines) {
+    if (line.inCode || DEFINITION_RE.test(line.text)) continue;
+    const t = stripCodeSpans(line.text);
+    for (let i = t.indexOf(ref); i >= 0; i = t.indexOf(ref, i + ref.length)) n++;
+  }
+  return n;
+}
+
+// removeFootnoteReference removes the use of "[^label]" at the given index (#158, Edit citation
+// [n] → Remove) and, when the source has no other use left, its definition.
+export function removeFootnoteReference(markdown: string, label: string, index: number): string {
+  const ref = `[^${label}]`;
+  const {lines} = markdownLines(markdown);
+  const out = lines.map((l) => l.text);
+  let n = 0;
+  let left = 0;
+  for (const [li, line] of lines.entries()) {
+    if (line.inCode || DEFINITION_RE.test(line.text)) continue;
+    const t = stripCodeSpans(line.text);
+    for (let i = t.indexOf(ref); i >= 0; i = t.indexOf(ref, i + ref.length)) {
+      if (n === index) {
+        out[li] = out[li].slice(0, i) + out[li].slice(i + ref.length);
+      } else {
+        left++;
+      }
+      n++;
+    }
+  }
+  if (left > 0) return out.join('\n');
+  // the last use is gone: drop the definition, and a blank line it leaves at the end
+  const kept = out.filter((text, i) => {
+    const m = lines[i].inCode ? null : DEFINITION_RE.exec(text);
+    return !(m && m[1] === label);
+  });
+  return kept.join('\n').replace(/\n{3,}$/, '\n\n').replace(/\n\n$/, '\n');
+}
+
+// referenceAt finds the "[^label]" of a line that covers offset (a use, not a definition).
+export function referenceAt(line: string, offset: number): {label: string, start: number, end: number} | null {
+  for (const m of line.matchAll(REFERENCE_RE)) {
+    const start = m.index;
+    const end = start + m[0].length;
+    if (offset >= start && offset <= end && line[end] !== ':') return {label: m[1], start, end};
+  }
+  return null;
+}
+
 // plainCitationSummary turns a citation's Markdown into the short text the reuse lists show:
 // its title and publisher, e.g. '"Luna 2", NASA–NSSDC'.
 export function plainCitationSummary(markdown: string): {title: string, publisher: string} {

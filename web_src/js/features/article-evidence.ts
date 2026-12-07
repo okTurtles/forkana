@@ -9,7 +9,7 @@ const boxSelector = '[data-role="evidence-agreement"]';
 
 function flash(box: HTMLElement) {
   box.classList.remove('is-missing');
-  void box.offsetWidth; // restart the animation
+  box.getBoundingClientRect(); // restart the animation
   box.classList.add('is-missing');
   box.scrollIntoView({block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
 }
