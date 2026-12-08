@@ -60,6 +60,73 @@ func TestCitationEditorEndpoints(t *testing.T) {
 		assert.JSONEq(t, `{"subject":"","articles":[]}`, resp.Body.String())
 	})
 
+	t.Run("SubjectArticleDetails", func(t *testing.T) {
+		// #158: when each article was updated and, with detail=1, how many sources it cites
+		resp := MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/articles?detail=1&subject=example-subject"), http.StatusOK)
+		var parsed struct {
+			Articles []struct {
+				Owner   string `json:"owner"`
+				Updated *int64 `json:"updated"`
+				Sources *int   `json:"sources"`
+			} `json:"articles"`
+		}
+		DecodeJSON(t, resp, &parsed)
+		if assert.Len(t, parsed.Articles, 1) {
+			assert.NotNil(t, parsed.Articles[0].Updated) // (0 in the fixtures)
+			if assert.NotNil(t, parsed.Articles[0].Sources) {
+				assert.Equal(t, 0, *parsed.Articles[0].Sources)
+			}
+		}
+		// "See all" asks with detail=all, and gets the counts too (CI review #14)
+		resp = MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/articles?detail=all&subject=example-subject"), http.StatusOK)
+		DecodeJSON(t, resp, &parsed)
+		if assert.Len(t, parsed.Articles, 1) {
+			assert.NotNil(t, parsed.Articles[0].Sources)
+		}
+		// without detail, no git read and no count
+		resp = MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/articles?subject=example-subject"), http.StatusOK)
+		parsed.Articles = nil
+		DecodeJSON(t, resp, &parsed)
+		if assert.Len(t, parsed.Articles, 1) {
+			assert.Nil(t, parsed.Articles[0].Sources)
+		}
+	})
+
+	t.Run("AnArticleMissingOnDiskLeavesItsCountOut", func(t *testing.T) {
+		// review #3: one article that can't be read must not fail the list (the link card
+		// would then call an existing subject missing). user30/repo50 has no git data.
+		subject, err := repo_model.GetOrCreateSubject(t.Context(), "Missing on disk")
+		require.NoError(t, err)
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 50})
+		repo.SubjectID = subject.ID
+		require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), repo, "subject_id"))
+
+		resp := MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/articles?detail=1&subject=Missing+on+disk"), http.StatusOK)
+		var parsed struct {
+			Subject  string `json:"subject"`
+			Articles []struct {
+				Owner   string `json:"owner"`
+				Sources *int   `json:"sources"`
+			} `json:"articles"`
+		}
+		DecodeJSON(t, resp, &parsed)
+		assert.Equal(t, "Missing on disk", parsed.Subject)
+		if assert.Len(t, parsed.Articles, 1) {
+			assert.Equal(t, "user30", parsed.Articles[0].Owner)
+			assert.Nil(t, parsed.Articles[0].Sources)
+		}
+	})
+
+	t.Run("SubjectHeadings", func(t *testing.T) {
+		// #158: the sections of an article, for "[[Subject/Owner#"
+		resp := MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/headings?subject=example-subject&owner=user2"), http.StatusOK)
+		assert.JSONEq(t, `{"subject":"example-subject","owner":"user2","headings":[{"level":1,"text":"repo1","anchor":"repo1"}]}`, resp.Body.String())
+		for _, q := range []string{"subject=example-subject&owner=user5", "subject=no-such-subject&owner=user2", "subject=example-subject"} {
+			resp = MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/headings?"+q), http.StatusOK)
+			assert.JSONEq(t, `{"subject":"","owner":"","headings":[]}`, resp.Body.String(), q)
+		}
+	})
+
 	t.Run("PrivateOwnersAreHidden", func(t *testing.T) {
 		// a public repository of a private organization is not listed, counted or linked
 		subject, err := repo_model.GetOrCreateSubject(t.Context(), "Private org subject")

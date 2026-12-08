@@ -5,6 +5,8 @@
 /* the 70% #d1d9e0 rule between the rows of the sidebar and between the reasons */
 .help-page {
   --color-help-rule: color-mix(in srgb, var(--color-border-light) 70%, transparent);
+  /* the width of the text: descriptions, the policy, lists */
+  --help-text-width: 690px;
   /* the content warning over an image, the same in every theme */
   --color-help-cw-overlay: #14171a8c;
   --color-help-cw-text: #fff;
@@ -152,7 +154,7 @@
 }
 
 .help-intro p {
-  max-width: 690px;
+  max-width: var(--help-text-width);
 }
 
 .help-intro-title,
@@ -206,13 +208,15 @@ a.help-reason-label:hover {
 /* ── A reason (Section/Child safety 8159:930) ────────────────────────────────
    Under a 70% rule, 24px down: its name (Inter 600 16/24), a 690px description, the two boxes,
    then what moderators do and any link, 12px apart. */
-.help-reason {
+.help-reason,
+.help-section {
   padding-top: 24px;
   border-top: 1px solid var(--color-help-rule);
   scroll-margin-top: 16px;
 }
 
-.help-reason-title {
+.help-reason-title,
+.help-section-title {
   margin: 0;
   font-size: 16px;
   line-height: 24px;
@@ -229,7 +233,7 @@ a.help-reason-label:hover {
 }
 
 .help-reason-body > p {
-  max-width: 690px;
+  max-width: var(--help-text-width);
 }
 
 /* the boxes (8159:934), 16px apart, each as tall as its list: 12px 16px, 6px corners, a 1px
@@ -509,11 +513,13 @@ a.help-reason-label:hover {
     color: var(--color-muted-text);
   }
 
-  .help-reason {
+  .help-reason,
+  .help-section {
     padding: 12px 16px;
   }
 
-  .help-reason-title {
+  .help-reason-title,
+  .help-section-title {
     font-size: 14px;
     line-height: 20px;
   }
@@ -548,5 +554,50 @@ a.help-reason-label:hover {
 
   .help-reason-action .svg {
     margin-top: 0;
+  }
+}
+
+/* ── Contributing guidelines (#158, help/contributing_guidelines.tmpl) ──────────
+   No frame of its own in the Figma cache: it takes the reasons' layout above. Each section is
+   a reason that is always open (also on a phone); the policy is a callout in the primary
+   tint of the editor's notices (Notice 7036:63392: #e9e7ff, 6px corners, #4e40fa icon). */
+.help-policy {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: var(--help-text-width);
+  padding: 12px 16px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--color-primary) 12%, var(--color-surface));
+}
+
+.help-policy-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--color-primary);
+}
+
+.help-policy-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.help-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: var(--help-text-width);
+  margin: 0;
+  padding-left: 20px;
+}
+
+@media (max-width: 767.98px) {
+  .help-content-body > .help-intro {
+    padding: 12px 16px;
+  }
+
+  .help-content-body > .help-policy {
+    margin: 12px 16px;
   }
 }

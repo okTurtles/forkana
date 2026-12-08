@@ -39,6 +39,9 @@
 						</div>
 					</div>
 
+					{{/* #158: evidence-based content comes first, above every reason below */}}
+					{{template "help/evidence_policy" .}}
+
 					{{range $i, $group := .ReasonGroups}}
 						<h2 class="help-group">{{ctx.Locale.Tr (print "help.report." $group.Key)}}</h2>
 						{{range $j, $r := $group.Reasons}}

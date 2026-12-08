@@ -87,12 +87,38 @@ func FindReadableArticleOwners(ctx context.Context, subjectID int64, doer *user_
 }
 
 func findReadableArticleOwners(ctx context.Context, subjectID int64, doer *user_model.User, limit int) ([]string, error) {
+	articles, err := findReadableArticles(ctx, subjectID, doer, limit)
+	if err != nil {
+		return nil, err
+	}
+	owners := make([]string, 0, len(articles))
+	for _, a := range articles {
+		owners = append(owners, a.OwnerName)
+	}
+	return owners, nil
+}
+
+// ReadableArticle is an author's article in a subject, as FindReadableArticles lists it.
+type ReadableArticle struct {
+	OwnerName string
+	// UpdatedUnix is the latest update of the owner's articles the doer can open in the subject.
+	UpdatedUnix timeutil.TimeStamp
+}
+
+// FindReadableArticles is FindReadableArticleOwners with when each owner's article was last
+// updated (#158: the subject search of the article editor shows it).
+func FindReadableArticles(ctx context.Context, subjectID int64, doer *user_model.User) ([]ReadableArticle, error) {
+	return findReadableArticles(ctx, subjectID, doer, maxArticleOwners)
+}
+
+func findReadableArticles(ctx context.Context, subjectID int64, doer *user_model.User, limit int) ([]ReadableArticle, error) {
 	var rows []struct {
 		OwnerID   int64
 		OwnerName string
+		Updated   timeutil.TimeStamp
 	}
 	err := db.GetEngine(ctx).Table("repository").
-		Select("`repository`.owner_id, `repository`.owner_name").
+		Select("`repository`.owner_id, `repository`.owner_name, MAX(`repository`.updated_unix) AS updated").
 		Where(builder.Eq{"`repository`.subject_id": subjectID}.And(readableArticleCond(doer))).
 		GroupBy("`repository`.owner_id, `repository`.owner_name").
 		// MIN over a CASE rather than over is_archived: PostgreSQL has no MIN(boolean)
@@ -103,11 +129,42 @@ func findReadableArticleOwners(ctx context.Context, subjectID int64, doer *user_
 	if err != nil {
 		return nil, err
 	}
-	owners := make([]string, 0, len(rows))
+	// The owner's article that the link opens (GetRepositoryByOwnerAndSubject) is an active one
+	// when there is one: its update time is the newest of the active articles, not of an
+	// archived sibling (CI review #13). One more query, rather than a CASE in the SELECT, which
+	// would need a dialect-specific boolean literal.
+	ownerIDs := make([]int64, 0, len(rows))
 	for _, r := range rows {
-		owners = append(owners, r.OwnerName)
+		ownerIDs = append(ownerIDs, r.OwnerID)
 	}
-	return owners, nil
+	var active []struct {
+		OwnerID int64
+		Updated timeutil.TimeStamp
+	}
+	if len(ownerIDs) > 0 {
+		err = db.GetEngine(ctx).Table("repository").
+			Select("`repository`.owner_id, MAX(`repository`.updated_unix) AS updated").
+			Where(builder.Eq{"`repository`.subject_id": subjectID, "`repository`.is_archived": false}.
+				And(builder.In("`repository`.owner_id", ownerIDs)).And(readableArticleCond(doer))).
+			GroupBy("`repository`.owner_id").
+			Find(&active)
+		if err != nil {
+			return nil, err
+		}
+	}
+	activeUpdated := make(map[int64]timeutil.TimeStamp, len(active))
+	for _, a := range active {
+		activeUpdated[a.OwnerID] = a.Updated
+	}
+	articles := make([]ReadableArticle, 0, len(rows))
+	for _, r := range rows {
+		updated := r.Updated
+		if u, ok := activeUpdated[r.OwnerID]; ok {
+			updated = u
+		}
+		articles = append(articles, ReadableArticle{OwnerName: r.OwnerName, UpdatedUnix: updated})
+	}
+	return articles, nil
 }
 
 // HasReadableArticle reports whether the subject has an article the doer can open (see

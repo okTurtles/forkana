@@ -48,6 +48,20 @@ function stripCodeSpans(line: string): string {
   return line.replace(/(`+)[\s\S]*?\1/g, (s) => ' '.repeat(s.length));
 }
 
+// referenceMatches lists the footnote references of a line of text as the renderer reads them:
+// not in inline code, not escaped ("\[^1]" is text, "\\[^1]" a reference; CI review #3). The
+// indexes are those of the line.
+function referenceMatches(line: string): Array<{label: string, start: number, end: number}> {
+  const out = [];
+  for (const m of stripCodeSpans(line).matchAll(REFERENCE_RE)) {
+    let backslashes = 0;
+    for (let i = m.index - 1; i >= 0 && line[i] === '\\'; i--) backslashes++;
+    if (backslashes % 2 === 1) continue;
+    out.push({label: m[1], start: m.index, end: m.index + m[0].length});
+  }
+  return out;
+}
+
 // footnoteDefinitions returns the footnote definitions of the Markdown, by label.
 export function footnoteDefinitions(markdown: string): Map<string, string> {
   const defs = new Map<string, string>();
@@ -66,10 +80,10 @@ export function referencedLabels(markdown: string): string[] {
   const labels: string[] = [];
   for (const line of markdownLines(markdown).lines) {
     if (line.inCode || DEFINITION_RE.test(line.text)) continue;
-    for (const m of stripCodeSpans(line.text).matchAll(REFERENCE_RE)) {
-      if (!seen.has(m[1])) {
-        seen.add(m[1]);
-        labels.push(m[1]);
+    for (const {label} of referenceMatches(line.text)) {
+      if (!seen.has(label)) {
+        seen.add(label);
+        labels.push(label);
       }
     }
   }
@@ -120,6 +134,95 @@ export function appendFootnoteDefinition(markdown: string, label: string, text: 
   const lastLine = body.slice(body.lastIndexOf('\n') + 1);
   const separator = DEFINITION_RE.test(lastLine) ? '\n' : '\n\n';
   return `${body}${separator}${definition}\n`;
+}
+
+// replaceFootnoteDefinition puts text in place of the first definition of label (#158, Edit
+// citation [n] → Save).
+export function replaceFootnoteDefinition(markdown: string, label: string, text: string): string {
+  const {lines} = markdownLines(markdown);
+  const block = definitionBlock(lines, label);
+  if (!block) return markdown;
+  const out = lines.map((l) => l.text);
+  const first = lines[block.start].text;
+  // the dialog edited the whole definition (footnoteDefinitionText): its continuation goes too
+  out.splice(block.start, block.end - block.start, `${first.slice(0, first.indexOf(']:') + 2)} ${text}`);
+  return out.join('\n');
+}
+
+// definitionBlock finds the lines of label's first definition: its own line and the lines that
+// continue it, indented by 4 spaces or a tab, maybe after blank lines (review #6).
+function definitionBlock(lines: Line[], label: string): {start: number, end: number} | null {
+  const start = lines.findIndex((line) => {
+    const m = line.inCode ? null : DEFINITION_RE.exec(line.text);
+    return m?.[1] === label;
+  });
+  if (start < 0) return null;
+  let end = start + 1;
+  for (let j = start + 1; j < lines.length; j++) {
+    const t = lines[j].text;
+    if (/^(?: {4}|\t)/.test(t) && t.trim() !== '') {
+      end = j + 1;
+    } else if (t.trim() !== '') {
+      break;
+    }
+  }
+  return {start, end};
+}
+
+// footnoteDefinitionText returns the whole text of label's definition, its continuation lines
+// joined to its first line, or undefined.
+export function footnoteDefinitionText(markdown: string, label: string): string | undefined {
+  const {lines} = markdownLines(markdown);
+  const block = definitionBlock(lines, label);
+  if (!block) return undefined;
+  const first = DEFINITION_RE.exec(lines[block.start].text)[2];
+  return [first, ...lines.slice(block.start + 1, block.end).map((l) => l.text)]
+    .map((t) => t.trim()).filter(Boolean).join(' ');
+}
+
+// countReferencesBefore counts the uses of "[^label]" in text, which ends where a use starts:
+// that use's index among the label's uses (definitions are not uses).
+export function countReferencesBefore(text: string, label: string): number {
+  let n = 0;
+  for (const line of markdownLines(text).lines) {
+    if (line.inCode || DEFINITION_RE.test(line.text)) continue;
+    n += referenceMatches(line.text).filter((m) => m.label === label).length;
+  }
+  return n;
+}
+
+// removeFootnoteReference removes the use of "[^label]" at the given index (#158, Edit citation
+// [n] → Remove) and, when the source has no other use left, its definition.
+export function removeFootnoteReference(markdown: string, label: string, index: number): string {
+  const {lines} = markdownLines(markdown);
+  const out = lines.map((l) => l.text);
+  let n = 0;
+  let left = 0;
+  for (const [li, line] of lines.entries()) {
+    if (line.inCode || DEFINITION_RE.test(line.text)) continue;
+    for (const m of referenceMatches(line.text)) {
+      if (m.label !== label) continue;
+      if (n === index) {
+        out[li] = out[li].slice(0, m.start) + out[li].slice(m.end);
+      } else {
+        left++;
+      }
+      n++;
+    }
+  }
+  if (left > 0) return out.join('\n');
+  // the last use is gone: drop the definition with its continuation lines, and a blank line it
+  // leaves at the end
+  const block = definitionBlock(lines, label);
+  if (block) out.splice(block.start, block.end - block.start);
+  return out.join('\n').replace(/\n{3,}$/, '\n\n').replace(/\n\n$/, '\n');
+}
+
+// referenceAt finds the "[^label]" of a line that covers offset: a use, so not on a definition
+// line ("See[^1]: details." is a use, CI review #17), and not escaped or in code.
+export function referenceAt(line: string, offset: number): {label: string, start: number, end: number} | null {
+  if (DEFINITION_RE.test(line)) return null;
+  return referenceMatches(line).find((m) => offset >= m.start && offset <= m.end) ?? null;
 }
 
 // plainCitationSummary turns a citation's Markdown into the short text the reuse lists show:

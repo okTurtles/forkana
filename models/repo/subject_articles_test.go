@@ -124,6 +124,39 @@ func TestReadableArticlesBySubject(t *testing.T) {
 	assert.Empty(t, counts)
 }
 
+// TestFindReadableArticlesUpdatedOfActiveArticle (CI review #13 of #158): an owner's update
+// time is that of the article the link opens, the active one, not of a newer archived sibling.
+func TestFindReadableArticlesUpdatedOfActiveArticle(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+
+	subject, err := repo_model.GetOrCreateSubject(ctx, "Archived sibling")
+	require.NoError(t, err)
+	set := func(repoID int64, archived bool, updated timeutil.TimeStamp) {
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repoID})
+		repo.SubjectID, repo.IsArchived, repo.UpdatedUnix = subject.ID, archived, updated
+		require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(ctx, repo, "subject_id", "is_archived", "updated_unix"))
+	}
+	set(1, false, 100) // user2's active article
+	set(2, true, 200)  // user2's archived one, newer
+
+	user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	articles, err := repo_model.FindReadableArticles(ctx, subject.ID, user2)
+	require.NoError(t, err)
+	if assert.Len(t, articles, 1) {
+		assert.Equal(t, "user2", articles[0].OwnerName)
+		assert.EqualValues(t, 100, articles[0].UpdatedUnix)
+	}
+
+	// with only archived articles left, the newest of them
+	set(1, true, 100)
+	articles, err = repo_model.FindReadableArticles(ctx, subject.ID, user2)
+	require.NoError(t, err)
+	if assert.Len(t, articles, 1) {
+		assert.EqualValues(t, 200, articles[0].UpdatedUnix)
+	}
+}
+
 // #248: a subject row shows its original article's summary and its latest update
 func TestFindSubjectListings(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())

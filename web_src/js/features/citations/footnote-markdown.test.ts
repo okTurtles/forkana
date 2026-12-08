@@ -1,5 +1,10 @@
 import {
   appendFootnoteDefinition,
+  countReferencesBefore,
+  footnoteDefinitionText,
+  referenceAt,
+  removeFootnoteReference,
+  replaceFootnoteDefinition,
   footnoteDefinitions,
   footnoteSources,
   nextFootnoteLabel,
@@ -69,4 +74,44 @@ test('plainCitationSummary', () => {
   expect(plainCitationSummary('["The "Moon" hoax"](https://x). *Site*.')).toEqual({title: '"The "Moon" hoax"', publisher: 'Site'});
   expect(plainCitationSummary('"The "Moon" hoax". Retrieved 1 October 2026.').title).toBe('"The "Moon" hoax"');
   expect(plainCitationSummary('Notes on 5\\*3 and a\\_b.').title).toBe('Notes on 5*3 and a_b.');
+});
+
+test('editing a citation (#158): replace, count, remove', () => {
+  const md = 'A.[^1] B.[^2] C.[^1]\n\n`[^1]` code\n\n[^1]: One.\n[^2]: Two.\n';
+  expect(replaceFootnoteDefinition(md, '2', 'Deux.')).toBe('A.[^1] B.[^2] C.[^1]\n\n`[^1]` code\n\n[^1]: One.\n[^2]: Deux.\n');
+  expect(countReferencesBefore('A.[^1] B.[^2] C.', '1')).toBe(1);
+  expect(countReferencesBefore('A.', '1')).toBe(0);
+  // the second use of [^1] goes, the source stays
+  expect(removeFootnoteReference(md, '1', 1)).toBe('A.[^1] B.[^2] C.\n\n`[^1]` code\n\n[^1]: One.\n[^2]: Two.\n');
+  // the only use of [^2] goes with its definition
+  expect(removeFootnoteReference(md, '2', 0)).toBe('A.[^1] B. C.[^1]\n\n`[^1]` code\n\n[^1]: One.\n');
+  expect(removeFootnoteReference('A.[^1]\n\n[^1]: One.\n', '1', 0)).toBe('A.\n');
+  expect(referenceAt('Landed.[^12] Then', 9)).toEqual({label: '12', start: 7, end: 12});
+  expect(referenceAt('[^12]: definition', 2)).toBeNull();
+  expect(referenceAt('no reference', 3)).toBeNull();
+});
+
+test('a footnote continued on indented lines is edited and removed whole (review #6)', () => {
+  const md = 'A.[^1] B.[^2]\n\n[^1]: Smith (2001). *Title*.\n    Archived copy at x.\n\n    More notes.\n[^2]: Other.\n';
+  expect(footnoteDefinitionText(md, '1')).toBe('Smith (2001). *Title*. Archived copy at x. More notes.');
+  expect(footnoteDefinitionText(md, '2')).toBe('Other.');
+  // Save: the dialog edited the whole text, so its continuation lines go too
+  expect(replaceFootnoteDefinition(md, '1', 'New.')).toBe('A.[^1] B.[^2]\n\n[^1]: New.\n[^2]: Other.\n');
+  // Remove: no indented line is left to join [^2] or turn into code
+  expect(removeFootnoteReference(md, '1', 0)).toBe('A. B.[^2]\n\n[^2]: Other.\n');
+});
+
+test('an escaped "[^n]" is text, "\\\\[^n]" a reference (CI review #3)', () => {
+  expect(referenceAt('Literal \\[^1] here', 11)).toBeNull();
+  expect(referenceAt('Cited \\\\[^1] here', 10)).toEqual({label: '1', start: 8, end: 12});
+  const md = 'A \\[^1] B.[^1]\n\n[^1]: One.\n';
+  expect(referencedLabels(md)).toEqual(['1']);
+  expect(countReferencesBefore('A \\[^1] B.', '1')).toBe(0);
+  // Remove drops the real use, not the literal text
+  expect(removeFootnoteReference(md, '1', 0)).toBe('A \\[^1] B.\n');
+});
+
+test('a reference followed by ":" in running text is a use; a definition line is not (CI review #17)', () => {
+  expect(referenceAt('See[^1]: details.', 5)).toEqual({label: '1', start: 3, end: 7});
+  expect(referenceAt('[^1]: definition', 2)).toBeNull();
 });

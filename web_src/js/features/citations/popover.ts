@@ -36,7 +36,8 @@ export function openPopover(el: HTMLElement, rect: DOMRect, onClose?: () => void
 
   let popover: Popover = null;
   const onDocumentPointer = (e: PointerEvent) => {
-    if (!el.contains(e.target as Node)) popover.close();
+    // the list the subject search opens beside itself belongs to it (#158)
+    if (!el.contains(e.target as Node) && !(e.target as Element).closest?.('.citation-subject-side')) popover.close();
   };
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'Escape' && !e.defaultPrevented) {

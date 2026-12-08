@@ -69,6 +69,12 @@ func TestRender_ForkanaInternalLinks(t *testing.T) {
 			`<p>See <a href="/subject/Solar%20System/pierre" class="internal-link" rel="nofollow">Pierre&#39;s</a>.</p>`,
 		},
 		{
+			// #158: the section list of the editor links to a heading of an article
+			"section of an article",
+			"[Solar System › Planets](subject/Solar System/pierre#planets)",
+			`<p><a href="/subject/Solar%20System/pierre#planets" class="internal-link" rel="nofollow">Solar System › Planets</a></p>`,
+		},
+		{
 			// the editor encodes the quotes, which would otherwise make a link title
 			"quoted subject name",
 			"[Desert Storm](subject/Operation %22Desert Storm%22)",

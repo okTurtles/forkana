@@ -6,6 +6,8 @@
 import {appendFootnoteDefinition, isInFencedCode} from './footnote-markdown.ts';
 import {escapeMarkdownText, markdownDestination} from './citation-format.ts';
 import {stripWidgetPlaceholders} from '../comp/base64ImageWidget.ts';
+import {visualSnapshot} from '../comp/losslessMarkdown.ts';
+import {ASCII_PUNCTUATION_RE, pristineLineOf} from '../comp/markdownThreeWayMerge.ts';
 
 // The part of Toast UI Editor the tools use.
 export type ToolsEditor = {
@@ -53,7 +55,7 @@ export function caretRect(view: any): DOMRect {
   }
 }
 
-function setCaret(view: any, pos: number): void {
+export function setCaret(view: any, pos: number): void {
   const {state} = view;
   const SelectionCtor: any = state.selection.constructor; // TextSelection: Toast UI bundles its own prosemirror-state
   const clamped = Math.max(0, Math.min(pos, state.doc.content.size));
@@ -136,6 +138,24 @@ export function insertFootnote(editor: ToolsEditor, from: number, to: number, la
     return;
   }
 
+  // A Visual document the writer has not edited yet: the reference goes into the article's
+  // source text at the place of the caret, and nothing else changes. Going through the
+  // Visual editor's Markdown instead commits Toast UI's serialization of the whole document,
+  // which rewrites what it cannot represent: nested list markers, escapes, blank lines (#158).
+  const spliced = from === to ? pristineOffsetOfVisual(editor, from) : null;
+  if (spliced) {
+    const {source, offset} = spliced;
+    let markdown = source.slice(0, offset) + reference + source.slice(offset);
+    if (definition !== undefined) markdown = appendFootnoteDefinition(markdown, label, definition);
+    const occurrence = markdown.slice(0, offset).split(reference).length - 1;
+    editor.setMarkdown(markdown, true);
+    const v = currentView(editor);
+    const at = findText(v, reference, occurrence);
+    if (at >= 0) setCaret(v, at + reference.length);
+    focusEditor(editor);
+    return;
+  }
+
   // without the marks of the text around it: inline code would swallow the reference
   view.dispatch(view.state.tr.replaceWith(from, to, view.state.schema.text(CARET_MARK)));
   let markdown = editor.getMarkdown();
@@ -162,6 +182,70 @@ export function insertFootnote(editor: ToolsEditor, from: number, to: number, la
   const at = findText(v, reference, occurrence);
   if (at >= 0) setCaret(v, at + reference.length);
   focusEditor(editor);
+}
+
+// strippedWithMap removes backslash escapes from a line, as the comparison of the lossless
+// tracker does, keeping for each kept character its index in the line.
+function strippedWithMap(line: string): {text: string, index: number[]} {
+  let text = '';
+  const index: number[] = [];
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] === '\\' && i + 1 < line.length && ASCII_PUNCTUATION_RE.test(line[i + 1])) i++;
+    text += line[i];
+    index.push(i);
+  }
+  index.push(line.length);
+  return {text, index};
+}
+
+// pristineOffsetOfVisual finds where the Visual document's position pos is in the article's
+// source text, while the writer has made no Visual edit (#158). The position is marked in the
+// Visual document, serialized, and the mark's line taken back to its source line through the
+// lossless tracker's alignment; there, the text around the mark (escapes aside) must occur
+// exactly once. Anything less certain returns null, and the caller keeps the Visual path.
+export function pristineOffsetOfVisual(editor: ToolsEditor, pos: number): {source: string, offset: number} | null {
+  const snap = visualSnapshot(editor);
+  if (!snap) return null;
+  const view = currentView(editor);
+  const before = view.state;
+  let serialized: string;
+  try {
+    view.dispatch(before.tr.insert(pos, before.schema.text(CARET_MARK)));
+    serialized = snap.serialize();
+  } finally {
+    // put the document back as it was: the writer made no edit
+    view.updateState(before);
+  }
+  const lines = serialized.split('\n');
+  const baseLines = snap.baseline.split('\n');
+  const lineIdx = lines.findIndex((l) => l.includes(CARET_MARK));
+  if (lineIdx < 0 || lines.length !== baseLines.length) return null;
+  const line = lines[lineIdx];
+  const col = line.indexOf(CARET_MARK);
+  if (line.slice(0, col) + line.slice(col + 1) !== baseLines[lineIdx]) return null;
+  if (lines.some((l, i) => i !== lineIdx && l !== baseLines[i])) return null;
+  const sourceIdx = pristineLineOf(snap.pristine, snap.baseline, lineIdx);
+  if (sourceIdx === null) return null;
+
+  const sourceLines = snap.pristine.split('\n');
+  const target = strippedWithMap(sourceLines[sourceIdx]);
+  const prefix = strippedWithMap(line.slice(0, col)).text;
+  const suffix = strippedWithMap(line.slice(col + 1)).text;
+  for (const size of [40, 24, 12]) {
+    const head = prefix.slice(-size);
+    const tail = suffix.slice(0, size);
+    if (!head && !tail) break;
+    const found: number[] = [];
+    for (let k = 0; k <= target.text.length; k++) {
+      if (target.text.slice(0, k).endsWith(head) && target.text.slice(k).startsWith(tail)) found.push(k);
+    }
+    if (found.length === 1) {
+      const lineStart = sourceLines.slice(0, sourceIdx).reduce((n, l) => n + l.length + 1, 0);
+      return {source: snap.pristine, offset: lineStart + target.index[found[0]]};
+    }
+    if (found.length > 1) return null;
+  }
+  return null;
 }
 
 // findText returns the document position of the (skip+1)-th occurrence of text in a text

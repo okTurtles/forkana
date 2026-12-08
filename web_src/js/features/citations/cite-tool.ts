@@ -1,94 +1,118 @@
-// The Cite tool of the article editor (issue #399): the "Cite a source" popover (Figma
-// 6597:45615) and the "Add citation" dialog (6597:44669, types: Website 6597:44491, News
-// 6597:44670, Journal 6597:44848, Book 6597:45026, Other 6597:45204).
+// The Cite tool of the article editor: the "Insert citation" dialog and "Edit citation [n]"
+// (issue #158, Figma "Citations and references" 7017:69710 of the Nov 26 wireframes: Website
+// 7036:62858, Website pasted link 7036:63119, Journal 7036:63392, Book 7036:63682, Other
+// 7036:63924, Edit citation 7036:64118; the phone dialogs 7039:*). It replaces the "Cite a
+// source" popover and "Add citation" dialog of issue #399.
 //
-// One field: the writer pastes a URL, a DOI or an ISBN, Forkana guesses the type (a DOI means
-// Journal, an ISBN Book, a known news site News, anything else Website) and fills in the
-// details it finds (/-/citation/lookup); the dialog shows them, with a live preview of the
-// reference, for the writer to check and complete. Citing a source already in the article
-// reuses its number instead of adding a second reference. The citation is inserted as a
-// Markdown footnote: "[^n]" at the caret, "[^n]: …" at the end of the article.
+// The toolbar's Cite button (or Ctrl/⌘+Shift+K) opens the dialog at once. The writer picks the
+// type of source and pastes a link, a DOI or an ISBN: Forkana fills in the rest
+// (/-/citation/lookup) and marks those fields "✓"; a DOI or an ISBN pasted as a link switches to
+// Journal or Book, with an Undo. "Already cited in this article?" reuses a source's number. The
+// citation is inserted as a Markdown footnote: "[^n]" at the caret, "[^n]: …" at the end.
+//
+// Clicking a "[^n]" in the editor opens the same dialog as "Edit citation [n]", its fields read
+// back from the footnote's text (parseCitation), with Remove (this use, and the source once it
+// has no other use) and Save (the footnote's text).
 
 import {citationText} from './i18n.ts';
 import {
   detectSourceType,
   formatCitation,
+  formatHandWrittenCitation,
   missingRequiredFields,
   normalizeDOI,
   normalizeISBN,
+  parseCitation,
   parseHttpURL,
+  pickerTypeOf,
+  pickerTypes,
   requiredFields,
-  sourceTypes,
   type CitationFields,
+  type ParsedCitation,
+  type PickerType,
   type SourceType,
 } from './citation-format.ts';
-import {footnoteDefinitions, footnoteSources, nextFootnoteLabel, plainCitationSummary, referenceNumberAt, type FootnoteSource} from './footnote-markdown.ts';
-import {caretRect, currentView, focusEditor, insertFootnote, isInCode, textBefore, type ToolsEditor} from './editor-ops.ts';
+import {
+  countReferencesBefore,
+  footnoteDefinitionText,
+  footnoteDefinitions,
+  footnoteSources,
+  nextFootnoteLabel,
+  plainCitationSummary,
+  referenceAt,
+  referenceNumberAt,
+  removeFootnoteReference,
+  replaceFootnoteDefinition,
+} from './footnote-markdown.ts';
+import {currentView, findText, focusEditor, insertFootnote, isInCode, setCaret, textBefore, type ToolsEditor} from './editor-ops.ts';
 import {showErrorToast} from '../../modules/toast.ts';
-import {closePopover, openPopover} from './popover.ts';
+import {closePopover} from './popover.ts';
 import {POST} from '../../modules/fetch.ts';
 import {svg, type SvgName} from '../../svg.ts';
 import {createElementFromHTML} from '../../utils/dom.ts';
 import {html, htmlEscape, htmlRaw} from '../../utils/html.ts';
+import {stripWidgetPlaceholders} from '../comp/base64ImageWidget.ts';
 
 export type CiteOptions = {
   from: number,
   to: number,
   query?: string, // a URL, DOI or ISBN to look up
-  manual?: boolean, // open the dialog directly
+  // Edit citation: the footnote's label and which of its uses was clicked (0-based)
+  edit?: {label: string, index: number},
 };
 
-const typeIcons: Record<SourceType, SvgName> = {
+// "Type of source" icons (SegmentedControl 40000785:7475): globe, beaker, book, file
+const typeIcons: Record<PickerType, SvgName> = {
   website: 'octicon-globe',
-  news: 'octicon-project-roadmap',
-  journal: 'octicon-log',
+  journal: 'octicon-beaker',
   book: 'octicon-book',
-  other: 'octicon-pencil',
+  other: 'octicon-file',
 };
 
 type FieldSpec = {
   key: keyof CitationFields,
   label: string, // locale key
   half?: boolean,
+  more?: boolean, // under "More fields"
   placeholder?: string, // locale key, or a literal starting with "="
+  caption?: string, // locale key
+  icon?: SvgName,
   type?: string,
+  lookup?: boolean, // a value pasted or typed here is looked up
 };
 
+const AUTO = 'placeholder_filled_auto';
+
 // The fields of each type, in the order of the design.
-const typeFields: Record<SourceType, FieldSpec[]> = {
+const typeFields: Record<PickerType, FieldSpec[]> = {
   website: [
-    {key: 'url', label: 'field_url', type: 'url', placeholder: '=https://'},
-    {key: 'title', label: 'field_title'},
-    {key: 'site', label: 'field_website', half: true},
-    {key: 'published', label: 'field_published', half: true, placeholder: 'placeholder_unknown'},
-  ],
-  news: [
-    {key: 'url', label: 'field_url', type: 'url', placeholder: '=https://'},
-    {key: 'title', label: 'field_headline'},
-    {key: 'site', label: 'field_publication', half: true},
-    {key: 'published', label: 'field_published', half: true, placeholder: 'placeholder_unknown'},
-    {key: 'authors', label: 'field_authors', placeholder: 'placeholder_authors'},
+    {key: 'url', label: 'field_link', type: 'url', placeholder: '=https://', caption: 'caption_link', icon: 'octicon-link', lookup: true},
+    {key: 'title', label: 'field_title', placeholder: AUTO},
+    {key: 'authors', label: 'field_authors', placeholder: AUTO},
+    {key: 'site', label: 'field_website_or_publication', half: true, placeholder: AUTO},
+    {key: 'published', label: 'field_published', half: true, placeholder: AUTO},
+    {key: 'retrieved', label: 'field_retrieved', more: true},
   ],
   journal: [
-    {key: 'doi', label: 'field_doi_or_url'},
-    {key: 'title', label: 'field_article_title'},
-    {key: 'authors', label: 'field_authors', placeholder: 'placeholder_authors'},
-    {key: 'journal', label: 'field_journal', half: true},
-    {key: 'published', label: 'field_year', half: true},
+    {key: 'doi', label: 'field_doi_or_link', lookup: true},
+    {key: 'title', label: 'field_article_title', placeholder: AUTO},
+    {key: 'journal', label: 'field_journal', half: true, placeholder: AUTO},
+    {key: 'published', label: 'field_year', half: true, placeholder: AUTO},
     {key: 'volumeIssue', label: 'field_volume_issue', half: true, placeholder: '=167 / 3918'},
     {key: 'pages', label: 'field_pages', half: true},
+    {key: 'authors', label: 'field_authors', more: true, placeholder: 'placeholder_authors'},
   ],
   book: [
-    {key: 'isbn', label: 'field_isbn'},
+    {key: 'isbn', label: 'field_isbn', caption: 'caption_isbn', lookup: true},
     {key: 'title', label: 'field_title'},
-    {key: 'authors', label: 'field_book_authors', half: true, placeholder: 'placeholder_authors'},
+    {key: 'authors', label: 'field_authors', half: true, placeholder: 'placeholder_authors'},
     {key: 'published', label: 'field_year', half: true},
-    {key: 'publisher', label: 'field_publisher', half: true},
-    {key: 'edition', label: 'field_edition', half: true},
-    {key: 'link', label: 'field_link_optional', type: 'url', placeholder: '=archive.org, openlibrary.org, goodreads.com'},
+    {key: 'publisher', label: 'field_publisher', half: true, more: true},
+    {key: 'edition', label: 'field_edition', half: true, more: true},
+    {key: 'link', label: 'field_link_optional', type: 'url', more: true, placeholder: '=archive.org, openlibrary.org, goodreads.com'},
   ],
   other: [
-    {key: 'citation', label: 'field_citation'},
+    {key: 'citation', label: 'field_citation', caption: 'caption_other'},
     {key: 'link', label: 'field_link_optional', type: 'url', placeholder: '=https://'},
   ],
 };
@@ -132,7 +156,7 @@ export function fieldsFromLookup(src: LookupSource): CitationFields {
 }
 
 // fieldsFromQuery puts what the writer pasted in the field of its type.
-function fieldsFromQuery(type: SourceType, query: string): CitationFields {
+function fieldsFromQuery(type: PickerType, query: string): CitationFields {
   if (type === 'journal') return {doi: normalizeDOI(query) || query};
   if (type === 'book') return {isbn: query.trim().replace(/^isbn(?:-1[03])?:?\s*/i, '')};
   if (type === 'other') return parseHttpURL(query) ? {link: query} : {citation: query};
@@ -170,71 +194,114 @@ async function lookup(query: string): Promise<LookupSource | null> {
   }
 }
 
-function insertReference(editor: ToolsEditor, opts: CiteOptions, source: FootnoteSource): void {
-  closePopover();
-  insertFootnote(editor, opts.from, opts.to, source.label);
+// setMarkdownKeepingUse rebuilds the document from the Markdown and puts the caret after the
+// index-th use of "[^label]" or, without a label (or that use), at fallback.
+function setMarkdownKeepingUse(editor: ToolsEditor, markdown: string, label: string | null, index: number, fallback: number): void {
+  editor.setMarkdown(markdown, false);
+  const view = currentView(editor);
+  const ref = label ? `[^${label}]` : '';
+  const at = ref ? findText(view, ref, index) : -1;
+  setCaret(view, at >= 0 ? at + ref.length : fallback);
+  focusEditor(editor);
 }
 
-function reuseRow(source: FootnoteSource, separator: string): HTMLElement {
-  const {title, publisher} = plainCitationSummary(source.text);
-  return createElementFromHTML(html`
-    <button type="button" class="citation-reuse-row">
-      <span class="citation-reuse-number">[${source.number}]</span>
-      <span class="citation-reuse-text">${title}${htmlRaw(publisher ? html`<span class="citation-reuse-publisher">${separator}${publisher}</span>` : '')}</span>
-    </button>
-  `);
+// the open dialog's close (one dialog at a time: opening another closes this one, listener
+// included, review #22)
+let closeOpenDialog: (() => void) | null = null;
+
+type DialogState = {
+  type: PickerType,
+  values: Record<PickerType, CitationFields>,
+  filled: Set<string>, // "type:field" filled in by a lookup
+  more: Record<PickerType, boolean>,
+  location: string,
+  // a DOI or ISBN pasted as a link switched the type: Undo goes back
+  notice: {to: PickerType, undo: {type: PickerType, values: CitationFields}} | null,
+};
+
+function newState(type: PickerType): DialogState {
+  return {
+    type,
+    values: {website: {}, journal: {}, book: {}, other: {}},
+    filled: new Set(),
+    more: {website: false, journal: false, book: false, other: false},
+    location: '',
+    notice: null,
+  };
 }
 
-// openCiteDialog opens "Add citation".
+// openCiteDialog opens "Insert citation", or "Edit citation [n]" with opts.edit.
 function openCiteDialog(editor: ToolsEditor, opts: CiteOptions): void {
   closePopover();
-  const markdown = editor.getMarkdown();
-  const sources = footnoteSources(markdown);
-  const label = nextFootnoteLabel(markdown);
-  const number = referenceNumberAt(textBefore(currentView(editor), opts.from), label, new Set(footnoteDefinitions(markdown).keys()));
-  const query = opts.query?.trim() ?? '';
-  let type: SourceType = (query && detectSourceType(query)) || 'website';
-  // once the writer picked a type, a lookup fills in its fields but does not change it
-  let typeChosen = false;
-  const values: Record<SourceType, CitationFields> = {website: {}, news: {}, journal: {}, book: {}, other: {}};
-  if (query) values[type] = fieldsFromQuery(type, query);
-  // the fields a lookup filled in, as "type:field": a later lookup may replace them, the
-  // writer's own values it may not
-  const filled = new Set<string>();
-  let location = '';
+  closeOpenDialog?.();
+  const markdown = stripWidgetPlaceholders(editor.getMarkdown());
+  const definitions = footnoteDefinitions(markdown);
+  const editing = opts.edit && definitions.has(opts.edit.label) ? opts.edit : null;
+  const sources = editing ? [] : footnoteSources(markdown);
+  const label = editing ? editing.label : nextFootnoteLabel(markdown);
+  const number = editing ?
+    (footnoteSources(markdown).find((s) => s.label === editing.label)?.number ?? 1) :
+    referenceNumberAt(textBefore(currentView(editor), opts.from), label, new Set(definitions.keys()));
 
+  let parsed: ParsedCitation | null = null;
+  const query = opts.query?.trim() ?? '';
+  const detected = query ? detectSourceType(query) : null;
+  const state = newState(detected ? pickerTypeOf(detected) : 'website');
+  if (editing) {
+    parsed = parseCitation(footnoteDefinitionText(markdown, editing.label));
+    state.type = parsed.type;
+    const {location, ...fields} = parsed.fields;
+    state.values[parsed.type] = fields;
+    state.location = location ?? '';
+    // what is filled in is shown, and so are the extra fields holding a value
+    state.more[parsed.type] = typeFields[parsed.type].some((spec) => spec.more && (fields as CitationFields)[spec.key]);
+  } else if (query) {
+    state.values[state.type] = fieldsFromQuery(state.type, query);
+  }
+
+  const title = editing ? citationText('edit_citation', number) : citationText('insert_citation');
   const dialog = createElementFromHTML(html`
     <div class="citation-dialog-backdrop">
       <div class="citation-dialog" role="dialog" aria-modal="true" aria-labelledby="citation-dialog-title">
         <div class="citation-dialog-header">
-          <span id="citation-dialog-title">${citationText('add_citation')}</span>
-          <button type="button" class="citation-popover-close" aria-label="${citationText('close')}">${htmlRaw(svg('octicon-x', 16))}</button>
+          <span id="citation-dialog-title">${title}</span>
+          <button type="button" class="citation-dialog-close" aria-label="${citationText('close')}">${htmlRaw(svg('octicon-x', 16))}</button>
         </div>
-        ${htmlRaw(sources.length ? html`
-          <div class="citation-dialog-section citation-dialog-reuse">
-            <div class="citation-dialog-section-title">${citationText('dialog_reuse')}</div>
-            <input type="search" class="citation-field-input" placeholder="${citationText('dialog_search_references')}">
-            <div class="citation-reuse-list"></div>
+        <div class="citation-dialog-body">
+          ${htmlRaw(sources.length ? html`
+            <div class="citation-dialog-reuse">
+              <button type="button" class="citation-reuse-toggle" aria-expanded="false">
+                ${htmlRaw(svg('octicon-search', 14))}
+                <span>${sources.length === 1 ? citationText('already_cited_one') : citationText('already_cited', sources.length)}</span>
+                ${htmlRaw(svg('octicon-chevron-right', 14, 'citation-reuse-chevron'))}
+              </button>
+              <div class="citation-reuse-list" hidden></div>
+            </div>
+          ` : '')}
+          <div class="citation-dialog-type">
+            <div class="citation-dialog-type-title" id="citation-type-title">${citationText('type_of_source')}</div>
+            <div class="citation-type-picker" role="radiogroup" aria-labelledby="citation-type-title"></div>
           </div>
-        ` : '')}
-        <div class="citation-dialog-section">
-          <div class="citation-dialog-section-title">${citationText('dialog_new_source')}</div>
-          <div class="citation-type-picker" role="radiogroup"></div>
+          <div class="citation-dialog-notice" hidden>
+            ${htmlRaw(svg('octicon-zap', 14))}
+            <span class="citation-dialog-notice-text"></span>
+            <button type="button" class="citation-dialog-notice-undo">${citationText('undo')}</button>
+          </div>
+          <div class="citation-dialog-fields"></div>
+          <div class="citation-lookup-status" hidden></div>
+          <div class="citation-dialog-preview" hidden>
+            <div class="citation-dialog-preview-title">${citationText('preview_title')}</div>
+            <div class="citation-dialog-preview-text"></div>
+          </div>
         </div>
-        <div class="citation-lookup-status" hidden></div>
-        <div class="citation-dialog-fields"></div>
-        <div class="citation-dialog-preview">
-          <div class="citation-dialog-preview-title">${citationText('preview_title')}</div>
-          <div class="citation-dialog-preview-text"></div>
-        </div>
-        <div class="citation-dialog-error" hidden>${citationText('required_missing')}</div>
         <div class="citation-dialog-footer">
           <label class="citation-field citation-field-location">
             <span class="citation-field-label">${citationText('field_location')}</span>
-            <input class="citation-field-input" placeholder="${citationText('placeholder_location')}">
+            <span class="citation-field-box"><input class="citation-field-input" placeholder="${citationText('placeholder_location')}"></span>
           </label>
-          <button type="button" class="citation-button citation-button-large" data-action="cancel">${citationText('cancel')}</button>
-          <button type="button" class="citation-button citation-button-large citation-button-primary" data-action="insert">${citationText('insert_reference', number)}</button>
+          ${htmlRaw(editing ? html`<button type="button" class="citation-button citation-button-large citation-button-secondary citation-button-danger" data-action="remove">${citationText('remove')}</button>` : '')}
+          <button type="button" class="citation-button citation-button-large citation-button-secondary" data-action="cancel">${citationText('cancel')}</button>
+          <button type="button" class="citation-button citation-button-large citation-button-primary" data-action="insert">${editing ? citationText('save') : citationText('insert_reference', number)}</button>
         </div>
       </div>
     </div>
@@ -250,43 +317,90 @@ function openCiteDialog(editor: ToolsEditor, opts: CiteOptions): void {
   function close() {
     dialog.remove();
     document.removeEventListener('keydown', onKey, true);
+    if (closeOpenDialog === close) closeOpenDialog = null;
     focusEditor(editor);
   }
   document.addEventListener('keydown', onKey, true);
+  closeOpenDialog = close;
   dialog.addEventListener('pointerdown', (e) => {
     if (e.target === dialog) close();
   });
-  dialog.querySelector('.citation-popover-close').addEventListener('click', close);
+  dialog.querySelector('.citation-dialog-close').addEventListener('click', close);
   dialog.querySelector('[data-action="cancel"]').addEventListener('click', close);
 
-  // reuse a source
-  const reuseList = dialog.querySelector('.citation-reuse-list');
-  const reuseSearch = dialog.querySelector<HTMLInputElement>('.citation-dialog-reuse input');
-  function renderReuse() {
-    if (!reuseList) return;
-    reuseList.textContent = '';
-    const q = reuseSearch.value.trim().toLowerCase();
-    for (const source of sources.filter((s) => !q || s.text.toLowerCase().includes(q)).slice(0, 4)) {
-      const row = reuseRow(source, ', ');
+  // "Already cited in this article? Choose it here"
+  const reuseToggle = dialog.querySelector<HTMLButtonElement>('.citation-reuse-toggle');
+  const reuseList = dialog.querySelector<HTMLElement>('.citation-reuse-list');
+  if (reuseToggle) {
+    for (const source of sources) {
+      const {title: sourceTitle, publisher} = plainCitationSummary(source.text);
+      const row = createElementFromHTML(html`
+        <button type="button" class="citation-reuse-row">
+          <span class="citation-reuse-number">[${source.number}]</span>
+          <span class="citation-reuse-text">${sourceTitle}${htmlRaw(publisher ? html`<span class="citation-reuse-publisher">, ${publisher}</span>` : '')}</span>
+        </button>
+      `);
       row.addEventListener('click', () => {
         close();
         insertFootnote(editor, opts.from, opts.to, source.label);
       });
       reuseList.append(row);
     }
+    reuseToggle.addEventListener('click', () => {
+      const open = reuseList.hidden;
+      reuseList.hidden = !open;
+      reuseToggle.setAttribute('aria-expanded', String(open));
+    });
   }
-  reuseSearch?.addEventListener('input', renderReuse);
-  renderReuse();
 
-  const preview = dialog.querySelector('.citation-dialog-preview-text');
-  const fieldsEl = dialog.querySelector('.citation-dialog-fields');
+  const fieldsEl = dialog.querySelector<HTMLElement>('.citation-dialog-fields');
+  const preview = dialog.querySelector<HTMLElement>('.citation-dialog-preview');
+  const previewText = dialog.querySelector<HTMLElement>('.citation-dialog-preview-text');
   const status = dialog.querySelector<HTMLElement>('.citation-lookup-status');
-  const error = dialog.querySelector<HTMLElement>('.citation-dialog-error');
-  const currentFields = (): CitationFields => ({...values[type], location});
-  function updatePreview() {
+  const notice = dialog.querySelector<HTMLElement>('.citation-dialog-notice');
+  const submit = dialog.querySelector<HTMLButtonElement>('[data-action="insert"]');
+  const currentFields = (): CitationFields => ({...state.values[state.type], location: state.location});
+
+  // the citation's text: an Other source opened from a text parseCitation could not read keeps
+  // its Markdown, edited or not (review #7)
+  function citationMarkdown(): string {
     const f = currentFields();
-    const filledEnough = missingRequiredFields(type, f).length === 0;
-    preview.innerHTML = filledEnough || Object.values(values[type]).some(Boolean) ? citationPreviewHTML(formatCitation(type, f)) : '';
+    if (editing && parsed && !parsed.exact && state.type === 'other') return formatHandWrittenCitation(f);
+    return formatCitation(state.type, f);
+  }
+
+  function update() {
+    const f = currentFields();
+    const ready = missingRequiredFields(state.type, f).length === 0;
+    // Insert [n] stays disabled until the fields marked * are filled in (#dad5ff, 7036:62858)
+    submit.disabled = !ready;
+    const any = Object.values(state.values[state.type]).some((v) => v?.trim());
+    preview.hidden = !any;
+    previewText.innerHTML = any ? citationPreviewHTML(citationMarkdown()) : '';
+    notice.hidden = !state.notice || state.notice.to !== state.type;
+    if (state.notice) {
+      notice.querySelector('.citation-dialog-notice-text').textContent = citationText(state.notice.to === 'journal' ? 'switched_journal' : 'switched_book');
+    }
+  }
+
+  function applyLookup(src: LookupSource) {
+    const found = fieldsFromLookup(src);
+    const t = state.type;
+    // what the previous lookup filled in belongs to the previous source
+    for (const key of Array.from(state.filled)) {
+      const [ft, fk] = key.split(':') as [PickerType, keyof CitationFields];
+      if (ft === t && !(fk in found)) {
+        delete state.values[ft][fk];
+        state.filled.delete(key);
+      }
+    }
+    for (const [k, v] of Object.entries(found) as Array<[keyof CitationFields, string]>) {
+      if (!typeFields[t].some((spec) => spec.key === k)) continue;
+      if (!state.values[t][k]?.trim() || state.filled.has(`${t}:${k}`)) {
+        state.values[t][k] = v;
+        state.filled.add(`${t}:${k}`);
+      }
+    }
   }
 
   async function runLookup(q: string) {
@@ -302,30 +416,23 @@ function openCiteDialog(editor: ToolsEditor, opts: CiteOptions): void {
       return;
     }
     status.hidden = true;
-    const found = fieldsFromLookup(src);
-    const t = !typeChosen && sourceTypes.includes(src.type) ? src.type : type;
-    // what the previous lookup filled in belongs to the previous source
-    for (const key of Array.from(filled)) {
-      const [ft, fk] = key.split(':') as [SourceType, keyof CitationFields];
-      if (ft === t && !(fk in found)) {
-        delete values[ft][fk];
-        filled.delete(key);
-      }
-    }
-    for (const [k, v] of Object.entries(found) as Array<[keyof CitationFields, string]>) {
-      if (!values[t][k]?.trim() || filled.has(`${t}:${k}`)) {
-        values[t][k] = v;
-        filled.add(`${t}:${k}`);
-      }
-    }
-    if (t !== type) {
-      for (const [k, v] of Object.entries(values[type]) as Array<[keyof CitationFields, string]>) {
-        if (v && !values[t][k]) values[t][k] = v;
-      }
-      type = t;
-      renderPicker();
-    }
+    applyLookup(src);
     renderFields();
+  }
+
+  // switchFor: a DOI or an ISBN pasted in a website's link switches to Journal or Book
+  function switchFor(value: string): boolean {
+    const target: PickerType | null = normalizeDOI(value) ? 'journal' : normalizeISBN(value) ? 'book' : null;
+    if (!target || state.type !== 'website') return false;
+    const undoValues = {...state.values.website};
+    state.notice = {to: target, undo: {type: 'website', values: undoValues}};
+    delete state.values.website.url;
+    state.values[target] = {...state.values[target], ...fieldsFromQuery(target, value)};
+    state.type = target;
+    renderPicker();
+    renderFields();
+    runLookup(value);
+    return true;
   }
 
   function renderFields() {
@@ -334,38 +441,72 @@ function openCiteDialog(editor: ToolsEditor, opts: CiteOptions): void {
     const activeKey = active?.closest<HTMLElement>('.citation-field')?.getAttribute('data-key');
     const caret = active?.selectionStart ?? null;
     fieldsEl.textContent = '';
-    const required = new Set(requiredFields[type]);
-    for (const spec of typeFields[type]) {
+    const required = new Set(requiredFields[state.type]);
+    const specs = typeFields[state.type];
+    const hasMore = specs.some((spec) => spec.more);
+    let row: HTMLElement | null = null;
+    for (const spec of specs) {
+      if (spec.more && !state.more[state.type]) continue;
+      const value = state.values[state.type][spec.key] ?? '';
       const placeholder = spec.placeholder?.startsWith('=') ? spec.placeholder.slice(1) : spec.placeholder ? citationText(spec.placeholder) : '';
-      const filledLabel = filled.has(`${type}:${spec.key}`) ? citationText(spec.key === 'title' || spec.key === 'url' ? 'filled_from_page' : 'filled_auto') : '';
+      const mark = required.has(spec.key) ? ' *' : state.filled.has(`${state.type}:${spec.key}`) && value ? ' ✓' : '';
       const field = createElementFromHTML(html`
-        <label class="citation-field${spec.half ? ' citation-field-half' : ''}" data-key="${spec.key}">
-          <span class="citation-field-label-row">
-            <span class="citation-field-label">${citationText(spec.label)}${required.has(spec.key) ? ' *' : ''}</span>
-            ${htmlRaw(filledLabel ? html`<span class="citation-field-filled">${filledLabel}</span>` : '')}
-          </span>
-          <input class="citation-field-input" type="${spec.type ?? 'text'}" placeholder="${placeholder}" value="${values[type][spec.key] ?? ''}">
+        <label class="citation-field" data-key="${spec.key}">
+          <span class="citation-field-label">${citationText(spec.label)}${mark}</span>
+          <span class="citation-field-box">${htmlRaw(spec.icon ? svg(spec.icon, 16, 'citation-field-icon') : '')}<input class="citation-field-input" type="${spec.type ?? 'text'}" placeholder="${placeholder}" value="${value}"></span>
+          ${htmlRaw(spec.caption ? html`<span class="citation-field-caption">${citationText(spec.caption)}</span>` : '')}
         </label>
       `);
       const input = field.querySelector('input');
       input.addEventListener('input', () => {
-        values[type][spec.key] = input.value;
-        if (filled.delete(`${type}:${spec.key}`)) field.querySelector('.citation-field-filled')?.remove();
-        error.hidden = true;
-        updatePreview();
+        state.values[state.type][spec.key] = input.value;
+        if (state.filled.delete(`${state.type}:${spec.key}`)) {
+          field.querySelector('.citation-field-label').textContent = `${citationText(spec.label)}${required.has(spec.key) ? ' *' : ''}`;
+        }
+        update();
       });
-      // a DOI or an ISBN pasted in its field fills in the rest
-      if (spec.key === 'doi' || spec.key === 'isbn' || (spec.key === 'url' && type !== 'other')) {
-        input.addEventListener('change', () => {
+      if (spec.lookup) {
+        const go = () => {
           const v = input.value.trim();
-          if (v && (spec.key !== 'url' || parseHttpURL(v)) && (spec.key !== 'doi' || normalizeDOI(v) || parseHttpURL(v)) && (spec.key !== 'isbn' || normalizeISBN(v))) {
-            runLookup(v);
-          }
-        });
+          if (!v || switchFor(v)) return;
+          const ok = spec.key === 'url' ? Boolean(parseHttpURL(v)) : spec.key === 'doi' ? Boolean(normalizeDOI(v) || parseHttpURL(v)) : Boolean(normalizeISBN(v));
+          if (ok) runLookup(v);
+        };
+        input.addEventListener('change', go);
+        // a pasted value goes on at once
+        input.addEventListener('paste', () => setTimeout(() => {
+          state.values[state.type][spec.key] = input.value;
+          go();
+        }, 0));
       }
-      fieldsEl.append(field);
+      // two half fields share a row (Field row: gap 12)
+      if (spec.half) {
+        if (!row || row.childElementCount >= 2) {
+          row = createElementFromHTML(html`<div class="citation-field-row"></div>`);
+          fieldsEl.append(row);
+        }
+        row.append(field);
+      } else {
+        row = null;
+        const single = createElementFromHTML(html`<div class="citation-field-row"></div>`);
+        single.append(field);
+        fieldsEl.append(single);
+      }
     }
-    updatePreview();
+    if (hasMore) {
+      const more = createElementFromHTML<HTMLButtonElement>(html`
+        <button type="button" class="citation-more-fields" aria-expanded="${String(state.more[state.type])}">
+          ${htmlRaw(svg(state.more[state.type] ? 'octicon-dash' : 'octicon-plus', 16))}<span>${citationText(state.more[state.type] ? 'fewer_fields' : 'more_fields')}</span>
+        </button>
+      `);
+      more.addEventListener('click', () => {
+        state.more[state.type] = !state.more[state.type];
+        renderFields();
+        fieldsEl.querySelector<HTMLButtonElement>('.citation-more-fields')?.focus();
+      });
+      fieldsEl.append(more);
+    }
+    update();
     const again = activeKey ? fieldsEl.querySelector<HTMLInputElement>(`.citation-field[data-key="${activeKey}"] input`) : null;
     if (again) {
       again.focus();
@@ -380,20 +521,19 @@ function openCiteDialog(editor: ToolsEditor, opts: CiteOptions): void {
   const picker = dialog.querySelector('.citation-type-picker');
   function renderPicker() {
     picker.textContent = '';
-    for (const t of sourceTypes) {
+    for (const t of pickerTypes) {
       const tab = createElementFromHTML<HTMLButtonElement>(html`
-        <button type="button" class="citation-type-tab" role="radio" aria-checked="${t === type ? 'true' : 'false'}">
-          ${htmlRaw(svg(typeIcons[t], 12))}<span>${citationText(`type_${t}`)}</span>
+        <button type="button" class="citation-type-tab" role="radio" aria-checked="${t === state.type ? 'true' : 'false'}">
+          ${htmlRaw(svg(typeIcons[t], 16))}<span>${citationText(`type_${t}`)}</span>
         </button>
       `);
       tab.addEventListener('click', () => {
-        typeChosen = true;
-        if (t === type) return;
+        if (t === state.type) return;
         // carry what the writer already typed that the other type also has
-        for (const [k, v] of Object.entries(values[type]) as Array<[keyof CitationFields, string]>) {
-          if (v && typeFields[t].some((spec) => spec.key === k) && !values[t][k]) values[t][k] = v;
+        for (const [k, v] of Object.entries(state.values[state.type]) as Array<[keyof CitationFields, string]>) {
+          if (v && typeFields[t].some((spec) => spec.key === k) && !state.values[t][k]) state.values[t][k] = v;
         }
-        type = t;
+        state.type = t;
         renderPicker();
         renderFields();
         // the tab was rendered again: give the focus to the new one
@@ -403,85 +543,53 @@ function openCiteDialog(editor: ToolsEditor, opts: CiteOptions): void {
     }
   }
 
-  const locationInput = dialog.querySelector<HTMLInputElement>('.citation-field-location input');
-  locationInput.addEventListener('input', () => {
-    location = locationInput.value;
-    updatePreview();
+  notice.querySelector('.citation-dialog-notice-undo').addEventListener('click', () => {
+    if (!state.notice) return;
+    const {undo} = state.notice;
+    state.notice = null;
+    lookupSeq++; // a pending lookup is for the switched type
+    status.hidden = true;
+    state.values[undo.type] = undo.values;
+    state.type = undo.type;
+    renderPicker();
+    renderFields();
   });
 
-  dialog.querySelector('[data-action="insert"]').addEventListener('click', () => {
-    const f = currentFields();
-    if (missingRequiredFields(type, f).length) {
-      error.hidden = false;
+  const locationInput = dialog.querySelector<HTMLInputElement>('.citation-field-location input');
+  locationInput.value = state.location;
+  locationInput.addEventListener('input', () => {
+    state.location = locationInput.value;
+    update();
+  });
+
+  // what Save writes when nothing changed: then the footnote is left as it is, byte for byte
+  // (a multi-line one keeps its lines, CI review #1)
+  const initialText = editing ? citationMarkdown() : '';
+  submit.addEventListener('click', () => {
+    if (missingRequiredFields(state.type, currentFields()).length) return;
+    const text = citationMarkdown();
+    close();
+    if (editing && text === initialText) return;
+    if (!editing) {
+      insertFootnote(editor, opts.from, opts.to, label, text);
       return;
     }
+    const md = stripWidgetPlaceholders(editor.getMarkdown());
+    setMarkdownKeepingUse(editor, replaceFootnoteDefinition(md, editing.label, text), editing.label, editing.index, opts.to);
+  });
+
+  dialog.querySelector('[data-action="remove"]')?.addEventListener('click', () => {
     close();
-    insertFootnote(editor, opts.from, opts.to, label, formatCitation(type, f));
+    const md = stripWidgetPlaceholders(editor.getMarkdown());
+    setMarkdownKeepingUse(editor, removeFootnoteReference(md, editing.label, editing.index), null, 0, opts.from);
   });
 
   renderPicker();
   renderFields();
   document.body.append(dialog);
-  if (query) runLookup(query);
+  // a query (the link tool's "Add citation") is looked up at once
+  if (query && !editing) runLookup(query);
   dialog.querySelector<HTMLInputElement>('.citation-dialog-fields input')?.focus();
-}
-
-// openCitePopover opens "Cite a source" at the caret.
-function openCitePopover(editor: ToolsEditor, opts: CiteOptions): void {
-  const sources = footnoteSources(editor.getMarkdown());
-  const el = createElementFromHTML(html`
-    <div class="citation-cite-popover" role="dialog" aria-label="${citationText('tool_cite')}">
-      <div class="citation-popover-header">
-        <span class="citation-popover-title">${citationText('tool_cite')}</span>
-        <button type="button" class="citation-popover-close" aria-label="${citationText('close')}">${htmlRaw(svg('octicon-x', 16))}</button>
-      </div>
-      <label class="citation-text-input">
-        <span class="citation-text-input-label">${citationText('cite_input_label')}</span>
-        <span class="citation-text-input-box">${htmlRaw(svg('octicon-link', 16))}<input type="text" placeholder="https://"></span>
-      </label>
-      <div class="citation-cite-hint">${citationText('cite_fills_details')}</div>
-      ${htmlRaw(sources.length ? html`
-        <div class="citation-cite-reuse">
-          <div class="citation-cite-reuse-title">${citationText('reuse_source')}</div>
-          <div class="citation-reuse-list"></div>
-        </div>
-      ` : '')}
-      <div class="citation-popover-footer">
-        <button type="button" class="citation-button citation-button-invisible" data-action="manual">${htmlRaw(svg('octicon-pencil', 16))}${citationText('add_manually')}</button>
-      </div>
-    </div>
-  `);
-  const popover = openPopover(el, caretRect(currentView(editor)), () => focusEditor(editor));
-  el.querySelector('.citation-popover-close').addEventListener('click', () => popover.close());
-  const list = el.querySelector('.citation-reuse-list');
-  for (const source of sources.slice(0, 5)) {
-    const row = reuseRow(source, '  ');
-    row.addEventListener('click', () => insertReference(editor, opts, source));
-    list?.append(row);
-  }
-  const input = el.querySelector('input');
-  const proceed = (manual: boolean) => {
-    const q = input.value.trim();
-    if (!manual && !detectSourceType(q)) {
-      input.closest('.citation-text-input').classList.add('is-invalid');
-      return;
-    }
-    popover.close();
-    openCiteDialog(editor, {...opts, query: q || undefined});
-  };
-  input.addEventListener('input', () => input.closest('.citation-text-input').classList.remove('is-invalid'));
-  input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      proceed(false);
-    }
-  });
-  // a pasted URL, DOI or ISBN goes on at once
-  input.addEventListener('paste', () => setTimeout(() => {
-    if (detectSourceType(input.value.trim())) proceed(false);
-  }, 0));
-  el.querySelector('[data-action="manual"]').addEventListener('click', () => proceed(true));
-  setTimeout(() => input.focus(), 0);
 }
 
 // openCiteTool is the toolbar's Cite button and its shortcut: the citation goes after the
@@ -491,14 +599,68 @@ export function openCiteTool(editor: ToolsEditor, opts?: CiteOptions): void {
     const {to} = currentView(editor).state.selection;
     opts = {from: to, to};
   }
-  if (isInCode(editor, opts.from)) {
+  if (!opts.edit && isInCode(editor, opts.from)) {
     // "[^1]" in code is text: the citation would never render
     showErrorToast(citationText('in_code'));
     return;
   }
-  if (opts.manual) {
-    openCiteDialog(editor, opts);
-  } else {
-    openCitePopover(editor, opts);
-  }
+  openCiteDialog(editor, opts);
+}
+
+// countVisualReferencesBefore counts the uses of "[^label]" before pos in the Visual editor's
+// document as the Markdown has them: the text of code blocks and of inline code (which has no
+// backticks here) is left out, as removeFootnoteReference leaves it out (CI review #2).
+function countVisualReferencesBefore(view: any, pos: number, label: string): number {
+  let n = 0;
+  view.state.doc.descendants((node: any, nodePos: number) => {
+    if (nodePos >= pos || node.type.spec.code) return false;
+    if (!node.isTextblock) return true;
+    let text = '';
+    let start = nodePos + 1;
+    for (let i = 0; i < node.childCount && start < pos; i++) {
+      const child = node.child(i);
+      const t = child.isText ? child.text.slice(0, pos - start) : '￼';
+      const code = (child.marks ?? []).some((m: any) => m.type.spec.code || m.type.name === 'code');
+      text += code ? ' '.repeat(t.length) : t;
+      start += child.nodeSize;
+    }
+    n += countReferencesBefore(text, label);
+    return false;
+  });
+  return n;
+}
+
+// citationUseAt returns the "[^label]" use the document position pos is on, with its index
+// among the label's uses, or null.
+export function citationUseAt(editor: ToolsEditor, pos: number): {label: string, index: number, from: number, to: number} | null {
+  const view = currentView(editor);
+  const $pos = view.state.doc.resolve(pos);
+  if ($pos.parent.type.spec.code || isInCode(editor, pos)) return null;
+  const line = $pos.parent.textBetween(0, $pos.parent.content.size, undefined, '￼');
+  const ref = referenceAt(line, $pos.parentOffset);
+  if (!ref) return null;
+  const from = pos - $pos.parentOffset + ref.start;
+  // the use's index among the label's uses, counted as the Markdown counts them (CI review #2)
+  const index = editor.isMarkdownMode() ? countReferencesBefore(textBefore(view, from), ref.label) : countVisualReferencesBefore(view, from, ref.label);
+  return {label: ref.label, index, from, to: from + (ref.end - ref.start)};
+}
+
+// installCitationEditing opens "Edit citation [n]" when the writer clicks a "[^n]" of a source
+// the article defines (Figma note 7017:83541: "clicking [8] opens the same window").
+export function installCitationEditing(editor: ToolsEditor, container: HTMLElement): void {
+  container.addEventListener('click', (e) => {
+    if (e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+    const view = currentView(editor);
+    if (!view.dom.contains(e.target as Node)) return;
+    // after ProseMirror has put the caret where the click was
+    setTimeout(() => {
+      const {from, to} = view.state.selection;
+      if (from !== to) return;
+      const use = citationUseAt(editor, from);
+      // only strictly inside: before or after it, the caret just goes there (review #9)
+      if (!use || from <= use.from || from >= use.to) return;
+      if (!footnoteDefinitions(stripWidgetPlaceholders(editor.getMarkdown())).has(use.label)) return;
+      openCiteTool(editor, {from: use.from, to: use.to, edit: {label: use.label, index: use.index}});
+    }, 0);
+  });
 }

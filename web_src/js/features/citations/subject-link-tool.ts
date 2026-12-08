@@ -1,18 +1,20 @@
-// The link-to-subject tool of the article editor (issue #399, Figma "Subject search"
-// 6597:45382, author list 6597:45384, "Link popover – URL detected" 6597:45396).
+// The internal-link tool of the article editor (issue #399; the Nov 26 design of #158, Figma
+// "Citations and references" 7017:69710: "Subject search" 7017:81034, "Subject search – from
+// toolbar" 7017:81406/81407, "Subject article submenu" 7017:81035, "Section popover"
+// 7017:81405/81589, "Link popover – URL detected" of #399 6597:45396).
 //
-// There are three ways to open it, all showing the same list where the writer is typing:
-//   - typing "[[" (Wikipedia's syntax): the list filters as the writer keeps typing; Enter
-//     inserts the highlighted subject as a link and the brackets disappear; Esc closes the
-//     list and leaves the typed words; Tab on a subject lists its articles, to link to one
-//     author's version (subject/Apollo 11/tom66);
-//   - the toolbar's link button, which types the "[[" itself, or, when text is selected,
-//     searches for it in a field and turns it into the link;
-// Results are subjects, with how many articles they hold. "Link to … as a new subject" links
-// to a subject nobody created yet (a red link). A web address typed or pasted there is an
-// outside source: once it is pasted or Enter is pressed, the tool offers to cite it instead,
-// which is the default, or to insert it as a plain link. Another page of this instance is
-// offered as a plain link.
+// Two ways open the same list where the writer is typing:
+//   - typing "[[" (Wikipedia's syntax): what follows is the search ("[[Apol"), no search box;
+//   - the toolbar's link button: a search box on top, holding the selected text if any (which
+//     becomes the link's label), empty otherwise, with the subjects linked recently.
+// Enter (or a click) links the whole subject; → (or hovering the arrow) opens the subject's
+// articles beside the list: its first row still links the whole subject, the others one
+// author's article (subject/Apollo 11/Tom66), and → on one lists its sections. Typing works
+// too, as in Obsidian: "[[Apollo 11/" lists the articles, "[[Apollo 11/Tom66#" the sections,
+// and the link reads "Apollo 11 › Crew" (subject/Apollo 11/Tom66#crew). "Link "…" as a new
+// subject" links a subject nobody created yet (a red link). Esc closes everything and leaves
+// the text unlinked. A web address typed or pasted is an outside source: the tool offers to
+// cite it, or to insert it as a plain link; another page of this instance is a plain link.
 
 import {citationText} from './i18n.ts';
 import {caretRect, currentView, focusEditor, insertLink, isInCode, textBefore, textBeforeCaretInBlock, type ToolsEditor} from './editor-ops.ts';
@@ -26,11 +28,28 @@ import {createElementFromHTML} from '../../utils/dom.ts';
 import {html, htmlRaw} from '../../utils/html.ts';
 
 type SubjectResult = {name: string, articles: number | null};
+type ArticleInfo = {owner: string, updated?: number, sources?: number};
+type Heading = {level: number, text: string, anchor: string};
 type Row =
   | {kind: 'subject', subject: SubjectResult} |
   {kind: 'new', name: string} |
-  {kind: 'author', subject: string, owner: string} |
+  {kind: 'whole', subject: string} | // the whole subject, first row of its articles
+  {kind: 'author', subject: string, article: ArticleInfo} |
+  {kind: 'more', subject: string, total: number} | // "See all N articles"
+  {kind: 'section', subject: string, owner: string, heading: Heading | null} | // null: the top
   {kind: 'page', url: string, path: string}; // another page of this instance
+
+// the list beside the main one: a subject's articles, or an article's sections
+type Side = {
+  kind: 'articles' | 'sections',
+  subject: string,
+  owner: string,
+  rows: Row[],
+  active: number,
+  all: boolean, // every article, not only the first ones
+  loading: boolean, // its rows are being fetched
+  el: HTMLElement,
+};
 
 type Session = {
   editor: ToolsEditor,
@@ -44,10 +63,12 @@ type Session = {
   query: string,
   rows: Row[],
   active: number,
-  authorsOf: string | null, // the subject whose articles are listed
+  heading: string, // the list's heading, "" for none
+  hints: 'subjects' | 'insert' | 'sections',
+  side: Side | null,
+  focus: 'main' | 'side',
   popover: Popover | null,
   searchSeq: number,
-  loading?: boolean, // the authors' list is loading
   // a phone turned the "[[" session into a field session: Esc drops the "[[" too
   fromBrackets?: boolean,
   // a web address in the query is offered as a citation: it was pasted, Enter was pressed,
@@ -57,7 +78,9 @@ type Session = {
 
 let session: Session | null = null;
 
-const BRACKETS_RE = /\[\[([^[\]\n]{0,80})$/;
+const BRACKETS_RE = /\[\[([^[\]\n]{0,160})$/;
+// the side list shows this many articles until "See all"
+const ARTICLES_SHOWN = 3;
 
 let searchTimer: ReturnType<typeof setTimeout>;
 let listSeq = 0;
@@ -66,6 +89,7 @@ function endSession(): void {
   clearTimeout(searchTimer);
   const s = session;
   session = null;
+  s?.side?.el.remove();
   if (s?.popover) s.popover.close();
   if (s) setComboboxState(s, false);
 }
@@ -106,12 +130,139 @@ export function internalSubjectOfURL(raw: string): {subject: string, owner: stri
   return subject ? {subject, owner: owner ?? ''} : null;
 }
 
+// ---------- the subjects linked recently (Heading "Recently linked", 7017:81407) ----------
+
+const RECENT_KEY = 'forkana-recent-subject-links';
+
+function recentSubjects(): SubjectResult[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]');
+    return Array.isArray(list) ? list.filter((r) => typeof r?.name === 'string').slice(0, ARTICLES_SHOWN) : [];
+  } catch {
+    return [];
+  }
+}
+
+function rememberSubject(subject: SubjectResult): void {
+  try {
+    const list = [subject, ...recentSubjects().filter((r) => r.name !== subject.name)].slice(0, 5);
+    localStorage.setItem(RECENT_KEY, JSON.stringify(list));
+  } catch {
+    // no storage: nothing to remember
+  }
+}
+
+// ---------- what the server says about a subject's articles ----------
+
+const articlesCache = new Map<string, Promise<{subject: string, articles: ArticleInfo[]}>>();
+const headingsCache = new Map<string, Promise<Heading[]>>();
+
+// How many source counts a list of articles asks for: none, those of the first articles shown
+// ("detail=1"), or those "See all" shows ("detail=all", up to the server's limit). They are git
+// reads on the server: only the lists that show them ask for them (review #4, CI review #14).
+type ArticlesDetail = '' | 'some' | 'all';
+
+// fetchArticles lists a subject's articles. The cache key keeps the name's case (the server
+// looks it up exactly), and a subject not found is not kept: it may be created meanwhile, or
+// be found under its own case (CI review #7).
+function fetchArticles(subject: string, detail: ArticlesDetail = 'some'): Promise<{subject: string, articles: ArticleInfo[]}> {
+  const key = JSON.stringify([detail, subject]);
+  if (!articlesCache.has(key)) {
+    articlesCache.set(key, (async () => {
+      try {
+        const param = detail === 'all' ? 'detail=all&' : detail ? 'detail=1&' : '';
+        const resp = await GET(`${window.config.appSubUrl}/explore/subjects/articles?${param}subject=${encodeURIComponent(subject)}`);
+        const data = await resp.json();
+        const result = {subject: data.subject ?? '', articles: data.articles ?? []};
+        if (!result.subject) articlesCache.delete(key);
+        return result;
+      } catch {
+        articlesCache.delete(key);
+        return {subject: '', articles: []};
+      }
+    })());
+  }
+  return articlesCache.get(key);
+}
+
+function fetchHeadings(subject: string, owner: string): Promise<Heading[]> {
+  const key = `${subject.toLowerCase()}/${owner.toLowerCase()}`;
+  if (!headingsCache.has(key)) {
+    headingsCache.set(key, (async () => {
+      try {
+        const resp = await GET(`${window.config.appSubUrl}/explore/subjects/headings?subject=${encodeURIComponent(subject)}&owner=${encodeURIComponent(owner)}`);
+        return (await resp.json()).headings ?? [];
+      } catch {
+        headingsCache.delete(key);
+        return [];
+      }
+    })());
+  }
+  return headingsCache.get(key);
+}
+
+// subjectExists reports whether a subject has been created (the link card, #158).
+export async function subjectExists(subject: string): Promise<boolean> {
+  return (await fetchArticles(subject, '')).subject !== '';
+}
+
+// ---------- texts ----------
+
+function articlesText(n: number | null): string {
+  if (n === null) return '';
+  if (n === 0) return citationText('subject_articles_none');
+  return n === 1 ? citationText('subject_articles_one') : citationText('subject_articles', n);
+}
+
+// "updated 3 days ago", "updated last month", "updated in 2025"
+export function updatedText(unix: number, now = Date.now()): string {
+  const seconds = (unix * 1000 - now) / 1000;
+  const days = Math.abs(seconds) / 86400;
+  if (days >= 365) return citationText('article_updated_in', new Date(unix * 1000).getFullYear());
+  const lang = document.documentElement.lang || 'en';
+  const rtf = new Intl.RelativeTimeFormat(lang, {numeric: 'auto'});
+  let rel: string;
+  if (days >= 30) rel = rtf.format(Math.round(seconds / (86400 * 30)), 'month');
+  else if (days >= 7) rel = rtf.format(Math.round(seconds / (86400 * 7)), 'week');
+  else if (days >= 1) rel = rtf.format(Math.round(seconds / 86400), 'day');
+  else if (Math.abs(seconds) >= 3600) rel = rtf.format(Math.round(seconds / 3600), 'hour');
+  else rel = rtf.format(Math.round(seconds / 60), 'minute');
+  return citationText('article_updated', rel);
+}
+
+function articleMeta(a: ArticleInfo): string {
+  const updated = a.updated ? updatedText(a.updated) : '';
+  if (a.sources === undefined || a.sources === null) return updated;
+  const sources = a.sources === 1 ? citationText('source_count_one') : citationText('source_count', a.sources);
+  return updated ? citationText('article_meta', sources, updated) : sources;
+}
+
+// ---------- choosing a row ----------
+
+// range is what the link replaces: in a "[[" session, the "[[" and the query typed after it,
+// wherever the caret is (review #11)
 function range(s: Session): {from: number, to: number} {
   if (s.mode === 'field') return {from: s.from, to: s.to};
-  return {from: s.start, to: currentView(s.editor).state.selection.from};
+  return {from: s.start, to: s.start + 2 + s.query.length};
+}
+
+// caretLeftBrackets reports whether the caret of a "[[" session is no longer at the end of its
+// query (an arrow key, Home, a click): the session is then over.
+function caretLeftBrackets(s: Session): boolean {
+  if (s.mode !== 'brackets') return false;
+  const {from, to} = currentView(s.editor).state.selection;
+  return from !== to || from !== s.start + 2 + s.query.length;
 }
 
 function chooseRow(s: Session, row: Row): void {
+  if (row.kind === 'more') {
+    if (s.side) {
+      s.side.all = true;
+      s.side.rows = s.side.rows.filter((r) => r.kind !== 'more');
+      showArticlesSide(s, row.subject, true);
+    }
+    return;
+  }
   const {from, to} = range(s);
   let label: string;
   let url: string;
@@ -120,20 +271,19 @@ function chooseRow(s: Session, row: Row): void {
     url = row.url;
   } else if (row.kind === 'author') {
     label = s.label || row.subject;
-    url = subjectLinkURL(row.subject, row.owner);
+    url = subjectLinkURL(row.subject, row.article.owner);
+  } else if (row.kind === 'section') {
+    label = s.label || (row.heading ? `${row.subject} › ${row.heading.text}` : row.subject);
+    // a custom heading id is the author's text: encoded, it cannot end the link (review #23)
+    url = subjectLinkURL(row.subject, row.owner) + (row.heading ? `#${encodeURIComponent(row.heading.anchor)}` : '');
   } else {
-    const name = row.kind === 'subject' ? row.subject.name : row.name;
+    const name = row.kind === 'subject' ? row.subject.name : row.kind === 'whole' ? row.subject : row.name;
     label = s.label || name;
     url = subjectLinkURL(name);
+    if (row.kind === 'subject') rememberSubject(row.subject);
   }
   endSession();
   insertLink(s.editor, from, to, label, url);
-}
-
-function articlesText(n: number | null): string {
-  if (n === null) return '';
-  if (n === 0) return citationText('subject_articles_none');
-  return n === 1 ? citationText('subject_articles_one') : citationText('subject_articles', n);
 }
 
 // setComboboxState puts the combobox attributes on what has the focus while the list is open:
@@ -146,7 +296,7 @@ function setComboboxState(s: Session, open: boolean): void {
     if (!field) owner.removeAttribute('aria-haspopup');
     return;
   }
-  const list = s.popover?.el.querySelector('.citation-subject-results');
+  const list = s.focus === 'side' && s.side ? s.side.el.querySelector('.citation-subject-results') : s.popover?.el.querySelector('.citation-subject-results');
   owner.setAttribute('aria-controls', list?.id ?? '');
   owner.setAttribute('aria-expanded', 'true');
   owner.setAttribute('aria-autocomplete', 'list');
@@ -157,89 +307,235 @@ function setComboboxState(s: Session, open: boolean): void {
   else owner.removeAttribute('aria-activedescendant');
 }
 
-function renderRows(s: Session): void {
-  const list = s.popover?.el.querySelector('.citation-subject-results');
-  if (!list) return;
-  list.textContent = '';
-  if (!s.rows.length) {
-    const empty = s.loading ? citationText('loading_articles') : s.authorsOf ? citationText('no_articles') : citationText('search_subjects');
-    list.append(createElementFromHTML(html`<div class="citation-subject-empty">${empty}</div>`));
-    return;
-  }
-  for (const [i, row] of s.rows.entries()) {
-    let el: HTMLElement;
-    if (row.kind === 'subject') {
-      el = createElementFromHTML(html`
+// ---------- rendering ----------
+
+function hintsHTML(kind: Session['hints'] | 'side'): string {
+  const keys = kind === 'subjects' ? ['hint_move', 'hint_link_subject', 'hint_articles'] :
+    kind === 'side' ? ['hint_move', 'hint_insert', 'hint_close_left'] :
+      ['hint_move', 'hint_insert', 'hint_close_esc'];
+  return keys.map((k) => html`<span>${citationText(k)}</span>`).join('');
+}
+
+function rowElement(s: Session, row: Row, where: 'main' | 'side'): HTMLElement {
+  const atom = svg('forkana-atom', 16, 'citation-subject-icon');
+  switch (row.kind) {
+    case 'subject': {
+      const el = createElementFromHTML(html`
         <div class="citation-subject-row" role="option">
-          ${htmlRaw(svg('forkana-atom', 16, 'citation-subject-icon'))}
+          ${htmlRaw(atom)}
           <span class="citation-subject-text"><span class="citation-subject-name">${row.subject.name}</span><span class="citation-subject-meta">${articlesText(row.subject.articles)}</span></span>
-          ${htmlRaw(row.subject.articles ? svg('octicon-chevron-right', 12, 'citation-subject-chevron') : '')}
+          ${htmlRaw(row.subject.articles ? html`<span class="citation-subject-chevron" data-action="articles">${htmlRaw(svg('octicon-chevron-right', 16))}</span>` : '')}
         </div>
       `);
-    } else if (row.kind === 'page') {
-      el = createElementFromHTML(html`
+      // "Hover the arrow or press →": the subject's articles open beside the list
+      const chevron = el.querySelector<HTMLElement>('[data-action="articles"]');
+      if (chevron) {
+        const open = (e: Event) => {
+          e.stopPropagation();
+          if (s.side?.kind === 'articles' && s.side.subject === row.subject.name) return;
+          s.active = s.rows.indexOf(row);
+          renderRows(s);
+          showArticlesSide(s, row.subject.name, false);
+        };
+        chevron.addEventListener('mouseenter', open);
+        chevron.addEventListener('click', open);
+      }
+      return el;
+    }
+    case 'whole':
+      return createElementFromHTML(html`
+        <div class="citation-subject-row citation-subject-whole" role="option">
+          ${htmlRaw(atom)}
+          <span class="citation-subject-text"><span class="citation-subject-name">${row.subject}</span><span class="citation-subject-meta">${citationText('whole_subject')}</span></span>
+        </div>
+      `);
+    case 'author': {
+      const el = createElementFromHTML(html`
+        <div class="citation-subject-row" role="option">
+          ${htmlRaw(atom)}
+          <span class="citation-subject-text"><span class="citation-subject-name">${citationText('by_author', row.article.owner)}</span><span class="citation-subject-meta">${articleMeta(row.article)}</span></span>
+          ${htmlRaw(where === 'side' ? html`<span class="citation-subject-chevron" data-action="sections">${htmlRaw(svg('octicon-chevron-right', 16))}</span>` : '')}
+        </div>
+      `);
+      el.querySelector('[data-action="sections"]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        showSectionsSide(s, row.subject, row.article.owner);
+      });
+      return el;
+    }
+    case 'more':
+      return createElementFromHTML(html`<div class="citation-subject-row citation-subject-see-all" role="option">${citationText('see_all_articles', row.total)}</div>`);
+    case 'section':
+      if (!row.heading) {
+        return createElementFromHTML(html`
+          <div class="citation-subject-row citation-section-row" role="option">
+            ${htmlRaw(svg('octicon-heading', 16, 'citation-subject-icon'))}
+            <span class="citation-subject-text"><span class="citation-subject-name">${citationText('top_of_article')}</span></span>
+          </div>
+        `);
+      }
+      return createElementFromHTML(html`
+        <div class="citation-subject-row citation-section-row" role="option" data-level="${Math.min(row.heading.level, 3)}">
+          <span class="citation-section-hash">#</span>
+          <span class="citation-subject-text"><span class="citation-subject-name">${row.heading.text}</span></span>
+        </div>
+      `);
+    case 'page':
+      return createElementFromHTML(html`
         <div class="citation-subject-row" role="option">
           ${htmlRaw(svg('octicon-link', 16, 'citation-subject-icon'))}
           <span class="citation-subject-text"><span class="citation-subject-name">${row.path}</span></span>
         </div>
       `);
-    } else if (row.kind === 'author') {
-      el = createElementFromHTML(html`
-        <div class="citation-subject-row" role="option">
-          ${htmlRaw(svg('forkana-atom', 16, 'citation-subject-icon'))}
-          <span class="citation-subject-text"><span class="citation-subject-name">${row.subject}</span><span class="citation-subject-meta">${citationText('by_author', row.owner)}</span></span>
-        </div>
-      `);
-    } else {
-      list.append(createElementFromHTML(html`<div class="citation-subject-divider" role="separator"></div>`));
-      el = createElementFromHTML(html`
+    default:
+      return createElementFromHTML(html`
         <div class="citation-subject-row citation-subject-new" role="option">
-          <span class="citation-subject-plus">+</span>
+          ${htmlRaw(svg('octicon-plus', 16, 'citation-subject-icon'))}
           <span class="citation-subject-text"><span class="citation-subject-name">${citationText('new_subject', row.name)}</span></span>
         </div>
       `);
+  }
+}
+
+// renderList fills a list with rows; dividers and group headings go where the design has them
+function renderList(s: Session, list: Element, rows: Row[], active: number, where: 'main' | 'side', emptyText: string): void {
+  list.textContent = '';
+  if (!rows.length) {
+    list.append(createElementFromHTML(html`<div class="citation-subject-empty">${emptyText}</div>`));
+    return;
+  }
+  for (const [i, row] of rows.entries()) {
+    const prev = rows[i - 1];
+    if (row.kind === 'new' || (prev?.kind === 'section' && !prev.heading) || (prev?.kind === 'whole')) {
+      list.append(createElementFromHTML(html`<div class="citation-subject-divider" role="separator"></div>`));
     }
+    if (prev?.kind === 'whole') {
+      list.append(createElementFromHTML(html`<div class="citation-subject-group" role="presentation">${citationText('specific_article')}</div>`));
+    }
+    const el = rowElement(s, row, where);
     el.id = `${list.id}-${i}`;
-    el.classList.toggle('is-active', i === s.active);
-    el.setAttribute('aria-selected', String(i === s.active));
+    el.classList.toggle('is-active', i === active && (where === 'side' ? s.focus === 'side' : s.focus === 'main'));
+    el.setAttribute('aria-selected', String(i === active));
     el.addEventListener('pointerdown', (e) => e.preventDefault()); // keep the editor's caret
     el.addEventListener('click', () => chooseRow(s, row));
     list.append(el);
-    if (i === s.active) el.scrollIntoView?.({block: 'nearest'});
+    if (i === active) el.scrollIntoView?.({block: 'nearest'});
   }
+}
+
+function renderRows(s: Session): void {
+  const el = s.popover?.el;
+  if (!el) return;
+  const headingEl = el.querySelector<HTMLElement>('.citation-subject-heading');
+  headingEl.textContent = s.heading;
+  headingEl.hidden = !s.heading;
+  el.querySelector('.citation-subject-hints').innerHTML = hintsHTML(s.hints);
+  renderList(s, el.querySelector('.citation-subject-results'), s.rows, s.active, 'main', citationText('search_subjects'));
+  if (s.side) renderSide(s);
   setComboboxState(s, true);
 }
 
-async function showAuthors(s: Session, subject: string): Promise<void> {
-  // a pending search would drop the authors' list, and then its own results
-  clearTimeout(searchTimer);
-  s.authorsOf = subject;
-  s.rows = [];
-  s.active = 0;
-  s.loading = true;
-  renderRows(s);
-  const seq = ++s.searchSeq;
-  let rows: Row[] = [];
-  try {
-    const resp = await GET(`${window.config.appSubUrl}/explore/subjects/articles?subject=${encodeURIComponent(subject)}`);
-    const data = await resp.json();
-    rows = (data.articles ?? []).map((a: {owner: string}) => ({kind: 'author', subject: data.subject || subject, owner: a.owner}));
-  } catch {
-    rows = [];
+function renderSide(s: Session): void {
+  const side = s.side;
+  const header = side.el.querySelector<HTMLElement>('.citation-subject-heading');
+  header.textContent = side.kind === 'sections' ? `${side.subject} · ${citationText('by_author', side.owner)}` : '';
+  header.hidden = side.kind !== 'sections';
+  // "Loading…" while the rows are fetched, then what an empty answer means (CI review #18)
+  const empty = side.loading ? citationText('loading') : side.kind === 'sections' ? citationText('no_sections') : citationText('no_articles');
+  renderList(s, side.el.querySelector('.citation-subject-results'), side.rows, side.active, 'side', empty);
+  setComboboxState(s, true);
+}
+
+// ---------- the list beside: articles, sections ----------
+
+function openSide(s: Session, kind: Side['kind'], subject: string, owner: string): Side {
+  s.side?.el.remove();
+  const el = createElementFromHTML(html`
+    <div class="citation-popover citation-subject-search citation-subject-side${kind === 'sections' ? ' is-sections' : ''}" role="dialog">
+      ${htmlRaw(isPhoneLayout() ? html`<button type="button" class="citation-side-back">${htmlRaw(svg('octicon-chevron-left', 16))}<span>${subject}</span></button>` : '')}
+      <div class="citation-subject-heading" hidden></div>
+      <div class="citation-subject-results" id="citation-subject-side-${++listSeq}" role="listbox" aria-label="${subject}"></div>
+      <div class="citation-subject-hints">${htmlRaw(hintsHTML('side'))}</div>
+    </div>
+  `);
+  el.addEventListener('pointerdown', (e) => {
+    // a click in the side list must not close the main popover (it listens outside itself)
+    e.stopPropagation();
+    if (!(e.target as Element).closest('input')) e.preventDefault();
+  }, true);
+  el.querySelector('.citation-side-back')?.addEventListener('click', () => closeSide(s));
+  if (isPhoneLayout()) el.classList.add('citation-popover-sheet');
+  document.body.append(el);
+  const side: Side = {kind, subject, owner, rows: [], active: 0, all: false, loading: true, el};
+  s.side = side;
+  s.focus = 'side';
+  positionSide(s);
+  return side;
+}
+
+function positionSide(s: Session): void {
+  if (!s.side || !s.popover || s.side.el.classList.contains('citation-popover-sheet')) return;
+  const main = s.popover.el.getBoundingClientRect();
+  const width = s.side.el.offsetWidth;
+  const viewport = document.documentElement.clientWidth;
+  // beside the list (5px from it, Subject article submenu 7017:81035), or under it when the
+  // window has no room
+  let left = main.right + 5;
+  let top = main.top;
+  if (left + width > viewport - 8) {
+    left = Math.max(8, main.left);
+    top = main.bottom + 5;
   }
-  if (session !== s || seq !== s.searchSeq) return;
-  s.loading = false;
-  s.rows = rows;
-  s.popover?.el.classList.add('is-authors');
+  s.side.el.style.left = `${left + window.scrollX}px`;
+  s.side.el.style.top = `${top + window.scrollY}px`;
+}
+
+function closeSide(s: Session): void {
+  s.side?.el.remove();
+  s.side = null;
+  s.focus = 'main';
   renderRows(s);
 }
 
-function showSubjects(s: Session): void {
-  s.authorsOf = null;
-  s.loading = false;
-  s.popover?.el.classList.remove('is-authors');
-  search(s);
+async function showArticlesSide(s: Session, subject: string, all: boolean): Promise<void> {
+  const side = s.side?.kind === 'articles' && s.side.subject === subject ? s.side : openSide(s, 'articles', subject, '');
+  side.all = all;
+  s.focus = 'side';
+  renderSide(s);
+  const data = await fetchArticles(subject, all ? 'all' : 'some');
+  if (session !== s || s.side !== side) return;
+  side.loading = false;
+  const name = data.subject || subject;
+  const shown = all ? data.articles : data.articles.slice(0, ARTICLES_SHOWN);
+  side.rows = [{kind: 'whole', subject: name}, ...shown.map((article): Row => ({kind: 'author', subject: name, article}))];
+  if (!all && data.articles.length > ARTICLES_SHOWN) side.rows.push({kind: 'more', subject: name, total: data.articles.length});
+  side.active = Math.min(side.active, side.rows.length - 1);
+  renderSide(s);
+  positionSide(s);
 }
+
+async function showSectionsSide(s: Session, subject: string, owner: string): Promise<void> {
+  const side = openSide(s, 'sections', subject, owner);
+  renderSide(s);
+  const headings = await fetchHeadings(subject, owner);
+  if (session !== s || s.side !== side) return;
+  side.loading = false;
+  // no headings: the list says so (the whole article is linked from its articles' list)
+  side.rows = headings.length ? sectionRows(subject, owner, headings, '') : [];
+  renderSide(s);
+  positionSide(s);
+}
+
+function sectionRows(subject: string, owner: string, headings: Heading[], filter: string): Row[] {
+  const f = filter.trim().toLowerCase();
+  const rows: Row[] = f ? [] : [{kind: 'section', subject, owner, heading: null}];
+  for (const heading of headings) {
+    if (!f || heading.text.toLowerCase().includes(f)) rows.push({kind: 'section', subject, owner, heading});
+  }
+  return rows;
+}
+
+// ---------- URL detected ----------
 
 // showURLDetected turns the popover into "Add a citation": the query is a web address.
 function showURLDetected(s: Session, url: string): void {
@@ -281,7 +577,7 @@ function showURLDetected(s: Session, url: string): void {
   const cite = () => {
     const target = input.value.trim() || url;
     popover.close();
-    openCiteTool(editor, {from: citeAt, to, query: target, manual: true});
+    openCiteTool(editor, {from: citeAt, to, query: target});
   };
   el.querySelector('[data-action="cite"]').addEventListener('click', cite);
   input.addEventListener('keydown', (e) => {
@@ -293,11 +589,37 @@ function showURLDetected(s: Session, url: string): void {
   el.querySelector<HTMLButtonElement>('[data-action="cite"]').focus();
 }
 
+// ---------- searching ----------
+
+// parseQuery reads "Subject", "Subject/owner" and "Subject/Owner#section".
+function parseQuery(query: string): {subject: string, owner: string | null, section: string | null} {
+  const hash = query.indexOf('#');
+  const before = hash >= 0 ? query.slice(0, hash) : query;
+  const slash = before.indexOf('/');
+  const subject = (slash >= 0 ? before.slice(0, slash) : before).trim();
+  const owner = slash >= 0 ? before.slice(slash + 1).trim() : null;
+  return {subject, owner, section: hash >= 0 && owner ? query.slice(hash + 1) : null};
+}
+
+// suggestSubjects returns the subjects matching a title, as the landing page suggests them.
+async function suggestSubjects(title: string): Promise<SubjectResult[]> {
+  try {
+    const resp = await GET(`${window.config.appSubUrl}/explore/subjects/suggestions?detail=1&q=${encodeURIComponent(title)}`);
+    const found = await resp.json();
+    return found.details ?? (found.subjects ?? []).map((name: string): SubjectResult => ({name, articles: null}));
+  } catch {
+    return [];
+  }
+}
+
 async function search(s: Session): Promise<void> {
   if (session !== s) return;
   const query = s.query.trim();
   const seq = ++s.searchSeq;
-  s.loading = false;
+  s.heading = '';
+  s.hints = 'subjects';
+  // a new query: the list beside the old one goes, whatever the new one is (CI review #5)
+  if (s.side) closeSide(s);
   const u = parseHttpURL(query);
   if (u) {
     const internal = internalSubjectOfURL(query);
@@ -318,29 +640,64 @@ async function search(s: Session): Promise<void> {
       return;
     }
     s.rows = internal.owner ?
-      [{kind: 'author', subject: internal.subject, owner: internal.owner}] :
+      [{kind: 'author', subject: internal.subject, article: {owner: internal.owner}}] :
       [{kind: 'subject', subject: {name: internal.subject, articles: null}}];
     s.active = 0;
     renderRows(s);
     return;
   }
   if (!query) {
-    s.rows = [];
+    // the toolbar's list starts with the subjects linked recently
+    const recent = recentSubjects();
+    s.rows = recent.map((subject): Row => ({kind: 'subject', subject}));
+    s.heading = recent.length ? citationText('recently_linked') : '';
+    s.active = 0;
     renderRows(s);
     return;
   }
-  let results: SubjectResult[] = [];
-  try {
-    const resp = await GET(`${window.config.appSubUrl}/explore/subjects/suggestions?detail=1&q=${encodeURIComponent(query)}`);
-    const data = await resp.json();
-    results = data.details ?? (data.subjects ?? []).map((name: string): SubjectResult => ({name, articles: null}));
-  } catch {
-    results = [];
+  const {subject, owner, section} = parseQuery(query);
+  // "Subject/owner" only when the text before "/" is a subject and, once something follows the
+  // "/", an author of it: "AC/DC" or "TCP/IP" are titles (review #10, CI review #6)
+  const data = owner !== null && subject ? await fetchArticles(subject) : null;
+  if (session !== s || seq !== s.searchSeq) return;
+  const f = owner?.toLowerCase() ?? '';
+  const authors = data?.articles.filter((a) => a.owner.toLowerCase().includes(f)) ?? [];
+  const exact = data?.articles.find((a) => a.owner.toLowerCase() === f);
+  if (data?.subject && owner !== null && (owner === '' || authors.length || (section !== null && exact))) {
+    const name = data.subject;
+    if (section !== null && exact) {
+      // "[[Apollo 11/Tom66#": its sections
+      const headings = await fetchHeadings(name, exact.owner);
+      if (session !== s || seq !== s.searchSeq) return;
+      s.rows = sectionRows(name, exact.owner, headings, section);
+      s.heading = citationText('sections_in', name, exact.owner);
+      s.hints = 'sections';
+    } else {
+      // "[[Apollo 11/": the whole subject and its articles; a subject whose whole title is the
+      // query ("AC/DC" beside "AC" and its author "DC…") is offered after them
+      const titles = owner ? (await suggestSubjects(query)).filter((r) => r.name.toLowerCase() !== name.toLowerCase()) : [];
+      if (session !== s || seq !== s.searchSeq) return;
+      s.rows = [
+        {kind: 'whole', subject: name},
+        ...authors.map((article): Row => ({kind: 'author', subject: name, article})),
+        ...titles.map((r): Row => ({kind: 'subject', subject: r})),
+      ];
+      s.hints = 'insert';
+    }
+    // a typed owner highlights its first article, after the whole subject; a section list starts on top
+    s.active = s.hints !== 'sections' && s.rows.length > 1 && owner ? 1 : 0;
+    renderRows(s);
+    return;
   }
-  if (session !== s || seq !== s.searchSeq || s.authorsOf) return;
-  s.rows = results.map((subject) => ({kind: 'subject', subject}));
-  if (!results.some((r) => r.name.toLowerCase() === query.toLowerCase()) && !FORBIDDEN_TITLE_CHARS.test(query)) {
-    s.rows.push({kind: 'new', name: query});
+  // the whole query is a title; "Apollo 11#Crew" (a section without an author) searches
+  // "Apollo 11", whose articles → then lists
+  const hash = query.indexOf('#');
+  const title = hash >= 0 && owner === null ? query.slice(0, hash).trim() : query;
+  const results = await suggestSubjects(title);
+  if (session !== s || seq !== s.searchSeq) return;
+  s.rows = results.map((r) => ({kind: 'subject', subject: r}));
+  if (title && !results.some((r) => r.name.toLowerCase() === title.toLowerCase()) && !FORBIDDEN_TITLE_CHARS.test(title)) {
+    s.rows.push({kind: 'new', name: title});
   }
   s.active = 0;
   renderRows(s);
@@ -354,23 +711,29 @@ function scheduleSearch(s: Session): void {
 
 function openSession(s: Session): void {
   const listID = `citation-subject-results-${++listSeq}`;
+  const withField = s.mode === 'field' || isPhoneLayout();
   const el = createElementFromHTML(html`
     <div class="citation-subject-search" aria-label="${citationText('tool_link')}">
-      ${htmlRaw(s.mode === 'field' || isPhoneLayout() ? html`
+      ${htmlRaw(isPhoneLayout() ? html`
         <div class="citation-popover-header citation-subject-header">
           <span class="citation-popover-title">${citationText('tool_link')}</span>
           <button type="button" class="citation-popover-close" aria-label="${citationText('close')}">${htmlRaw(svg('octicon-x', 16))}</button>
         </div>
-        <label class="citation-text-input citation-subject-field">
-          <span class="citation-text-input-box">${htmlRaw(svg('octicon-search', 16))}<input type="search" placeholder="${citationText('search_subjects')}" value="${s.query}"></span>
+      ` : '')}
+      ${htmlRaw(withField ? html`
+        <label class="citation-subject-field">
+          <span class="citation-subject-field-box">${htmlRaw(svg('octicon-search', 16))}<input type="search" placeholder="${citationText('search_subjects')}…" value="${s.query}" aria-label="${citationText('search_subjects')}"></span>
         </label>
       ` : '')}
+      <div class="citation-subject-heading" hidden></div>
       <div class="citation-subject-results" id="${listID}" role="listbox" aria-label="${citationText('tool_link')}"></div>
+      <div class="citation-subject-hints"></div>
     </div>
   `);
   s.popover = openPopover(el, caretRect(currentView(s.editor)), () => {
     // closed from outside (a click, Escape, another tool): the list is gone
     setComboboxState(s, false);
+    s.side?.el.remove();
     if (session === s) {
       clearTimeout(searchTimer);
       session = null;
@@ -389,28 +752,43 @@ function openSession(s: Session): void {
     }
     field.addEventListener('input', () => {
       s.query = field.value;
-      s.authorsOf = null;
       scheduleSearch(s);
     });
     field.addEventListener('keydown', (e) => handleKey(s, e));
     field.addEventListener('paste', () => {
       s.urlReady = true;
     });
-    setTimeout(() => field.focus(), 0);
+    field.focus();
   }
   renderRows(s);
-  if (s.query) scheduleSearch(s);
+  // the toolbar's list, empty, shows the recent subjects at once
+  if (s.query || s.mode === 'field') scheduleSearch(s);
 }
 
-// handleKey handles the list's keys; it returns whether the key was used.
+// ---------- keys ----------
+
+function moveActive(count: number, active: number, down: boolean): number {
+  return (active + (down ? 1 : count - 1)) % count;
+}
+
+// handleKey handles the lists' keys; it returns whether the key was used.
 function handleKey(s: Session, e: KeyboardEvent): boolean {
   if (!s.popover) return false;
-  const count = s.rows.length;
+  if (caretLeftBrackets(s)) {
+    // the caret moved out of the query: the key is the editor's
+    endSession();
+    return false;
+  }
+  const side = s.focus === 'side' ? s.side : null;
+  const rows = side ? side.rows : s.rows;
+  const active = side ? side.active : s.active;
+  const row = rows[active];
   switch (e.key) {
     case 'ArrowDown':
     case 'ArrowUp':
-      if (!count) return false;
-      s.active = (s.active + (e.key === 'ArrowDown' ? 1 : count - 1)) % count;
+      if (!rows.length) return false;
+      if (side) side.active = moveActive(rows.length, active, e.key === 'ArrowDown');
+      else s.active = moveActive(rows.length, active, e.key === 'ArrowDown');
       renderRows(s);
       break;
     case 'Enter': {
@@ -418,33 +796,45 @@ function handleKey(s: Session, e: KeyboardEvent): boolean {
       // offer to cite it
       const q = s.query.trim();
       const u = parseHttpURL(q);
-      if (u && !internalSubjectOfURL(q) && u.origin !== window.location.origin) {
+      if (!side && u && !internalSubjectOfURL(q) && u.origin !== window.location.origin) {
         s.urlReady = true;
         clearTimeout(searchTimer);
         search(s);
         break;
       }
-      if (!count) return false;
-      chooseRow(s, s.rows[s.active]);
+      if (!row) return false;
+      chooseRow(s, row);
       break;
     }
+    case 'ArrowRight':
     case 'Tab': {
-      const row = s.rows[s.active];
-      if (e.shiftKey && s.authorsOf) {
-        showSubjects(s);
-      } else if (row?.kind === 'subject' && row.subject.articles !== 0) {
-        showAuthors(s, row.subject.name);
+      if (e.key === 'Tab' && e.shiftKey) {
+        if (!s.side) return false;
+        closeSide(s);
+        break;
+      }
+      // → opens the subject's articles beside the list, or an article's sections
+      if (!side && row?.kind === 'subject' && row.subject.articles !== 0) {
+        showArticlesSide(s, row.subject.name, false);
+      } else if (side && row?.kind === 'author') {
+        showSectionsSide(s, row.subject, row.article.owner);
+      } else if (!side && row?.kind === 'author') {
+        showSectionsSide(s, row.subject, row.article.owner);
       } else {
         return false;
       }
       break;
     }
     case 'ArrowLeft':
-      if (!s.authorsOf) return false;
-      showSubjects(s);
+      if (!s.side) return false;
+      if (s.side.kind === 'sections' && s.rows[s.active]?.kind === 'subject') {
+        showArticlesSide(s, s.side.subject, false);
+      } else {
+        closeSide(s);
+      }
       break;
     case 'Escape':
-      // close the list and leave the text as plain words: drop the "[["
+      // close everything and leave the text as plain words: drop the "[["
       if (s.mode === 'brackets' || s.fromBrackets) {
         const view = currentView(s.editor);
         const text = view.state.doc.textBetween(s.start, Math.min(s.start + 2, view.state.doc.content.size));
@@ -477,34 +867,41 @@ function onEditorInput(editor: ToolsEditor): void {
   const start = view.state.selection.from - m[0].length;
   if (!session || session.editor !== editor || session.start !== start) {
     endSession();
-    session = {editor, mode: 'brackets', start, from: start, to: start, label: '', query: m[1], rows: [], active: 0, authorsOf: null, popover: null, searchSeq: 0};
+    session = newSession(editor, 'brackets', start, start, start, '', m[1]);
     openSession(session);
     return;
   }
   if (session.query !== m[1]) {
     session.query = m[1];
-    session.authorsOf = null;
-    session.popover?.el.classList.remove('is-authors');
     scheduleSearch(session);
   }
   session.popover?.reposition(caretRect(view));
+  positionSide(session);
 }
 
-// openSubjectLinkTool is the toolbar button: it searches for the selected text, or starts a
-// "[[" at the caret.
+function newSession(editor: ToolsEditor, mode: Session['mode'], start: number, from: number, to: number, label: string, query: string): Session {
+  return {editor, mode, start, from, to, label, query, rows: [], active: 0, heading: '', hints: 'subjects', side: null, focus: 'main', popover: null, searchSeq: 0};
+}
+
+// openSubjectLinkToolForRange opens the list with a search box to link [from, to) with the
+// label: the toolbar button on a selection, and "Change" on a link (link-card.ts).
+export function openSubjectLinkToolForRange(editor: ToolsEditor, from: number, to: number, label: string, query: string): void {
+  closePopover();
+  endSession();
+  session = newSession(editor, 'field', from, from, to, label, query);
+  session.urlReady = Boolean(parseHttpURL(query));
+  openSession(session);
+}
+
+// openSubjectLinkTool is the toolbar button: it searches for the selected text, or opens the
+// list with its search box (and the subjects linked recently) at the caret.
 export function openSubjectLinkTool(editor: ToolsEditor): void {
   closePopover();
   const view = currentView(editor);
   const {from, to} = view.state.selection;
-  if (to > from) {
-    const label = view.state.doc.textBetween(from, to, ' ');
-    session = {editor, mode: 'field', start: from, from, to, label, query: label, rows: [], active: 0, authorsOf: null, popover: null, searchSeq: 0, urlReady: Boolean(parseHttpURL(label))};
-    openSession(session);
-    return;
-  }
+  const label = to > from ? view.state.doc.textBetween(from, to, ' ') : '';
   focusEditor(editor);
-  view.dispatch(view.state.tr.insertText('[[', from, to));
-  onEditorInput(editor);
+  openSubjectLinkToolForRange(editor, from, to, label, label);
 }
 
 // installSubjectLinkTool follows the editor's typing and keys for the "[[" list.
@@ -519,5 +916,11 @@ export function installSubjectLinkTool(editor: ToolsEditor, container: HTMLEleme
   container.addEventListener('paste', () => {
     if (session?.editor === editor && session.mode === 'brackets') session.urlReady = true;
   }, true);
+  // the caret left the "[[" query (←, →, Home, a click): the list closes, the text stays
+  const checkCaret = () => setTimeout(() => {
+    if (session?.editor === editor && caretLeftBrackets(session)) endSession();
+  }, 0);
+  container.addEventListener('keyup', checkCaret);
+  container.addEventListener('mouseup', checkCaret);
   editor.on('changeMode', () => endSession());
 }

@@ -9,6 +9,7 @@ import giteaExclamation from '../../public/assets/img/svg/gitea-exclamation.svg'
 import octiconAlert from '../../public/assets/img/svg/octicon-alert.svg';
 import octiconArchive from '../../public/assets/img/svg/octicon-archive.svg';
 import octiconArrowSwitch from '../../public/assets/img/svg/octicon-arrow-switch.svg';
+import octiconBeaker from '../../public/assets/img/svg/octicon-beaker.svg';
 import octiconBlocked from '../../public/assets/img/svg/octicon-blocked.svg';
 import octiconBold from '../../public/assets/img/svg/octicon-bold.svg';
 import octiconBook from '../../public/assets/img/svg/octicon-book.svg';
@@ -23,6 +24,7 @@ import octiconCode from '../../public/assets/img/svg/octicon-code.svg';
 import octiconColumns from '../../public/assets/img/svg/octicon-columns.svg';
 import octiconCopy from '../../public/assets/img/svg/octicon-copy.svg';
 import octiconCrossReference from '../../public/assets/img/svg/octicon-cross-reference.svg';
+import octiconDash from '../../public/assets/img/svg/octicon-dash.svg';
 import octiconDiffAdded from '../../public/assets/img/svg/octicon-diff-added.svg';
 import octiconDiffModified from '../../public/assets/img/svg/octicon-diff-modified.svg';
 import octiconDiffRemoved from '../../public/assets/img/svg/octicon-diff-removed.svg';
@@ -88,6 +90,7 @@ import octiconTrash from '../../public/assets/img/svg/octicon-trash.svg';
 import octiconTriangleDown from '../../public/assets/img/svg/octicon-triangle-down.svg';
 import octiconX from '../../public/assets/img/svg/octicon-x.svg';
 import octiconXCircleFill from '../../public/assets/img/svg/octicon-x-circle-fill.svg';
+import octiconZap from '../../public/assets/img/svg/octicon-zap.svg';
 
 const svgs = {
   'forkana-atom': forkanaAtom,
@@ -98,6 +101,7 @@ const svgs = {
   'octicon-alert': octiconAlert,
   'octicon-archive': octiconArchive,
   'octicon-arrow-switch': octiconArrowSwitch,
+  'octicon-beaker': octiconBeaker,
   'octicon-blocked': octiconBlocked,
   'octicon-bold': octiconBold,
   'octicon-book': octiconBook,
@@ -112,6 +116,7 @@ const svgs = {
   'octicon-columns': octiconColumns,
   'octicon-copy': octiconCopy,
   'octicon-cross-reference': octiconCrossReference,
+  'octicon-dash': octiconDash,
   'octicon-diff-added': octiconDiffAdded,
   'octicon-diff-modified': octiconDiffModified,
   'octicon-diff-removed': octiconDiffRemoved,
@@ -177,6 +182,7 @@ const svgs = {
   'octicon-triangle-down': octiconTriangleDown,
   'octicon-x': octiconX,
   'octicon-x-circle-fill': octiconXCircleFill,
+  'octicon-zap': octiconZap,
 };
 
 export type SvgName = keyof typeof svgs;

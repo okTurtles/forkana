@@ -10,6 +10,7 @@ import (
 
 	"code.gitea.io/gitea/models/db"
 	repo_model "code.gitea.io/gitea/models/repo"
+	"code.gitea.io/gitea/modules/log"
 	"code.gitea.io/gitea/services/context"
 )
 
@@ -104,9 +105,13 @@ type subjectSuggestionDetail struct {
 	Articles int64  `json:"articles"`
 }
 
-// subjectArticle is an article listed by SubjectArticles.
+// subjectArticle is an article listed by SubjectArticles: its owner, when it was last updated
+// (unix seconds; of the article the link and the count are of, CI review #13) and, for the
+// first articles with "detail=1" (3) or "detail=all" (10), how many sources it cites (#158, Figma "Subject article submenu" 7017:81035: "14 sources · updated 3 days ago").
 type subjectArticle struct {
-	Owner string `json:"owner"`
+	Owner   string `json:"owner"`
+	Updated int64  `json:"updated"`
+	Sources *int   `json:"sources,omitempty"`
 }
 
 // SubjectArticles returns, as JSON, the owners of the articles of the "subject" a reader can
@@ -129,14 +134,32 @@ func SubjectArticles(ctx *context.Context) {
 		ctx.ServerError("GetSubjectByName", err)
 		return
 	}
-	owners, err := repo_model.FindReadableArticleOwners(ctx, subject.ID, ctx.Doer)
+	found, err := repo_model.FindReadableArticles(ctx, subject.ID, ctx.Doer)
 	if err != nil {
-		ctx.ServerError("FindReadableArticleOwners", err)
+		ctx.ServerError("FindReadableArticles", err)
 		return
 	}
-	articles := make([]subjectArticle, len(owners))
-	for i, owner := range owners {
-		articles[i] = subjectArticle{Owner: owner}
+	sourcesLimit := 0
+	switch ctx.FormString("detail") {
+	case "1", "true":
+		sourcesLimit = articleSourcesShown
+	case "all":
+		sourcesLimit = articleSourcesAll
+	}
+	articles := make([]subjectArticle, len(found))
+	for i, a := range found {
+		articles[i] = subjectArticle{Owner: a.OwnerName, Updated: int64(a.UpdatedUnix)}
+		if i < sourcesLimit {
+			// the count is an extra: an article that can't be read (a repository missing on disk)
+			// leaves it out rather than failing the list (review #3)
+			_, content, ok, err := readArticleReadme(ctx, subject.Name, a.OwnerName)
+			if err != nil {
+				log.Warn("SubjectArticles: sources of %s/%s: %v", subject.Name, a.OwnerName, err)
+			} else if ok {
+				n := countCitedSources(content)
+				articles[i].Sources = &n
+			}
+		}
 	}
 	ctx.JSON(http.StatusOK, map[string]any{"subject": subject.Name, "articles": articles})
 }
