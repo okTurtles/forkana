@@ -1,6 +1,5 @@
 import {registerGlobalEventFunc} from '../modules/observer.ts';
 import {GET, POST} from '../modules/fetch.ts';
-import {showErrorToast} from '../modules/toast.ts';
 import {reportMessages, t, type ReportMessageKey} from './article-report-i18n.ts';
 
 /* #539: the report form of an article (custom/templates/shared/repo/report_dialog.tmpl),
@@ -100,6 +99,7 @@ class ReportDialog {
   selectText: HTMLElement;
   partsList: HTMLUListElement;
   partError: HTMLElement;
+  sendError: HTMLElement;
   reasonsBox: HTMLElement;
   submit: HTMLButtonElement;
   data: ReportFormData | null = null;
@@ -115,8 +115,9 @@ class ReportDialog {
     this.form = role(dialog, 'article-report-form');
     this.select = role(dialog, 'article-report-select');
     this.selectText = role(dialog, 'article-report-select-text');
-    this.partsList = role(dialog, 'article-report-parts');
+    this.partsList = role(dialog, 'article-report-part-list');
     this.partError = role(dialog, 'article-report-part-error');
+    this.sendError = role(dialog, 'article-report-send-error');
     this.reasonsBox = role(dialog, 'article-report-reasons');
     this.submit = role(dialog, 'article-report-submit');
     this.bind();
@@ -179,7 +180,12 @@ class ReportDialog {
     if (this.dialog.open) return;
     this.reset();
     this.dialog.showModal();
+    // the form starts on its first field, once it is available (the parts are loaded)
+    const start = document.activeElement;
     await this.load();
+    if (this.dialog.open && !this.select.disabled && (document.activeElement === start || !this.dialog.contains(document.activeElement))) {
+      this.select.focus();
+    }
   }
 
   // close closes the form, unless the report is being sent: it stays open until the answer
@@ -196,6 +202,7 @@ class ReportDialog {
     this.selectText.textContent = t('moderation.report.part_placeholder');
     this.selectText.setAttribute('data-empty', 'true');
     this.showPartError(false);
+    this.showSendError('');
     this.closeParts(false);
     for (const reason of this.reasonsBox.querySelectorAll<HTMLElement>('.article-report-reason')) {
       reason.querySelector<HTMLInputElement>('.article-report-checkbox').checked = false;
@@ -205,6 +212,7 @@ class ReportDialog {
     }
     this.updateSubmit();
     this.renderParts();
+    this.select.disabled = !this.data;
     this.form.scrollTop = 0;
     role(this.dialog, 'article-report-body').scrollTop = 0;
   }
@@ -220,6 +228,7 @@ class ReportDialog {
         this.data = await resp.json();
         this.renderReasons();
         this.renderParts();
+        this.select.disabled = false;
       } catch {
         if (status) status.textContent = t('moderation.report.load_failed');
       } finally {
@@ -279,13 +288,13 @@ class ReportDialog {
     for (const [index, part] of parts.entries()) {
       if (part.kind === 'whole' && index > 0) {
         const divider = document.createElement('li');
-        divider.className = 'article-report-parts-divider';
+        divider.className = 'article-report-part-list-divider';
         divider.setAttribute('role', 'presentation');
         divider.setAttribute('aria-hidden', 'true');
         items.push(divider);
       }
       const item = document.createElement('li');
-      item.className = 'article-report-parts-item';
+      item.className = 'article-report-part-list-item';
       item.id = `article-report-part-${index}`;
       item.setAttribute('role', 'option');
       item.setAttribute('data-index', String(index));
@@ -367,6 +376,12 @@ class ReportDialog {
     else this.select.removeAttribute('aria-describedby');
   }
 
+  // showSendError says why the report couldn't be sent ('' hides it)
+  showSendError(message: string) {
+    this.sendError.hidden = !message;
+    this.sendError.querySelector('span').textContent = message;
+  }
+
   showExplanationError(reason: HTMLElement, show: boolean) {
     const error = reason.querySelector<HTMLElement>('.article-report-validation');
     const hint = reason.querySelector<HTMLElement>('.article-report-explanation-caption');
@@ -419,6 +434,7 @@ class ReportDialog {
     }
 
     const generation = this.generation;
+    this.showSendError('');
     this.sending = true;
     this.updateSubmit();
     this.submit.setAttribute('aria-busy', 'true');
@@ -432,7 +448,7 @@ class ReportDialog {
         try {
           message = (await resp.json()).errorMessage || message;
         } catch {}
-        showErrorToast(t('moderation.report.submit_failed', message));
+        this.showSendError(t('moderation.report.submit_failed', message));
         return;
       }
       const result: ReportResponse = await resp.json();
@@ -442,7 +458,7 @@ class ReportDialog {
     } catch (err) {
       // a network error: the same client token is sent again on the next try
       if (generation !== this.generation) return;
-      showErrorToast(t('moderation.report.submit_failed', err instanceof Error ? err.message : String(err)));
+      this.showSendError(t('moderation.report.submit_failed', err instanceof Error ? err.message : String(err)));
     } finally {
       // (an answer to an earlier opening leaves the form of this one alone)
       if (generation === this.generation) {
@@ -464,8 +480,7 @@ const dialogs = new WeakMap<HTMLDialogElement, ReportDialog>();
 
 export function initArticleReport() {
   registerGlobalEventFunc('click', 'onArticleReportOpen', (item: HTMLElement) => {
-    const dialog = item.closest('.article-tabs-trailing')?.querySelector<HTMLDialogElement>('dialog[data-role="article-report"]') ??
-      document.querySelector<HTMLDialogElement>('dialog[data-role="article-report"]');
+    const dialog = item.closest('.article-tabs-trailing')?.querySelector<HTMLDialogElement>('dialog[data-role="article-report"]');
     if (!dialog) return;
     let report = dialogs.get(dialog);
     if (!report) {

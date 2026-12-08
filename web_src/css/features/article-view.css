@@ -365,8 +365,13 @@
 
 #article-tabs .ui.dropdown.article-more-dropdown > .menu > .item.article-more-report:not([aria-disabled="true"]):hover,
 #article-tabs .ui.dropdown.article-more-dropdown > .menu > .item.article-more-report:not([aria-disabled="true"]).selected {
-  color: var(--color-red);
   text-decoration: underline;
+}
+
+#article-tabs .ui.dropdown.article-more-dropdown > .menu > .item.article-more-report:focus-visible {
+  outline: 2px solid var(--color-button-focus-ring);
+  outline-offset: 2px;
+  border-radius: 2px;
 }
 
 #article-tabs .article-more-report .svg {

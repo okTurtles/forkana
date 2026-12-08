@@ -87,17 +87,29 @@ dialog.article-report::backdrop {
   border-radius: 6px;
   background: transparent;
   color: var(--color-muted-text);
-  cursor: pointer;
 }
 
-.article-report-close:hover {
+.article-report-close:hover:not(:disabled) {
   background: var(--color-button-hover);
   color: var(--color-text-primary);
 }
 
+/* (Cancel and close are unavailable while a report is being sent: the unavailable
+   colours of .forkana-btn-unavailable, #818b98 with a #818b98 10% border) */
+.article-report-close:disabled {
+  color: var(--color-button-text-disabled);
+  cursor: default;
+}
+
+.forkana-btn.forkana-btn-secondary.article-report-cancel:disabled {
+  border-color: var(--color-button-border-disabled);
+  box-shadow: none;
+  color: var(--color-button-text-disabled);
+  cursor: default;
+}
+
 .article-report-close:focus-visible,
-.article-report-part-back:focus-visible,
-.article-report-select:focus-visible {
+.article-report-part-back:focus-visible {
   outline: 2px solid var(--color-button-focus-ring);
   outline-offset: -2px;
 }
@@ -153,36 +165,17 @@ dialog.article-report::backdrop {
   display: none;
 }
 
-/* "Select · Which part" 8703:27742: 32px, #f6f8fa, a 1px #d1d9e0 border, 6px corners,
-   6px 12px, the secondary button's 0 1px #1f2328 4% shadow; its choice Inter 600 14/20
-   #25292e ("Choose a section" in #59636e until one is made, 8328:95228), the 16px
-   triangle-down #59636e at the end */
-.article-report-select {
-  display: flex;
-  align-items: center;
+/* "Select · Which part" 8703:27742: the medium secondary button (.forkana-btn-secondary:
+   32px, #f6f8fa, a 1px #d1d9e0 border, 6px corners, 6px 12px, Inter 600 14/20 #25292e)
+   across the form, its choice at the start ("Choose a section" in #59636e until one is
+   made, 8328:95228) and the 16px triangle-down #59636e at the end */
+.forkana-btn.article-report-select {
   justify-content: space-between;
-  gap: 8px;
   width: 100%;
-  height: 32px;
-  padding: 0 11px;
-  border: 1px solid var(--color-border-light);
-  border-radius: 6px;
-  background: var(--color-button-secondary-bg);
-  box-shadow: 0 1px 0 #1f23280a;
-  font-family: inherit;
-  font-size: 14px;
-  line-height: 20px;
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-button-text);
   text-align: left;
-  cursor: pointer;
 }
 
-.article-report-select:hover {
-  background: var(--color-button-secondary-hover-bg);
-}
-
-.article-report-select.is-invalid {
+.forkana-btn.forkana-btn-secondary.article-report-select.is-invalid {
   border-color: var(--color-red);
 }
 
@@ -203,7 +196,7 @@ dialog.article-report::backdrop {
 }
 
 .article-report-select-chevron {
-  display: none !important;
+  display: none;
 }
 
 /* the menu (Menu / Which part (open) 8705:29087): 4px under the field and as wide, white,
@@ -211,7 +204,7 @@ dialog.article-report::backdrop {
    ring); its items (ActionList.Item 8705:29088) 32px, 6px 8px, 6px corners, Inter 400 14/20
    #1f2328, #818b98 10% under the pointer (8705:29089); "The whole article" after a 16px
    divider (ActionList.Divider 8705:29090) whose #d1d9e0 70% rule spans the menu */
-.article-report-parts {
+.article-report-part-list {
   position: absolute;
   top: calc(100% + 4px);
   right: 0;
@@ -229,11 +222,11 @@ dialog.article-report::backdrop {
     0 0 0 1px color-mix(in srgb, var(--color-border-light) 50%, transparent);
 }
 
-.article-report-parts:focus {
+.article-report-part-list:focus {
   outline: none;
 }
 
-.article-report-parts-item {
+.article-report-part-list-item {
   min-height: 32px;
   padding: 6px 8px;
   border-radius: 6px;
@@ -245,17 +238,17 @@ dialog.article-report::backdrop {
   cursor: pointer;
 }
 
-.article-report-parts-item:focus {
+.article-report-part-list-item:focus {
   outline: none;
 }
 
 /* (the item the keyboard is on looks like the one under the pointer) */
-.article-report-parts-item:hover,
-.article-report-parts-item:focus-visible {
+.article-report-part-list-item:hover,
+.article-report-part-list-item:focus-visible {
   background: color-mix(in srgb, var(--color-radio-border) 10%, transparent);
 }
 
-.article-report-parts-divider {
+.article-report-part-list-divider {
   height: 1px;
   margin: 8px -8px 7px;
   background: color-mix(in srgb, var(--color-border-light) 70%, transparent);
@@ -275,7 +268,9 @@ dialog.article-report::backdrop {
 }
 
 .article-report-reasons {
-  display: contents;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .article-report-status {
@@ -371,13 +366,11 @@ dialog.article-report::backdrop {
   width: 100%;
   height: 62px;
   min-height: 62px;
-  margin: 0;
   padding: 4px 7px;
   border: 1px solid var(--color-border-light);
   border-radius: 6px;
   background: var(--color-surface);
   box-shadow: inset 0 1px 0 #1f23280a;
-  font-family: inherit;
   font-size: 14px;
   line-height: 20px;
   color: var(--color-text-primary);
@@ -425,6 +418,18 @@ dialog.article-report::backdrop {
   flex-shrink: 0;
 }
 
+/* a failed send, between the body and the footer */
+.article-report-send-error {
+  flex-shrink: 0;
+  padding: 8px 20px;
+}
+
+@media (max-width: 767.98px) {
+  .article-report-send-error {
+    padding: 8px 16px;
+  }
+}
+
 /* the footer (8703:27781): #f6f8fa, 12px 20px, a #d1d9e0 70% rule above it; the note
    (8703:27782, 324px: a 16px info-24 #59636e 8px from Inter 400 12/16 #59636e) at its
    start, Cancel and Report article at its end, 8px apart */
@@ -464,13 +469,9 @@ dialog.article-report::backdrop {
   gap: 8px;
 }
 
-/* Report article (8703:27787): the secondary button with a #d1242f flag and label; while
-   nothing is ticked (8159:722) without its border, the flag and label at 50% */
-.forkana-btn.forkana-btn-secondary.article-report-submit,
-.forkana-btn.forkana-btn-secondary.article-report-submit:hover {
-  color: var(--color-danger-fg);
-}
-
+/* Report article (8703:27787): the secondary button with a #d1242f flag and label
+   (.forkana-btn-danger-text); while nothing is ticked (8159:722) without its border, the
+   flag and label at 50% */
 .forkana-btn.forkana-btn-secondary.article-report-submit:disabled {
   border-color: transparent;
   background: var(--color-button-secondary-bg);
@@ -518,17 +519,17 @@ dialog.article-report::backdrop {
     padding: 16px;
   }
 
-  .article-report-select {
-    height: 40px;
-    padding: 0 15px;
+  .forkana-btn.article-report-select {
+    --btn-height: 40px;
+    --btn-pad-x: 15px;
   }
 
   .article-report-select-caret {
-    display: none !important;
+    display: none;
   }
 
   .article-report-select-chevron {
-    display: inline-block !important;
+    display: inline-block;
   }
 
   .article-report-reason {
@@ -587,8 +588,8 @@ dialog.article-report::backdrop {
   .article-report.is-choosing-part .article-report-header,
   .article-report.is-choosing-part .article-report-footer,
   .article-report.is-choosing-part .article-report-body > :not(.article-report-part),
-  .article-report.is-choosing-part .article-report-part > :not(.article-report-part-header, .article-report-parts) {
-    display: none !important;
+  .article-report.is-choosing-part .article-report-part > :not(.article-report-part-header, .article-report-part-list) {
+    display: none;
   }
 
   .article-report.is-choosing-part .article-report-body {
@@ -616,14 +617,14 @@ dialog.article-report::backdrop {
     color: var(--color-text-primary);
   }
 
-  .article-report.is-choosing-part .article-report-parts {
+  .article-report.is-choosing-part .article-report-part-list {
     position: static;
     max-height: none;
     border-radius: 0;
     box-shadow: none;
   }
 
-  .article-report.is-choosing-part .article-report-parts-item {
+  .article-report.is-choosing-part .article-report-part-list-item {
     min-height: 48px;
     padding: 14px 8px;
   }

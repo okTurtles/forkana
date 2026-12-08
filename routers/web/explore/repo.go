@@ -565,6 +565,10 @@ func RenderRepositoryHistory(ctx *context.Context) {
 	if ctx.Doer == nil {
 		setArticleSignInLinks(ctx)
 	}
+	// The "…" menu's Report opens the report form (#539) only while moderation is on; it is
+	// otherwise shown, unavailable. (Set before the returns below, for every frame the
+	// article section renders in.)
+	ctx.Data["ModerationEnabled"] = setting.Moderation.Enabled
 
 	// Set up basic repository data
 	title := ctx.Locale.TrString("repo.history_page_title", ctx.Repo.Repository.Owner.Name+"/"+ctx.Repo.Repository.Name)
@@ -897,10 +901,6 @@ func prepareArticleView(ctx *context.Context, gitRepo *git.Repository, entries [
 	// routes load the base repository (not the subject page's article selection), and it
 	// is only a line of the page, so a failed lookup is logged and the line left out.
 	loadArticleBaseRepo(ctx)
-
-	// The "…" menu's Report opens the report form (#539) only while moderation is on; it is
-	// otherwise shown, unavailable.
-	ctx.Data["ModerationEnabled"] = setting.Moderation.Enabled
 
 	// The "…" menu only offers Settings to the article owner and the delegates managing
 	// its collaborators (#477), so both must be known in every mode (edit mode refines

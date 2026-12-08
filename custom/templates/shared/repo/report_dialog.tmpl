@@ -76,14 +76,14 @@
 					<button type="button" class="article-report-part-back" data-role="article-report-part-back" aria-label="{{ctx.Locale.Tr "moderation.report.part_back"}}">
 						{{svg "octicon-chevron-left" 24}}
 					</button>
-					<span class="article-report-part-header-title">{{ctx.Locale.Tr "moderation.report.part_label"}}</span>
+					<span>{{ctx.Locale.Tr "moderation.report.part_label"}}</span>
 				</div>
 				<p class="article-report-label" id="article-report-part-label">
 					<strong>{{ctx.Locale.Tr "moderation.report.part_label"}}</strong>
 					<span>{{ctx.Locale.Tr "moderation.report.part_hint"}}</span>
 				</p>
-				<button type="button" class="article-report-select" data-role="article-report-select"
-					aria-haspopup="listbox" aria-expanded="false" aria-controls="article-report-parts"
+				<button type="button" class="forkana-btn forkana-btn-secondary article-report-select" data-role="article-report-select"
+					aria-haspopup="listbox" aria-expanded="false" aria-controls="article-report-part-list"
 					aria-labelledby="article-report-part-label article-report-select-text">
 					<span class="article-report-select-text" id="article-report-select-text" data-role="article-report-select-text" data-empty="true">{{ctx.Locale.Tr "moderation.report.part_placeholder"}}</span>
 					{{svg "octicon-triangle-down" 16 "article-report-select-caret"}}
@@ -92,7 +92,7 @@
 				<div class="article-report-validation" id="article-report-part-error" data-role="article-report-part-error" hidden>
 					{{svg "octicon-alert-fill" 12}}<span>{{ctx.Locale.Tr "moderation.report.part_missing"}}</span>
 				</div>
-				<ul class="article-report-parts" id="article-report-parts" data-role="article-report-parts" role="listbox"
+				<ul class="article-report-part-list" id="article-report-part-list" data-role="article-report-part-list" role="listbox"
 					aria-labelledby="article-report-part-label" tabindex="-1" hidden></ul>
 			</div>
 			<p class="article-report-label">
@@ -108,6 +108,10 @@
 		     that often-dismissed reports can limit reporting (on a phone, until a reason is
 		     ticked, "Tick at least one reason to report.", 8159:766), Cancel and Report
 		     article, unavailable until a reason is ticked (8159:722) */}}
+		{{/* why the report couldn't be sent: in the dialog, as a toast would show under it */}}
+		<div class="article-report-validation article-report-send-error" data-role="article-report-send-error" role="alert" hidden>
+			{{svg "octicon-alert-fill" 12}}<span></span>
+		</div>
 		<div class="article-report-footer">
 			<div class="article-report-note">
 				{{svg "octicon-info" 16}}
@@ -115,8 +119,8 @@
 				<span class="article-report-note-tick">{{ctx.Locale.Tr "moderation.report.tick_hint"}}</span>
 			</div>
 			<div class="article-report-actions">
-				<button type="button" class="forkana-btn forkana-btn-secondary" data-role="article-report-cancel">{{ctx.Locale.Tr "cancel"}}</button>
-				<button type="submit" class="forkana-btn forkana-btn-secondary article-report-submit" data-role="article-report-submit" disabled>
+				<button type="button" class="forkana-btn forkana-btn-secondary article-report-cancel" data-role="article-report-cancel">{{ctx.Locale.Tr "cancel"}}</button>
+				<button type="submit" class="forkana-btn forkana-btn-secondary forkana-btn-danger-text article-report-submit" data-role="article-report-submit" disabled>
 					{{svg "forkana-flag-16" 16}}<span>{{ctx.Locale.Tr "moderation.report.submit"}}</span>
 				</button>
 			</div>

@@ -50,6 +50,9 @@ test.describe('Report an article (#539)', () => {
     await expect(noSource.locator('.article-report-reason-name')).toHaveText('No source');
     await expect(noSource.locator('.article-report-reason-caption')).toHaveText('A factual claim with no source, or with a source nobody can check.');
 
+    // the form starts on its first field
+    await expect(dialog.locator('[data-role="article-report-select"]')).toBeFocused();
+
     // nothing ticked: Report article is unavailable (1.1a 8159:630)
     const submit = dialog.locator('[data-role="article-report-submit"]');
     await expect(submit).toBeDisabled();
@@ -57,10 +60,10 @@ test.describe('Report an article (#539)', () => {
 
     // "Which part?": the heading, then the whole article after a divider (1.1e 8705:28991)
     await dialog.locator('[data-role="article-report-select"]').click();
-    const parts = dialog.locator('[data-role="article-report-parts"]');
+    const parts = dialog.locator('[data-role="article-report-part-list"]');
     await expect(parts).toBeVisible();
     await expect(parts.getByRole('option')).toHaveText(['repo1', 'The whole article']);
-    await expect(parts.locator('.article-report-parts-divider')).toHaveCount(1);
+    await expect(parts.locator('.article-report-part-list-divider')).toHaveCount(1);
     await page.keyboard.press('Escape');
     await expect(parts).toBeHidden();
     await expect(dialog).toBeVisible();
@@ -143,12 +146,20 @@ test.describe('Report an article (#539)', () => {
     await dialog.locator('[data-role="article-report-select"]').click();
     await expect(dialog.locator('.article-report-part-header')).toBeVisible();
     await expect(dialog.locator('.article-report-header')).toBeHidden();
-    await expect(dialog.locator('.article-report-parts-item').first()).toHaveCSS('min-height', '48px');
+    await expect(dialog.locator('.article-report-part-list-item').first()).toHaveCSS('min-height', '48px');
     await dialog.locator('[data-role="article-report-part-back"]').click();
     await expect(dialog.locator('.article-report-header')).toBeVisible();
     await dialog.locator('[data-role="article-report-select"]').click();
     await dialog.getByRole('option', {name: 'The whole article'}).click();
     await expect(dialog.locator('[data-role="article-report-select-text"]')).toHaveText('The whole article');
+
+    // a failed send is said in the dialog (a toast would be under it), and the form stays
+    await dialog.locator('.article-report-reason[data-reason="doxxing"] .article-report-textarea').fill('A home address.');
+    await page.route('**/-/report', (route) => route.fulfill({status: 422, json: {errorMessage: 'a test failure', renderFormat: 'text'}}));
+    await dialog.locator('[data-role="article-report-submit"]').click();
+    await expect(dialog.getByRole('alert')).toHaveText('Your report couldn’t be sent: a test failure');
+    await expect(dialog.locator('[data-role="article-report-submit"]')).toBeEnabled();
+    await page.unroute('**/-/report');
 
     await dialog.locator('[data-role="article-report-cancel"]').click();
     await expect(dialog).toBeHidden();

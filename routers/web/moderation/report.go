@@ -65,8 +65,8 @@ func unprocessable(ctx *context.Context, msg string) {
 	ctx.JSON(http.StatusUnprocessableEntity, map[string]any{"errorMessage": msg, "renderFormat": "text"})
 }
 
-// ReportArticle files a report on the article (POST {article}/-/report). There is no form
-// for it yet: the report modal (feature 1.1) will post here.
+// ReportArticle files a report on the article (POST {article}/-/report). The report form
+// posts here (custom/templates/shared/repo/report_dialog.tmpl, web_src/js/features/article-report.ts).
 func ReportArticle(ctx *context.Context) {
 	var req ReportRequest
 	body, err := io.ReadAll(io.LimitReader(ctx.Req.Body, maxReportBody+1))
