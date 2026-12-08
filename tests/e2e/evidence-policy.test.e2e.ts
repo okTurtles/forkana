@@ -30,7 +30,7 @@ test.describe('Evidence-based policy (#158)', () => {
       await login_user(browser, workerInfo, 'user2');
     });
 
-    test('Submit without the agreement scrolls to it and flashes it; ticked, it submits', async ({browser}, workerInfo) => {
+    test('Submit without the agreement scrolls to it and turns it red until ticked; ticked, it submits', async ({browser}, workerInfo) => {
       const context = await load_logged_in_context(browser, workerInfo, 'user2');
       const page = await context.newPage();
       await page.goto('/article/user2/example-subject?mode=edit');
@@ -56,9 +56,23 @@ test.describe('Evidence-based policy (#158)', () => {
       await expect(box).toHaveClass(/is-missing/);
       await expect(box).toBeInViewport();
       expect(editRequests).toBe(0);
+      // the unticked state (Frame 758532253 7017:67157): #b3261e @8% inside a 1px #cf222e
+      // border; the label keeps its #1f2328 Inter 400 12/20 and its #4e40fa link. It stays.
+      const colors = () => box.evaluate((el) => {
+        const s = getComputedStyle(el);
+        const label = getComputedStyle(el.querySelector('label'));
+        const link = getComputedStyle(el.querySelector('a'));
+        return {bg: s.backgroundColor, border: s.borderTopColor, borderWidth: s.borderTopWidth, text: label.color, size: label.fontSize, weight: label.fontWeight, link: link.color};
+      });
+      const missing = {bg: 'rgba(179, 38, 30, 0.08)', border: 'rgb(207, 34, 46)', borderWidth: '1px', text: 'rgb(31, 35, 40)', size: '12px', weight: '400', link: 'rgb(78, 64, 250)'};
+      expect(await colors()).toEqual(missing);
+      await page.waitForTimeout(1500); // eslint-disable-line playwright/no-wait-for-timeout -- a state, not a flash: still there later
+      expect(await colors()).toEqual(missing);
 
+      // ticked, it is back to its 1px #d1d9e0 @70% border on no fill
       await box.locator('input[type="checkbox"]').check();
       await expect(box).not.toHaveClass(/is-missing/);
+      expect(await colors()).toMatchObject({bg: 'rgba(0, 0, 0, 0)', border: 'color(srgb 0.819608 0.85098 0.878431 / 0.7)'}); // #d1d9e0 @70%
       await page.locator('#submit-changes-button').click();
       await expect.poll(() => editRequests).toBe(1);
       await context.close();

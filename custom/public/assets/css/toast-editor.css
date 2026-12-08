@@ -768,7 +768,7 @@
    editor box in Frame 758532257 7017:80808): a 1px #d1d9e0 @70% border, 8px corners, 12px
    padding; the 16px checkbox 2px down (Checkbox wrapper 2/0) and 8px from the label, Inter
    400 12/20 #1f2328 with its link Inter 600 #4e40fa. Ticked, the box is #4e40fa with 3px
-   corners (_CheckboxInput, modules/checkbox.css). Tried unticked, it flashes red. */
+   corners (_CheckboxInput, modules/checkbox.css). Tried unticked, it turns red (below). */
 .article-evidence-agreement {
   margin-top: 24px;
   padding: 11px;
@@ -799,26 +799,13 @@
   font-weight: var(--font-weight-semibold);
 }
 
+/* Tried unticked (the "Active checkbox" state: Frame 758532253 7017:67157 in "New Article"
+   7017:66985, note 7017:66410): the box stays red until it is ticked, #b3261e @8% inside a
+   1px #cf222e border, same 8px corners and padding. The label, its link and the unticked
+   checkbox keep their look; there is no icon or message. */
 .article-evidence-agreement.is-missing {
-  border-color: var(--color-danger-fg);
-  animation: article-evidence-flash 0.4s ease-in-out 3;
-}
-
-.article-evidence-agreement.is-missing .article-evidence-agreement-label {
-  color: var(--color-danger-fg);
-}
-
-@keyframes article-evidence-flash {
-  50% {
-    background: var(--color-danger-bg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .article-evidence-agreement.is-missing {
-    animation: none;
-    background: var(--color-danger-bg);
-  }
+  border-color: var(--color-red);
+  background: var(--color-evidence-missing-bg);
 }
 
 /* On the one row, the Source editor's Write / Preview tabs (with a tab preview, #469)

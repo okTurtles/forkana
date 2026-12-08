@@ -161,6 +161,7 @@
 
   --color-white: #FFFFFF;
   --color-red: #f85149;
+  --color-evidence-missing-bg: #f8514914; /* the light #b3261e @8%, on the dark red */
   --color-danger-icon: #f85149;
   --color-danger-fg: #f85149;
   --color-danger-bg: #f851491a;
@@ -319,6 +320,7 @@
 
     --color-white: #FFFFFF;
     --color-red: #f85149;
+    --color-evidence-missing-bg: #f8514914;
     --color-danger-icon: #f85149;
     --color-danger-fg: #f85149;
     --color-danger-bg: #f851491a;
