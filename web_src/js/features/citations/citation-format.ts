@@ -269,6 +269,15 @@ const quotedTitleRe = new RegExp(String.raw`^(?:\[${LINKED_QUOTED}\]\(${DEST}\)|
 const emphRe = new RegExp(String.raw`^${EMPH}\.(?: |$)`);
 const bookTitleRe = new RegExp(String.raw`^(?:\[${EMPH}\]\(${DEST}\)|${EMPH})(?: \(([^)]*?) ed\.\))?\.(?: |$)`);
 
+// what "Where in the source" usually starts with: a page, a chapter, a section, a timestamp…
+// It tells a location from the free text before it (a publisher, an Other citation), which the
+// output alone can't (CI review #8).
+const LOCATOR_ALTS = String.raw`pp?\.|§|ch(?:ap(?:ter)?)?\.? |sec(?:tion)?\.? |para(?:graph)?\.? |vol\.|fig(?:ure)?\.? |col\.|loc\.|line |l\. |n\. |\d{1,2}:\d{2}`;
+const LOCATOR = `(?:${LOCATOR_ALTS})`;
+const locatorRe = new RegExp(`^${LOCATOR}`, 'i');
+// a date's text: a period is part of it after a month's abbreviation ("6 Feb. 2008", CI review #11)
+const DATE_CHAR = String.raw`(?:[^.]|(?<=\b[A-Z][a-z]{2,3})\.(?= \d))`;
+
 type Cursor = {rest: string, fields: CitationFields};
 
 function takeAuthors(c: Cursor): boolean {
@@ -309,10 +318,10 @@ function parseWebsite(text: string): CitationFields | null {
   const site = take(c, emphRe);
   if (site) c.fields.site = unescapeMarkdown(site[1]);
   if (!hasAuthors) {
-    const date = take(c, /^((?:(?!Retrieved )[^.])+)\. /);
+    const date = take(c, new RegExp(String.raw`^((?:(?!Retrieved )${DATE_CHAR})+)\. `));
     if (date) c.fields.published = unescapeMarkdown(date[1]);
   }
-  const retrieved = take(c, /^Retrieved ([^.]+)\.(?: |$)/);
+  const retrieved = take(c, new RegExp(String.raw`^Retrieved (${DATE_CHAR}+)\.(?: |$)`));
   if (!retrieved) return null;
   c.fields.retrieved = unescapeMarkdown(retrieved[1]);
   if (c.rest) c.fields.location = unescapeMarkdown(withoutPeriod(c.rest));
@@ -334,8 +343,12 @@ function parseJournal(text: string): CitationFields | null {
   if (!c.rest.startsWith('doi:') && !(!hasAuthors && /^\d{4}\.(?: |$)/.test(c.rest))) {
     const where = take(c, /^([^.]*)\.(?: |$)/);
     if (where) {
-      const w = /^([^\s(:]*)(?: ?\(([^)]*)\))?:? ?(.*)$/.exec(unescapeMarkdown(where[1]));
-      if (w) {
+      const text = unescapeMarkdown(where[1]);
+      const w = /^([^\s(:]*)(?: ?\(([^)]*)\))?:? ?(.*)$/.exec(text);
+      if (/^[^\s(:]*[–,-]/.test(text) && !w?.[2]) {
+        // pages only ("449–458"): a volume is one number (CI review #8)
+        c.fields.pages = text;
+      } else if (w) {
         if (w[1] || w[2]) c.fields.volumeIssue = w[2] ? `${w[1]} / ${w[2]}` : w[1];
         if (w[3]) c.fields.pages = w[3];
       }
@@ -346,8 +359,15 @@ function parseJournal(text: string): CitationFields | null {
     if (year) c.fields.published = year[1];
   }
   const doi = take(c, /^doi:\[((?:[^\]\\]|\\.)*)\]\((?:<[^>]*>|[^)\s]*)\)\.(?: |$)/);
-  if (!doi) return null;
-  c.fields.doi = unescapeMarkdown(doi[1]);
+  if (doi) {
+    c.fields.doi = unescapeMarkdown(doi[1]);
+  } else if (c.fields.url && c.fields.journal) {
+    // a journal article cited by its link: the dialog's "DOI or link" holds it (CI review #9)
+    c.fields.doi = c.fields.url;
+    delete c.fields.url;
+  } else {
+    return null;
+  }
   if (c.rest) c.fields.location = unescapeMarkdown(withoutPeriod(c.rest));
   return c.fields;
 }
@@ -361,16 +381,17 @@ function parseBook(text: string): CitationFields | null {
   c.fields.title = unescapeMarkdown(t[1] ?? t[3]);
   if (t[2] !== undefined) c.fields.link = destination(t[2]);
   if (t[4]) c.fields.edition = unescapeMarkdown(t[4]);
-  // the publisher: up to the year (without authors), the ISBN or the end
-  if (c.rest && !c.rest.startsWith('ISBN ') && !(!hasAuthors && /^\d{4}\./.test(c.rest))) {
-    const publisher = take(c, /^(.*?)\.(?: |$)(?=ISBN |\d{4}\.|$)/);
+  // the publisher: up to the year (without authors), the ISBN, where in the source or the end
+  if (c.rest && !c.rest.startsWith('ISBN ') && !locatorRe.test(c.rest) && !(!hasAuthors && /^\d{4}\./.test(c.rest))) {
+    const publisher = take(c, new RegExp(String.raw`^(.*?)\.(?: |$)(?=ISBN |\d{4}\.|${LOCATOR_ALTS}|$)`, 'i'));
     if (publisher) c.fields.publisher = unescapeMarkdown(publisher[1]);
   }
   if (!hasAuthors) {
     const year = take(c, /^(\d{4})\.(?: |$)/);
     if (year) c.fields.published = year[1];
   }
-  const isbn = take(c, /^ISBN (\S+?)\.(?: |$)/);
+  // an ISBN may be written with spaces (CI review #10)
+  const isbn = take(c, /^ISBN (.+?)\.(?: |$)/);
   if (isbn) c.fields.isbn = unescapeMarkdown(isbn[1]);
   if (c.rest) c.fields.location = unescapeMarkdown(withoutPeriod(c.rest));
   return c.fields;
@@ -389,6 +410,9 @@ function parseOther(text: string): CitationFields {
     if (m[3]) f.location = unescapeMarkdown(withoutPeriod(m[3]));
     return f;
   }
+  // without a link, a last sentence that reads as a location is one (CI review #8)
+  const l = new RegExp(String.raw`^(.*\.) (${LOCATOR}.*)$`, 'i').exec(text);
+  if (l) return {citation: unescapeMarkdown(withoutPeriod(l[1])), location: unescapeMarkdown(withoutPeriod(l[2]))};
   return {citation: unescapeMarkdown(withoutPeriod(text))};
 }
 
@@ -405,7 +429,8 @@ export type ParsedCitation = {
 export function parseCitation(markdown: string): ParsedCitation {
   const text = markdown.trim();
   const attempts: Array<[PickerType, (s: string) => CitationFields | null]> = [];
-  if (/\bdoi:\[/.test(text)) attempts.push(['journal', parseJournal]);
+  // a journal has its DOI, or a linked title and its journal without one (CI review #9)
+  if (/\bdoi:\[/.test(text) || !/\bRetrieved /.test(text)) attempts.push(['journal', parseJournal]);
   if (/\bRetrieved [^.]+\./.test(text)) attempts.push(['website', parseWebsite]);
   attempts.push(['book', parseBook], ['other', parseOther]);
   for (const [type, parse] of attempts) {
@@ -420,7 +445,8 @@ export function parseCitation(markdown: string): ParsedCitation {
 // text stays the writer's Markdown (links, emphasis), and the link and where in the source
 // are added as formatCitation adds them (review #7). Unchanged, it is the text as it was.
 export function formatHandWrittenCitation(f: CitationFields): string {
-  const parts = [(f.citation ?? '').replace(/\s+/g, ' ').trim()];
+  // as written: only trimmed (two spaces in inline code are content, CI review #1)
+  const parts = [(f.citation ?? '').trim()];
   const link = (f.link ?? '').trim();
   if (parseHttpURL(link)) parts.push(`<${link.replace(/[<>\s]/g, encodeURIComponent)}>`);
   if (f.location?.trim()) parts.push(sentence(escapeMarkdownText(f.location)));

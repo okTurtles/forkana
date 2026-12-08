@@ -201,7 +201,8 @@ async function showCard(editor: ToolsEditor, found: InternalLink): Promise<void>
   el.querySelector('[data-action="change"]').addEventListener('click', () => {
     closeCard();
     const l = current();
-    if (l) openSubjectLinkToolForRange(editor, l.from, l.to, l.label, l.subject);
+    // the Source editor's label is Markdown: insertLink escapes it again (CI review #4)
+    if (l) openSubjectLinkToolForRange(editor, l.from, l.to, editor.isMarkdownMode() ? l.label.replace(/\\(.)/g, '$1') : l.label, l.subject);
   });
   el.querySelector('[data-action="remove"]')?.addEventListener('click', () => {
     closeCard();

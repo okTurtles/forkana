@@ -77,6 +77,19 @@ func TestCitationEditorEndpoints(t *testing.T) {
 				assert.Equal(t, 0, *parsed.Articles[0].Sources)
 			}
 		}
+		// "See all" asks with detail=all, and gets the counts too (CI review #14)
+		resp = MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/articles?detail=all&subject=example-subject"), http.StatusOK)
+		DecodeJSON(t, resp, &parsed)
+		if assert.Len(t, parsed.Articles, 1) {
+			assert.NotNil(t, parsed.Articles[0].Sources)
+		}
+		// without detail, no git read and no count
+		resp = MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/articles?subject=example-subject"), http.StatusOK)
+		parsed.Articles = nil
+		DecodeJSON(t, resp, &parsed)
+		if assert.Len(t, parsed.Articles, 1) {
+			assert.Nil(t, parsed.Articles[0].Sources)
+		}
 	})
 
 	t.Run("AnArticleMissingOnDiskLeavesItsCountOut", func(t *testing.T) {

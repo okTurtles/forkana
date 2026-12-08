@@ -47,6 +47,7 @@ type Side = {
   rows: Row[],
   active: number,
   all: boolean, // every article, not only the first ones
+  loading: boolean, // its rows are being fetched
   el: HTMLElement,
 };
 
@@ -156,16 +157,25 @@ function rememberSubject(subject: SubjectResult): void {
 const articlesCache = new Map<string, Promise<{subject: string, articles: ArticleInfo[]}>>();
 const headingsCache = new Map<string, Promise<Heading[]>>();
 
-// fetchArticles lists a subject's articles; with detail, with their source counts (git reads on
-// the server: only the lists that show them ask for them, review #4)
-function fetchArticles(subject: string, detail = true): Promise<{subject: string, articles: ArticleInfo[]}> {
-  const key = `${detail ? 'detail:' : ''}${subject.toLowerCase()}`;
+// How many source counts a list of articles asks for: none, those of the first articles shown
+// ("detail=1"), or those "See all" shows ("detail=all", up to the server's limit). They are git
+// reads on the server: only the lists that show them ask for them (review #4, CI review #14).
+type ArticlesDetail = '' | 'some' | 'all';
+
+// fetchArticles lists a subject's articles. The cache key keeps the name's case (the server
+// looks it up exactly), and a subject not found is not kept: it may be created meanwhile, or
+// be found under its own case (CI review #7).
+function fetchArticles(subject: string, detail: ArticlesDetail = 'some'): Promise<{subject: string, articles: ArticleInfo[]}> {
+  const key = JSON.stringify([detail, subject]);
   if (!articlesCache.has(key)) {
     articlesCache.set(key, (async () => {
       try {
-        const resp = await GET(`${window.config.appSubUrl}/explore/subjects/articles?${detail ? 'detail=1&' : ''}subject=${encodeURIComponent(subject)}`);
+        const param = detail === 'all' ? 'detail=all&' : detail ? 'detail=1&' : '';
+        const resp = await GET(`${window.config.appSubUrl}/explore/subjects/articles?${param}subject=${encodeURIComponent(subject)}`);
         const data = await resp.json();
-        return {subject: data.subject ?? '', articles: data.articles ?? []};
+        const result = {subject: data.subject ?? '', articles: data.articles ?? []};
+        if (!result.subject) articlesCache.delete(key);
+        return result;
       } catch {
         articlesCache.delete(key);
         return {subject: '', articles: []};
@@ -193,7 +203,7 @@ function fetchHeadings(subject: string, owner: string): Promise<Heading[]> {
 
 // subjectExists reports whether a subject has been created (the link card, #158).
 export async function subjectExists(subject: string): Promise<boolean> {
-  return (await fetchArticles(subject, false)).subject !== '';
+  return (await fetchArticles(subject, '')).subject !== '';
 }
 
 // ---------- texts ----------
@@ -430,8 +440,9 @@ function renderSide(s: Session): void {
   const header = side.el.querySelector<HTMLElement>('.citation-subject-heading');
   header.textContent = side.kind === 'sections' ? `${side.subject} · ${citationText('by_author', side.owner)}` : '';
   header.hidden = side.kind !== 'sections';
-  renderList(s, side.el.querySelector('.citation-subject-results'), side.rows, side.active, 'side',
-    side.kind === 'sections' ? citationText('no_sections') : citationText('loading'));
+  // "Loading…" while the rows are fetched, then what an empty answer means (CI review #18)
+  const empty = side.loading ? citationText('loading') : side.kind === 'sections' ? citationText('no_sections') : citationText('no_articles');
+  renderList(s, side.el.querySelector('.citation-subject-results'), side.rows, side.active, 'side', empty);
   setComboboxState(s, true);
 }
 
@@ -455,7 +466,7 @@ function openSide(s: Session, kind: Side['kind'], subject: string, owner: string
   el.querySelector('.citation-side-back')?.addEventListener('click', () => closeSide(s));
   if (isPhoneLayout()) el.classList.add('citation-popover-sheet');
   document.body.append(el);
-  const side: Side = {kind, subject, owner, rows: [], active: 0, all: false, el};
+  const side: Side = {kind, subject, owner, rows: [], active: 0, all: false, loading: true, el};
   s.side = side;
   s.focus = 'side';
   positionSide(s);
@@ -491,8 +502,9 @@ async function showArticlesSide(s: Session, subject: string, all: boolean): Prom
   side.all = all;
   s.focus = 'side';
   renderSide(s);
-  const data = await fetchArticles(subject);
+  const data = await fetchArticles(subject, all ? 'all' : 'some');
   if (session !== s || s.side !== side) return;
+  side.loading = false;
   const name = data.subject || subject;
   const shown = all ? data.articles : data.articles.slice(0, ARTICLES_SHOWN);
   side.rows = [{kind: 'whole', subject: name}, ...shown.map((article): Row => ({kind: 'author', subject: name, article}))];
@@ -507,7 +519,9 @@ async function showSectionsSide(s: Session, subject: string, owner: string): Pro
   renderSide(s);
   const headings = await fetchHeadings(subject, owner);
   if (session !== s || s.side !== side) return;
-  side.rows = sectionRows(subject, owner, headings, '');
+  side.loading = false;
+  // no headings: the list says so (the whole article is linked from its articles' list)
+  side.rows = headings.length ? sectionRows(subject, owner, headings, '') : [];
   renderSide(s);
   positionSide(s);
 }
@@ -587,12 +601,25 @@ function parseQuery(query: string): {subject: string, owner: string | null, sect
   return {subject, owner, section: hash >= 0 && owner ? query.slice(hash + 1) : null};
 }
 
+// suggestSubjects returns the subjects matching a title, as the landing page suggests them.
+async function suggestSubjects(title: string): Promise<SubjectResult[]> {
+  try {
+    const resp = await GET(`${window.config.appSubUrl}/explore/subjects/suggestions?detail=1&q=${encodeURIComponent(title)}`);
+    const found = await resp.json();
+    return found.details ?? (found.subjects ?? []).map((name: string): SubjectResult => ({name, articles: null}));
+  } catch {
+    return [];
+  }
+}
+
 async function search(s: Session): Promise<void> {
   if (session !== s) return;
   const query = s.query.trim();
   const seq = ++s.searchSeq;
   s.heading = '';
   s.hints = 'subjects';
+  // a new query: the list beside the old one goes, whatever the new one is (CI review #5)
+  if (s.side) closeSide(s);
   const u = parseHttpURL(query);
   if (u) {
     const internal = internalSubjectOfURL(query);
@@ -629,14 +656,15 @@ async function search(s: Session): Promise<void> {
     return;
   }
   const {subject, owner, section} = parseQuery(query);
-  if (s.side) closeSide(s);
-  // "Subject/owner" only when the text before "/" is a subject: "AC/DC" or "TCP/IP" are
-  // titles (review #10)
+  // "Subject/owner" only when the text before "/" is a subject and, once something follows the
+  // "/", an author of it: "AC/DC" or "TCP/IP" are titles (review #10, CI review #6)
   const data = owner !== null && subject ? await fetchArticles(subject) : null;
   if (session !== s || seq !== s.searchSeq) return;
-  if (data?.subject && owner !== null) {
+  const f = owner?.toLowerCase() ?? '';
+  const authors = data?.articles.filter((a) => a.owner.toLowerCase().includes(f)) ?? [];
+  const exact = data?.articles.find((a) => a.owner.toLowerCase() === f);
+  if (data?.subject && owner !== null && (owner === '' || authors.length || (section !== null && exact))) {
     const name = data.subject;
-    const exact = data.articles.find((a) => a.owner.toLowerCase() === owner.toLowerCase());
     if (section !== null && exact) {
       // "[[Apollo 11/Tom66#": its sections
       const headings = await fetchHeadings(name, exact.owner);
@@ -645,10 +673,15 @@ async function search(s: Session): Promise<void> {
       s.heading = citationText('sections_in', name, exact.owner);
       s.hints = 'sections';
     } else {
-      // "[[Apollo 11/": the whole subject and its articles
-      const f = owner.toLowerCase();
-      s.rows = [{kind: 'whole', subject: name}, ...data.articles.filter((a) => a.owner.toLowerCase().includes(f))
-        .map((article): Row => ({kind: 'author', subject: name, article}))];
+      // "[[Apollo 11/": the whole subject and its articles; a subject whose whole title is the
+      // query ("AC/DC" beside "AC" and its author "DC…") is offered after them
+      const titles = owner ? (await suggestSubjects(query)).filter((r) => r.name.toLowerCase() !== name.toLowerCase()) : [];
+      if (session !== s || seq !== s.searchSeq) return;
+      s.rows = [
+        {kind: 'whole', subject: name},
+        ...authors.map((article): Row => ({kind: 'author', subject: name, article})),
+        ...titles.map((r): Row => ({kind: 'subject', subject: r})),
+      ];
       s.hints = 'insert';
     }
     // a typed owner highlights its first article, after the whole subject; a section list starts on top
@@ -660,14 +693,7 @@ async function search(s: Session): Promise<void> {
   // "Apollo 11", whose articles → then lists
   const hash = query.indexOf('#');
   const title = hash >= 0 && owner === null ? query.slice(0, hash).trim() : query;
-  let results: SubjectResult[] = [];
-  try {
-    const resp = await GET(`${window.config.appSubUrl}/explore/subjects/suggestions?detail=1&q=${encodeURIComponent(title)}`);
-    const found = await resp.json();
-    results = found.details ?? (found.subjects ?? []).map((name: string): SubjectResult => ({name, articles: null}));
-  } catch {
-    results = [];
-  }
+  const results = await suggestSubjects(title);
   if (session !== s || seq !== s.searchSeq) return;
   s.rows = results.map((r) => ({kind: 'subject', subject: r}));
   if (title && !results.some((r) => r.name.toLowerCase() === title.toLowerCase()) && !FORBIDDEN_TITLE_CHARS.test(title)) {

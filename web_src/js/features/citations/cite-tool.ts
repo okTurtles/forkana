@@ -562,10 +562,14 @@ function openCiteDialog(editor: ToolsEditor, opts: CiteOptions): void {
     update();
   });
 
+  // what Save writes when nothing changed: then the footnote is left as it is, byte for byte
+  // (a multi-line one keeps its lines, CI review #1)
+  const initialText = editing ? citationMarkdown() : '';
   submit.addEventListener('click', () => {
     if (missingRequiredFields(state.type, currentFields()).length) return;
     const text = citationMarkdown();
     close();
+    if (editing && text === initialText) return;
     if (!editing) {
       insertFootnote(editor, opts.from, opts.to, label, text);
       return;
@@ -603,6 +607,29 @@ export function openCiteTool(editor: ToolsEditor, opts?: CiteOptions): void {
   openCiteDialog(editor, opts);
 }
 
+// countVisualReferencesBefore counts the uses of "[^label]" before pos in the Visual editor's
+// document as the Markdown has them: the text of code blocks and of inline code (which has no
+// backticks here) is left out, as removeFootnoteReference leaves it out (CI review #2).
+function countVisualReferencesBefore(view: any, pos: number, label: string): number {
+  let n = 0;
+  view.state.doc.descendants((node: any, nodePos: number) => {
+    if (nodePos >= pos || node.type.spec.code) return false;
+    if (!node.isTextblock) return true;
+    let text = '';
+    let start = nodePos + 1;
+    for (let i = 0; i < node.childCount && start < pos; i++) {
+      const child = node.child(i);
+      const t = child.isText ? child.text.slice(0, pos - start) : '￼';
+      const code = (child.marks ?? []).some((m: any) => m.type.spec.code || m.type.name === 'code');
+      text += code ? ' '.repeat(t.length) : t;
+      start += child.nodeSize;
+    }
+    n += countReferencesBefore(text, label);
+    return false;
+  });
+  return n;
+}
+
 // citationUseAt returns the "[^label]" use the document position pos is on, with its index
 // among the label's uses, or null.
 export function citationUseAt(editor: ToolsEditor, pos: number): {label: string, index: number, from: number, to: number} | null {
@@ -613,7 +640,8 @@ export function citationUseAt(editor: ToolsEditor, pos: number): {label: string,
   const ref = referenceAt(line, $pos.parentOffset);
   if (!ref) return null;
   const from = pos - $pos.parentOffset + ref.start;
-  const index = countReferencesBefore(textBefore(view, from), ref.label);
+  // the use's index among the label's uses, counted as the Markdown counts them (CI review #2)
+  const index = editor.isMarkdownMode() ? countReferencesBefore(textBefore(view, from), ref.label) : countVisualReferencesBefore(view, from, ref.label);
   return {label: ref.label, index, from, to: from + (ref.end - ref.start)};
 }
 

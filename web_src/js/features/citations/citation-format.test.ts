@@ -205,4 +205,27 @@ test('formatHandWrittenCitation keeps the Markdown of a citation written by hand
   expect(formatHandWrittenCitation(fields)).toBe(text);
   expect(formatHandWrittenCitation({...fields, location: 'p. 42'})).toBe(`${text} p. 42.`);
   expect(formatHandWrittenCitation({...fields, citation: 'See [the new report](https://example.com)'})).toBe('See [the new report](https://example.com)');
+  // its spacing is content (CI review #1)
+  expect(formatHandWrittenCitation({citation: 'See `a  b`.'})).toBe('See `a  b`.');
+});
+
+// the fields come back in their own fields, not only the same text (CI review #8–#11)
+test('parseCitation recovers each field', () => {
+  const cases: Array<[Parameters<typeof formatCitation>[0], Parameters<typeof formatCitation>[1]]> = [
+    ['book', {title: 'A Man on the Moon', authors: 'Chaikin, Andrew', published: '1994', publisher: 'Viking', location: 'p. 42'}],
+    ['book', {title: 'T', authors: 'A', publisher: 'W. W. Norton', location: 'ch. 3'}],
+    ['book', {title: 'T', authors: 'A', location: 'pp. 4–5'}],
+    ['book', {title: 'A Man on the Moon', authors: 'Chaikin, Andrew', isbn: '978 0 670 81446 6'}],
+    ['book', {title: 'A Man on the Moon', authors: 'Chaikin, Andrew', isbn: '978-0-670-81446-6', location: 'p. 42'}],
+    ['journal', {doi: '10.1126/x', pages: '449–458'}],
+    ['journal', {doi: '10.1126/x', volumeIssue: '167', pages: '449–458'}],
+    ['journal', {doi: 'https://example.com/article', title: 'A result', journal: 'Nature', published: '2020'}],
+    ['other', {citation: 'Interview notes', location: 'p. 4'}],
+    ['website', {url: 'https://x.org', title: 'X', published: '6 Feb. 2008', retrieved: '7 Feb. 2026'}],
+    ['website', {url: 'https://x.org', title: 'X', authors: 'A', published: '6 Sept. 2008', retrieved: '7 Feb. 2026', location: 'section 2'}],
+  ];
+  for (const [type, fields] of cases) {
+    const parsed = parseCitation(formatCitation(type, fields, today));
+    expect({type: parsed.type, exact: parsed.exact, fields: parsed.fields}).toEqual({type, exact: true, fields});
+  }
 });

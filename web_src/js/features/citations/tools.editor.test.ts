@@ -7,26 +7,39 @@ import {installLosslessMarkdownTracker} from '../comp/losslessMarkdown.ts';
 import {installInternalLinkView} from './internal-link-view.ts';
 import {currentView, findText} from './editor-ops.ts';
 import {installSubjectLinkTool, openSubjectLinkTool} from './subject-link-tool.ts';
-import {installCitationEditing, openCiteTool} from './cite-tool.ts';
+import {citationUseAt, installCitationEditing, openCiteTool} from './cite-tool.ts';
 import {installLinkCards} from './link-card.ts';
 
 let lookupResult: Promise<Response>;
+// the headings of "Apollo 11/slow" arrive when the test resolves this (CI review #18)
+let releaseSlowHeadings: () => void = () => {};
 vi.mock('../../modules/fetch.ts', () => ({
-  // the subject search's endpoints: one subject, "Apollo 11", with tom66's article (#158)
+  // the subject search's endpoints (#158): "Apollo 11" with tom66's and slow's articles, "AC"
+  // with dc-fan's, and the title "AC/DC". Names are looked up exactly, as the server does.
   GET: (url: string) => {
+    const params = new URL(url, 'http://x').searchParams;
+    const json = (data: any) => Promise.resolve(new Response(JSON.stringify(data)));
     if (url.includes('/explore/subjects/articles')) {
-      const known = new URL(url, 'http://x').searchParams.get('subject')?.toLowerCase() === 'apollo 11';
-      return Promise.resolve(new Response(JSON.stringify(known ?
-        {subject: 'Apollo 11', articles: [{owner: 'tom66', updated: 1, sources: 14}]} :
-        {subject: '', articles: []})));
+      const subject = params.get('subject');
+      if (subject === 'Apollo 11') return json({subject, articles: [{owner: 'tom66', updated: 1, sources: 14}, {owner: 'slow', updated: 1, sources: 0}]});
+      if (subject === 'AC') return json({subject, articles: [{owner: 'dc-fan', updated: 1, sources: 1}]});
+      return json({subject: '', articles: []});
     }
     if (url.includes('/explore/subjects/headings')) {
-      return Promise.resolve(new Response(JSON.stringify({subject: 'Apollo 11', owner: 'tom66', headings: [
+      if (params.get('owner') === 'slow') {
+        return new Promise((resolve) => {
+          releaseSlowHeadings = () => resolve(new Response(JSON.stringify({subject: 'Apollo 11', owner: 'slow', headings: []})));
+        });
+      }
+      return json({subject: 'Apollo 11', owner: 'tom66', headings: [
         {level: 2, text: 'Background', anchor: 'background'},
         {level: 2, text: 'Crew', anchor: 'crew'},
-      ]})));
+      ]});
     }
-    return Promise.resolve(new Response(JSON.stringify({subjects: []})));
+    const q = params.get('q') ?? '';
+    if (q.startsWith('AC/D')) return json({subjects: ['AC/DC'], details: [{name: 'AC/DC', articles: 2}]});
+    if (q === 'Apollo') return json({subjects: ['Apollo 11'], details: [{name: 'Apollo 11', articles: 2}]});
+    return json({subjects: []});
   },
   POST: () => lookupResult,
 }));
@@ -172,7 +185,7 @@ test('"[[Subject/" lists the whole subject and its articles (#158)', async () =>
   typeAtEnd(editor, '[[Apollo 11/');
   await wait(300);
   const rows = Array.from(document.querySelectorAll('.citation-subject-search .citation-subject-row .citation-subject-name'), (r) => r.textContent);
-  expect(rows).toEqual(['Apollo 11', 'by_author tom66']);
+  expect(rows).toEqual(['Apollo 11', 'by_author tom66', 'by_author slow']);
   currentView(editor).dom.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true}));
   currentView(editor).dom.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
   expect(editor.getMarkdown()).toBe('See [Apollo 11](subject/Apollo 11/tom66)');
@@ -256,15 +269,77 @@ test('a citation written by hand keeps its Markdown when edited (review #7)', as
   expect(editor.getMarkdown()).toBe('Claim.[^1]\n\n[^1]: See [the report](https://example.com). p. 42.\n');
 });
 
-test('"[[AC/DC": a title with "/" is searched and can be linked (review #10)', async () => {
+test('"[[TCP/IP": a title with "/" is searched and can be linked (review #10)', async () => {
+  const editor = createEditor('Network: ');
+  await wait(0);
+  typeAtEnd(editor, '[[TCP/IP');
+  await wait(300);
+  const rows = Array.from(document.querySelectorAll('.citation-subject-search .citation-subject-row .citation-subject-name'), (r) => r.textContent);
+  expect(rows).toEqual(['new_subject TCP/IP']);
+  currentView(editor).dom.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+  expect(editor.getMarkdown()).toBe('Network: [TCP/IP](subject/TCP%2FIP)');
+});
+
+test('"[[AC/DC" with both "AC" (and its author dc-fan) and "AC/DC": both are offered (CI review #6)', async () => {
   const editor = createEditor('Band: ');
   await wait(0);
   typeAtEnd(editor, '[[AC/DC');
   await wait(300);
   const rows = Array.from(document.querySelectorAll('.citation-subject-search .citation-subject-row .citation-subject-name'), (r) => r.textContent);
-  expect(rows).toEqual(['new_subject AC/DC']);
-  currentView(editor).dom.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+  expect(rows).toEqual(['AC', 'by_author dc-fan', 'AC/DC']);
+  const view = currentView(editor);
+  view.dom.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true}));
+  view.dom.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
   expect(editor.getMarkdown()).toBe('Band: [AC/DC](subject/AC%2FDC)');
+});
+
+test('a wrong-case subject is not remembered as missing (CI review #7)', async () => {
+  const editor = createEditor('See ');
+  await wait(0);
+  typeAtEnd(editor, '[[apollo 11/');
+  await wait(300);
+  // not a subject under that case: searched as a title
+  expect(document.querySelector('.citation-subject-whole')).toBeNull();
+  const view = currentView(editor);
+  view.dom.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+  typeAtEnd(editor, '[[Apollo 11/');
+  await wait(300);
+  const rows = Array.from(document.querySelectorAll('.citation-subject-search .citation-subject-row .citation-subject-name'), (r) => r.textContent);
+  expect(rows).toEqual(['Apollo 11', 'by_author tom66', 'by_author slow']);
+});
+
+test('a new search closes the articles beside the list; Enter acts on the main list (CI review #5)', async () => {
+  const editor = createEditor('See ');
+  await wait(0);
+  typeAtEnd(editor, '[[Apollo');
+  await wait(300);
+  const view = currentView(editor);
+  view.dom.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true}));
+  await wait(10);
+  expect(document.querySelector('.citation-subject-side')).not.toBeNull();
+  // the query changes: the side list goes and the focus is back on the main list
+  typeAtEnd(editor, ' 1');
+  await wait(300);
+  expect(document.querySelector('.citation-subject-side')).toBeNull();
+  view.dom.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+  expect(editor.getMarkdown()).toBe('See [Apollo 1](subject/Apollo 1)');
+});
+
+test('the sections beside the list say "Loading" while they load, then that there are none (CI review #18)', async () => {
+  const editor = createEditor('See ');
+  await wait(0);
+  typeAtEnd(editor, '[[Apollo 11/');
+  await wait(300);
+  const view = currentView(editor);
+  view.dom.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true}));
+  view.dom.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true})); // slow
+  view.dom.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true}));
+  await wait(10);
+  const side = document.querySelector('.citation-subject-side');
+  expect(side.querySelector('.citation-subject-empty').textContent).toBe('loading');
+  releaseSlowHeadings();
+  await wait(10);
+  expect(side.querySelector('.citation-subject-empty').textContent).toBe('no_sections');
 });
 
 test('moving the caret out of the "[[" query ends the list, the text untouched (review #11)', async () => {
@@ -296,4 +371,45 @@ test('the link card acts on the link as it is now, after typing in it (review #5
   view.dispatch(view.state.tr.insertText('X', at));
   card.querySelector<HTMLButtonElement>('[data-action="remove"]').click();
   expect(editor.getMarkdown()).toBe('See abXc here.');
+});
+
+test('Save without changes leaves the footnote byte for byte (CI review #1)', async () => {
+  const md = 'Claim.[^1] More.[^2]\n\n[^1]: See `a  b`, the notes.\n[^2]: Smith (2001). *Title*.\n    - an archived copy\n    - a second one\n';
+  const editor = createEditor(md);
+  await wait(0);
+  for (const label of ['1', '2']) {
+    const ref = findText(currentView(editor), `[^${label}]`);
+    openCiteTool(editor, {from: ref, to: ref + 4, edit: {label, index: 0}});
+    document.querySelector<HTMLButtonElement>('.citation-dialog [data-action="insert"]').click();
+    expect(editor.getMarkdown()).toBe(md);
+  }
+});
+
+test('Remove in the Visual editor drops the clicked use, past a "[^1]" in inline code (CI review #2)', async () => {
+  const editor = createEditor('`[^1]` A.[^1] B.[^1]\n\n[^1]: One.\n');
+  await wait(0);
+  editor.changeMode('wysiwyg');
+  const view = currentView(editor);
+  // the second "[^1]" text of the document: the use after "A."
+  const at = findText(view, '[^1]', 1);
+  const use = citationUseAt(editor, at + 2);
+  expect(use).toMatchObject({label: '1', index: 0});
+  openCiteTool(editor, {from: use.from, to: use.to, edit: {label: use.label, index: use.index}});
+  document.querySelector<HTMLButtonElement>('.citation-dialog [data-action="remove"]').click();
+  expect(editor.getMarkdown()).toMatch(/^`\[\^1\]` A\. B\.\[\^1\]/);
+});
+
+test('Change keeps a Source label\'s Markdown as it is, not escaped twice (CI review #4)', async () => {
+  const editor = createEditor('See [A \\*B\\*](subject/Old) x.');
+  await wait(0);
+  const view = currentView(editor);
+  view.focus();
+  putCaret(view, findText(view, 'A \\*') + 1);
+  view.dom.dispatchEvent(new MouseEvent('mouseup', {bubbles: true}));
+  await wait(50);
+  document.querySelector<HTMLButtonElement>('.citation-link-card [data-action="change"]').click();
+  await wait(300);
+  const field = document.querySelector<HTMLInputElement>('.citation-subject-search input[type="search"]');
+  field.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+  expect(editor.getMarkdown()).toBe('See [A \\*B\\*](subject/Old) x.');
 });

@@ -13,6 +13,7 @@ import (
 	"code.gitea.io/gitea/models/renderhelper"
 	repo_model "code.gitea.io/gitea/models/repo"
 	"code.gitea.io/gitea/models/unit"
+	"code.gitea.io/gitea/modules/git"
 	"code.gitea.io/gitea/modules/gitrepo"
 	"code.gitea.io/gitea/modules/markup"
 	"code.gitea.io/gitea/modules/setting"
@@ -21,9 +22,13 @@ import (
 	"golang.org/x/net/html"
 )
 
-// articleSourcesLimit bounds the articles whose sources SubjectArticles counts: each one is a
-// README read from git, and the subject search shows the first three (review #4).
-const articleSourcesLimit = 3
+// The articles whose sources SubjectArticles counts, each one a README read from git: the
+// three the subject search shows ("detail=1", review #4), or the first ten once it shows them
+// all ("detail=all", CI review #14). Further articles are listed without a count.
+const (
+	articleSourcesShown = 3
+	articleSourcesAll   = 10
+)
 
 // readArticleReadme returns the README of the owner's article in the subject, if the doer may
 // read it; ok is false when there is no such article to show.
@@ -50,49 +55,91 @@ func readArticleReadme(ctx *context.Context, subjectName, owner string) (repo *r
 		return nil, "", false, err
 	}
 	defer gitRepo.Close()
+	// a missing branch or README is an article with nothing to show; any other failure is an
+	// error, not "no sections" (CI review #19)
 	commit, err := gitRepo.GetBranchCommit(repo.DefaultBranch)
 	if err != nil {
-		return nil, "", false, nil //nolint:nilerr // an article without a readable branch has nothing to show
+		if git.IsErrNotExist(err) {
+			return nil, "", false, nil
+		}
+		return nil, "", false, err
 	}
 	content, err = commit.GetFileContent("README.md", int(setting.UI.MaxDisplayFileSize))
 	if err != nil {
-		return nil, "", false, nil //nolint:nilerr // an article without a README has nothing to show
+		if git.IsErrNotExist(err) {
+			return nil, "", false, nil
+		}
+		return nil, "", false, err
 	}
 	return repo, content, true, nil
 }
 
 var (
-	footnoteDefinitionRe = regexp.MustCompile(`(?m)^ {0,3}\[\^([^\]\s]+)\]:`)
+	footnoteDefinitionRe = regexp.MustCompile(`^ {0,3}\[\^([^\]\s]+)\]:`)
 	footnoteReferenceRe  = regexp.MustCompile(`\[\^([^\]\s]+)\]`)
-	fenceRe              = regexp.MustCompile("(?m)^ {0,3}(```|~~~)")
+	fenceRe              = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})")
+	codeSpanRe           = regexp.MustCompile("(`+)")
 )
 
-// countCitedSources counts the sources an article cites: its footnote definitions that the
-// text refers to, as its References list shows them (issue #399). Fenced code is left out.
+// blankCodeSpans blanks the inline code of a line, where "[^1]" is text: a run of backticks up
+// to the next run of the same length (as footnote-markdown.ts's stripCodeSpans).
+func blankCodeSpans(line string) string {
+	b := []byte(line)
+	runs := codeSpanRe.FindAllStringIndex(line, -1)
+	for i := 0; i < len(runs); i++ {
+		open := runs[i]
+		for j := i + 1; j < len(runs); j++ {
+			if runs[j][1]-runs[j][0] == open[1]-open[0] {
+				for k := open[0]; k < runs[j][1]; k++ {
+					b[k] = ' '
+				}
+				i = j
+				break
+			}
+		}
+	}
+	return string(b)
+}
+
+// countCitedSources counts the sources an article cites as its References list shows them
+// (issue #399): its footnote definitions that the text refers to. It reads the Markdown as
+// the editor does (footnote-markdown.ts): fenced code (closed by a fence of the same kind, at
+// least as long, alone on its line), inline code and escaped references ("\[^1]") are not
+// references, nor are the definition lines (CI review #12).
 func countCitedSources(content string) int {
-	// drop fenced code: every other fence line starts or ends a block
-	var text strings.Builder
-	inCode := false
+	defined := map[string]bool{}
+	var uses []string
+	fence := ""
 	for line := range strings.SplitSeq(content, "\n") {
-		if fenceRe.MatchString(line) {
-			inCode = !inCode
+		if fence != "" {
+			if m := fenceRe.FindStringSubmatch(line); m != nil && m[1][0] == fence[0] && len(m[1]) >= len(fence) && strings.TrimSpace(line) == m[1] {
+				fence = ""
+			}
 			continue
 		}
-		if !inCode {
-			text.WriteString(line)
-			text.WriteByte('\n')
+		if m := fenceRe.FindStringSubmatch(line); m != nil {
+			fence = m[1]
+			continue
+		}
+		if m := footnoteDefinitionRe.FindStringSubmatch(line); m != nil {
+			defined[m[1]] = true
+			continue
+		}
+		text := blankCodeSpans(line)
+		for _, m := range footnoteReferenceRe.FindAllStringSubmatchIndex(text, -1) {
+			backslashes := 0
+			for i := m[0] - 1; i >= 0 && line[i] == '\\'; i-- {
+				backslashes++
+			}
+			if backslashes%2 == 0 {
+				uses = append(uses, text[m[2]:m[3]])
+			}
 		}
 	}
-	body := text.String()
-	defined := map[string]bool{}
-	for _, m := range footnoteDefinitionRe.FindAllStringSubmatch(body, -1) {
-		defined[m[1]] = true
-	}
-	withoutDefinitions := footnoteDefinitionRe.ReplaceAllString(body, "")
 	cited := map[string]bool{}
-	for _, m := range footnoteReferenceRe.FindAllStringSubmatch(withoutDefinitions, -1) {
-		if defined[m[1]] {
-			cited[m[1]] = true
+	for _, label := range uses {
+		if defined[label] {
+			cited[label] = true
 		}
 	}
 	return len(cited)

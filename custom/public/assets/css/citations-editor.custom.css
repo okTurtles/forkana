@@ -764,6 +764,15 @@
   cursor: pointer;
 }
 
+/* a long translation ("Strona internetowa") wraps inside its tab rather than running into the
+   next one (CI review #16) */
+.citation-type-tab > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-align: center;
+}
+
 .citation-type-tab:hover {
   background: var(--color-citation-surface-muted);
 }

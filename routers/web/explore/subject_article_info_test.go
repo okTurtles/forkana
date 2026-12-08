@@ -14,6 +14,12 @@ func TestCountCitedSources(t *testing.T) {
 	assert.Equal(t, 2, countCitedSources("A.[^1] B.[^2] A again.[^1] Unknown.[^9]\n\n[^1]: One.\n[^2]: Two.\n[^3]: Never cited.\n"))
 	// fenced code is not the article's text
 	assert.Equal(t, 1, countCitedSources("A.[^a]\n\n```\nB.[^b]\n[^b]: in code\n```\n\n[^a]: One.\n"))
+	// nor inline code or an escaped reference (CI review #12); "\\[^1]" is a reference
+	assert.Equal(t, 0, countCitedSources("Literal `[^1]`.\n\n[^1]: One.\n"))
+	assert.Equal(t, 0, countCitedSources("Literal \\[^1].\n\n[^1]: One.\n"))
+	assert.Equal(t, 1, countCitedSources("Cited \\\\[^1].\n\n[^1]: One.\n"))
+	// a fence closes only with its own kind: "~~~" inside "```" is code
+	assert.Equal(t, 1, countCitedSources("A.[^a]\n\n```\n~~~\nB.[^b]\n~~~\n```\n\n[^a]: One.\n[^b]: Two.\n"))
 }
 
 func TestExtractHeadings(t *testing.T) {

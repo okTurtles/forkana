@@ -48,6 +48,20 @@ function stripCodeSpans(line: string): string {
   return line.replace(/(`+)[\s\S]*?\1/g, (s) => ' '.repeat(s.length));
 }
 
+// referenceMatches lists the footnote references of a line of text as the renderer reads them:
+// not in inline code, not escaped ("\[^1]" is text, "\\[^1]" a reference; CI review #3). The
+// indexes are those of the line.
+function referenceMatches(line: string): Array<{label: string, start: number, end: number}> {
+  const out = [];
+  for (const m of stripCodeSpans(line).matchAll(REFERENCE_RE)) {
+    let backslashes = 0;
+    for (let i = m.index - 1; i >= 0 && line[i] === '\\'; i--) backslashes++;
+    if (backslashes % 2 === 1) continue;
+    out.push({label: m[1], start: m.index, end: m.index + m[0].length});
+  }
+  return out;
+}
+
 // footnoteDefinitions returns the footnote definitions of the Markdown, by label.
 export function footnoteDefinitions(markdown: string): Map<string, string> {
   const defs = new Map<string, string>();
@@ -66,10 +80,10 @@ export function referencedLabels(markdown: string): string[] {
   const labels: string[] = [];
   for (const line of markdownLines(markdown).lines) {
     if (line.inCode || DEFINITION_RE.test(line.text)) continue;
-    for (const m of stripCodeSpans(line.text).matchAll(REFERENCE_RE)) {
-      if (!seen.has(m[1])) {
-        seen.add(m[1]);
-        labels.push(m[1]);
+    for (const {label} of referenceMatches(line.text)) {
+      if (!seen.has(label)) {
+        seen.add(label);
+        labels.push(label);
       }
     }
   }
@@ -169,12 +183,10 @@ export function footnoteDefinitionText(markdown: string, label: string): string 
 // countReferencesBefore counts the uses of "[^label]" in text, which ends where a use starts:
 // that use's index among the label's uses (definitions are not uses).
 export function countReferencesBefore(text: string, label: string): number {
-  const ref = `[^${label}]`;
   let n = 0;
   for (const line of markdownLines(text).lines) {
     if (line.inCode || DEFINITION_RE.test(line.text)) continue;
-    const t = stripCodeSpans(line.text);
-    for (let i = t.indexOf(ref); i >= 0; i = t.indexOf(ref, i + ref.length)) n++;
+    n += referenceMatches(line.text).filter((m) => m.label === label).length;
   }
   return n;
 }
@@ -182,17 +194,16 @@ export function countReferencesBefore(text: string, label: string): number {
 // removeFootnoteReference removes the use of "[^label]" at the given index (#158, Edit citation
 // [n] → Remove) and, when the source has no other use left, its definition.
 export function removeFootnoteReference(markdown: string, label: string, index: number): string {
-  const ref = `[^${label}]`;
   const {lines} = markdownLines(markdown);
   const out = lines.map((l) => l.text);
   let n = 0;
   let left = 0;
   for (const [li, line] of lines.entries()) {
     if (line.inCode || DEFINITION_RE.test(line.text)) continue;
-    const t = stripCodeSpans(line.text);
-    for (let i = t.indexOf(ref); i >= 0; i = t.indexOf(ref, i + ref.length)) {
+    for (const m of referenceMatches(line.text)) {
+      if (m.label !== label) continue;
       if (n === index) {
-        out[li] = out[li].slice(0, i) + out[li].slice(i + ref.length);
+        out[li] = out[li].slice(0, m.start) + out[li].slice(m.end);
       } else {
         left++;
       }
@@ -207,14 +218,11 @@ export function removeFootnoteReference(markdown: string, label: string, index: 
   return out.join('\n').replace(/\n{3,}$/, '\n\n').replace(/\n\n$/, '\n');
 }
 
-// referenceAt finds the "[^label]" of a line that covers offset (a use, not a definition).
+// referenceAt finds the "[^label]" of a line that covers offset: a use, so not on a definition
+// line ("See[^1]: details." is a use, CI review #17), and not escaped or in code.
 export function referenceAt(line: string, offset: number): {label: string, start: number, end: number} | null {
-  for (const m of line.matchAll(REFERENCE_RE)) {
-    const start = m.index;
-    const end = start + m[0].length;
-    if (offset >= start && offset <= end && line[end] !== ':') return {label: m[1], start, end};
-  }
-  return null;
+  if (DEFINITION_RE.test(line)) return null;
+  return referenceMatches(line).find((m) => offset >= m.start && offset <= m.end) ?? null;
 }
 
 // plainCitationSummary turns a citation's Markdown into the short text the reuse lists show:

@@ -100,3 +100,18 @@ test('a footnote continued on indented lines is edited and removed whole (review
   // Remove: no indented line is left to join [^2] or turn into code
   expect(removeFootnoteReference(md, '1', 0)).toBe('A. B.[^2]\n\n[^2]: Other.\n');
 });
+
+test('an escaped "[^n]" is text, "\\\\[^n]" a reference (CI review #3)', () => {
+  expect(referenceAt('Literal \\[^1] here', 11)).toBeNull();
+  expect(referenceAt('Cited \\\\[^1] here', 10)).toEqual({label: '1', start: 8, end: 12});
+  const md = 'A \\[^1] B.[^1]\n\n[^1]: One.\n';
+  expect(referencedLabels(md)).toEqual(['1']);
+  expect(countReferencesBefore('A \\[^1] B.', '1')).toBe(0);
+  // Remove drops the real use, not the literal text
+  expect(removeFootnoteReference(md, '1', 0)).toBe('A \\[^1] B.\n');
+});
+
+test('a reference followed by ":" in running text is a use; a definition line is not (CI review #17)', () => {
+  expect(referenceAt('See[^1]: details.', 5)).toEqual({label: '1', start: 3, end: 7});
+  expect(referenceAt('[^1]: definition', 2)).toBeNull();
+});

@@ -106,8 +106,8 @@ type subjectSuggestionDetail struct {
 }
 
 // subjectArticle is an article listed by SubjectArticles: its owner, when it was last updated
-// (unix seconds) and, for the first articleSourcesLimit ones with "detail=1", how many sources
-// it cites (#158, Figma "Subject article submenu" 7017:81035: "14 sources · updated 3 days ago").
+// (unix seconds; of the article the link and the count are of, CI review #13) and, for the
+// first articles with "detail=1" (3) or "detail=all" (10), how many sources it cites (#158, Figma "Subject article submenu" 7017:81035: "14 sources · updated 3 days ago").
 type subjectArticle struct {
 	Owner   string `json:"owner"`
 	Updated int64  `json:"updated"`
@@ -139,11 +139,17 @@ func SubjectArticles(ctx *context.Context) {
 		ctx.ServerError("FindReadableArticles", err)
 		return
 	}
-	detail := ctx.FormBool("detail")
+	sourcesLimit := 0
+	switch ctx.FormString("detail") {
+	case "1", "true":
+		sourcesLimit = articleSourcesShown
+	case "all":
+		sourcesLimit = articleSourcesAll
+	}
 	articles := make([]subjectArticle, len(found))
 	for i, a := range found {
 		articles[i] = subjectArticle{Owner: a.OwnerName, Updated: int64(a.UpdatedUnix)}
-		if detail && i < articleSourcesLimit {
+		if i < sourcesLimit {
 			// the count is an extra: an article that can't be read (a repository missing on disk)
 			// leaves it out rather than failing the list (review #3)
 			_, content, ok, err := readArticleReadme(ctx, subject.Name, a.OwnerName)
