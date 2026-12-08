@@ -137,14 +137,16 @@
 	     already been reported, and Watch this article (the article's Watch control,
 	     repo/watch_button) and Back to article. */}}
 	<div class="article-report-done" data-role="article-report-done" hidden>
+		{{/* its header, as the form's (8703:27733): Pierre's call on #560, Figma 1.2 draws the
+		     title row in the white body */}}
+		<div class="article-report-done-title">
+			{{svg "octicon-check-circle" 20}}
+			<h2 class="article-report-title" id="article-report-done-title" tabindex="-1">{{ctx.Locale.Tr "moderation.report.done_title"}}</h2>
+			<button type="button" class="article-report-close" data-role="article-report-done-close" aria-label="{{ctx.Locale.Tr "moderation.report.close"}}">
+				{{svg "octicon-x" 16}}
+			</button>
+		</div>
 		<div class="article-report-done-body">
-			<div class="article-report-done-title">
-				{{svg "octicon-check-circle" 20}}
-				<h2 class="article-report-title" id="article-report-done-title" tabindex="-1">{{ctx.Locale.Tr "moderation.report.done_title"}}</h2>
-				<button type="button" class="article-report-close" data-role="article-report-done-close" aria-label="{{ctx.Locale.Tr "moderation.report.close"}}">
-					{{svg "octicon-x" 16}}
-				</button>
-			</div>
 			<p class="article-report-done-text">{{ctx.Locale.Tr "moderation.report.done_text" .SubjectName}}</p>
 			<div class="article-report-summary">
 				<div class="article-report-summary-reasons">

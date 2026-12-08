@@ -134,6 +134,11 @@ test.describe('Report an article (#539)', () => {
     await expect(dialog.locator('[data-role="article-report-form"]')).toBeHidden();
     expect((await dialog.boundingBox()).width).toBe(480);
     await expect(done.locator('#article-report-done-title')).toHaveText('Thanks, we’ve got your report');
+    // its header is the form's: #f6f8fa over a 1px #d1d9e0 70% rule (8703:27733)
+    const header = done.locator('.article-report-done-title');
+    await expect(header).toHaveCSS('background-color', 'rgb(246, 248, 250)');
+    await expect(header).toHaveCSS('border-bottom-width', '1px');
+    await expect(header).toHaveCSS('border-bottom-color', 'color(srgb 0.819608 0.85098 0.878431 / 0.7)');
     await expect(done.locator('.article-report-done-text')).toHaveText('A moderator will review example-subject, usually within 2 days. We’ll notify you of the outcome. The author won’t see who reported it.');
     await expect(done.locator('.article-report-chip')).toHaveText(['No source', 'Plagiarism or copyright']);
     await expect(done.locator('[data-role="article-report-done-part"]')).toHaveText('“repo1”');
