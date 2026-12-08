@@ -309,6 +309,80 @@ test.describe('Citations and internal links', () => {
     await context.close();
   });
 
+  test('citing in the Visual editor saves only the reference and its definition (#158)', async ({browser}, workerInfo) => {
+    // what Toast UI's Visual serializer rewrites: list items holding indented code, escaped
+    // brackets and parentheses, two-space list indents, runs of blank lines (the Wikipedia
+    // import of "Outline of natural science")
+    const imported = [
+      'The following [outline](./Outline_\\(list\\) "Outline \\(list\\)") is an overview:',
+      '',
+      '**[Natural science](./Natural_science "Natural science")** – a branch of science. Each of these are natural sciences.',
+      '',
+      '  * Branch of [science](./Outline_of_science "Outline of science").[\\[1\\]](./Outline#cite_note-1)',
+      '  * Physical science \\(organic chemistry, for example\\).',
+      '',
+      '',
+      '',
+      '#### Astronomy',
+      '',
+      '  *     * [Astronomy](./Outline_of_astronomy "Outline of astronomy") – the universe \\(such as galaxies\\). ',
+      '      * [Astrobiology](./Astrobiology "Astrobiology") – life in the universe',
+      '',
+      '',
+      '',
+      'Last paragraph.',
+      '',
+    ].join('\n');
+    const subject = `e2e-lossless-cite-${workerInfo.workerIndex}-${Date.now()}`;
+    const context = await load_logged_in_context(browser, workerInfo, 'user2');
+    const page = await context.newPage();
+    let repoName = subject;
+    try {
+      repoName = await create_first_article(page, 'user2', subject);
+      await disableGeneratedHooks('user2', repoName);
+      await setMarkdown(page, imported);
+      await expect(page.locator('#commit-button')).toBeEnabled({timeout: 10000});
+      await fill_article_requirements(page);
+      await page.locator('#commit-button').click();
+      await page.waitForURL(`**/subject/${normalizeSubjectTitle(subject)}/user2**`, {timeout: 30000});
+      const readme = async () => (await page.request.get(`/api/v1/repos/user2/${repoName}/raw/README.md`)).text();
+      expect(await readme()).toBe(imported);
+
+      // the Edit tab opens in the Visual editor: cite after "natural sciences."
+      await page.goto(`/subject/${normalizeSubjectTitle(subject)}/user2?mode=edit`);
+      await expect(page.locator('.toastui-editor-ww-container .ProseMirror')).toBeVisible({timeout: 20000});
+      await page.locator('.toastui-editor-ww-container .ProseMirror').click();
+      await page.locator('#toast-editor-container').evaluate((el) => {
+        const view = (el as any)._giteaToastEditor.wwEditor.view;
+        let at = -1;
+        view.state.doc.descendants((node: any, pos: number) => {
+          const i = node.isText ? node.text.indexOf('natural sciences.') : -1;
+          if (at < 0 && i >= 0) at = pos + i + 'natural sciences.'.length;
+          return at < 0;
+        });
+        view.dispatch(view.state.tr.setSelection(view.state.selection.constructor.create(view.state.doc, at)));
+      });
+      await page.locator('.forkana-cite').click();
+      const dialog = page.locator('.citation-dialog');
+      await dialog.locator('.citation-type-tab', {hasText: 'Other'}).click();
+      await dialog.locator('.citation-field[data-key="citation"] input').fill('Wilson, E. O. Consilience, 1998');
+      await dialog.locator('[data-action="insert"]').click();
+
+      await fill_article_requirements(page);
+      await page.locator('#submit-changes-button').click();
+      // byte for byte: the reference after the claim, the definition at the end, nothing else
+      await expect.poll(readme, {timeout: 30000})
+        .toBe(`${imported.replace('natural sciences.', 'natural sciences.[^1]')}\n[^1]: Wilson, E. O. Consilience, 1998.\n`);
+    } finally {
+      try {
+        await delete_repo(page, workerInfo, 'user2', repoName);
+      } catch {
+        // best effort
+      }
+      await context.close();
+    }
+  });
+
   test('articles render internal links and references', async ({browser}, workerInfo) => {
     const subject = `e2e-citations-${workerInfo.workerIndex}-${Date.now()}`;
     const context = await load_logged_in_context(browser, workerInfo, 'user2');

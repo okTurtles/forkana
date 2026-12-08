@@ -146,6 +146,21 @@ function resolveSerialization(pristine: string, baseline: string, serialized: st
   return unescapeTypedMarkdown(serialized, adopted);
 }
 
+// The tracker's state, for the tools that must not commit a serialization the writer did not
+// make (#158: the citation tools). Set by installLosslessMarkdownTracker.
+export type VisualSnapshot = {
+  pristine: string, // the source text
+  baseline: string, // the serialization taken when Visual mode was entered
+  serialize: () => string, // Toast UI's own serialization of the Visual document, now
+};
+const snapshots = new WeakMap<object, () => VisualSnapshot | null>();
+
+// visualSnapshot returns the tracker's state while the editor is in Visual mode and the
+// writer has made no Visual edit yet (its serialization is still the baseline), or null.
+export function visualSnapshot(editor: object): VisualSnapshot | null {
+  return snapshots.get(editor)?.() ?? null;
+}
+
 export function installLosslessMarkdownTracker(editor: LosslessEditor, textarea: HTMLTextAreaElement, {focus = true}: {focus?: boolean} = {}): void {
   // Captured after installBase64WidgetPatch: strips $$widget$$ placeholders, so baseline
   // comparisons can never differ on placeholder syntax alone.
@@ -294,4 +309,9 @@ export function installLosslessMarkdownTracker(editor: LosslessEditor, textarea:
   // content via setMarkdown()) now goes through the lossless layer.
   editor.getMarkdown = getLosslessMarkdown;
   editor.setMarkdown = applyMarkdown;
+
+  snapshots.set(editor, () => {
+    if (editor.isMarkdownMode() || baseGetMarkdown() !== wysiwygBaseline) return null;
+    return {pristine: sourceText, baseline: wysiwygBaseline, serialize: baseGetMarkdown};
+  });
 }

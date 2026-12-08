@@ -8,6 +8,7 @@ import {installBase64WidgetPatch} from '../comp/base64ImageWidget.ts';
 import {installInternalLinkView} from './internal-link-view.ts';
 import {currentView, findText, insertFootnote, insertLink, isInCode} from './editor-ops.ts';
 import {subjectLinkURL} from './subject-link-tool.ts';
+import {openCiteTool} from './cite-tool.ts';
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -196,4 +197,53 @@ test('insertLink in the Visual editor keeps an address with a parenthesis a link
   const at = findText(view, 'x');
   insertLink(editor, at, at + 1, 'page', 'https://example.com/a(b c');
   expect(editor.getMarkdown().trim()).toBe('See [page](https://example.com/a%28b%20c).');
+});
+
+// What Toast UI's Visual serializer rewrites (the Wikipedia import of "Outline of natural
+// science", #158): list items whose content is indented code, escaped brackets and
+// parentheses, two-space list indents and runs of blank lines between blocks.
+const IMPORTED = [
+  'The following [outline](./Outline_\\(list\\) "Outline \\(list\\)") is provided as an overview:',
+  '',
+  '**[Natural science](./Natural_science "Natural science")** – a branch of science. Each of these are natural sciences.',
+  '',
+  '  * Branch of [science](./Outline_of_science "Outline of science").[\\[1\\]](./Outline#cite_note-1)',
+  '  * Physical science \\(organic chemistry, for example\\).',
+  '',
+  '',
+  '',
+  '#### Astronomy',
+  '',
+  '  *     * [Astronomy](./Outline_of_astronomy "Outline of astronomy") – the universe \\(such as galaxies\\). ',
+  '      * [Astrobiology](./Astrobiology "Astrobiology") – life in the universe',
+  '',
+  '',
+  '',
+  '#### Physics',
+  '',
+  'Last paragraph.',
+  '',
+].join('\n');
+
+test('a citation in a Visual document the writer has not edited only adds its reference and definition (#158)', async () => {
+  const {editor} = createEditor(IMPORTED, 'wysiwyg');
+  await flush();
+  const view = currentView(editor);
+  const at = findText(view, 'natural sciences.') + 'natural sciences.'.length;
+  insertFootnote(editor, at, at, '1', 'A source.');
+  const expected = `${IMPORTED.replace('natural sciences.', 'natural sciences.[^1]')}\n[^1]: A source.\n`;
+  expect(editor.getMarkdown()).toBe(expected);
+
+  // then Edit citation: Save and Remove keep the rest as it is too
+  const ref = findText(currentView(editor), '[^1]');
+  openCiteTool(editor, {from: ref, to: ref + 4, edit: {label: '1', index: 0}});
+  const field = document.querySelector<HTMLInputElement>('.citation-field-input');
+  field.value = 'Another source';
+  field.dispatchEvent(new Event('input'));
+  document.querySelector<HTMLButtonElement>('.citation-dialog [data-action="insert"]').click();
+  expect(editor.getMarkdown()).toBe(expected.replace('[^1]: A source.', '[^1]: Another source.'));
+  const again = findText(currentView(editor), '[^1]');
+  openCiteTool(editor, {from: again, to: again + 4, edit: {label: '1', index: 0}});
+  document.querySelector<HTMLButtonElement>('.citation-dialog [data-action="remove"]').click();
+  expect(editor.getMarkdown()).toBe(IMPORTED);
 });
