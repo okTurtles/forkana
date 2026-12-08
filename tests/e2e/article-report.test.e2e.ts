@@ -143,7 +143,8 @@ test.describe('Report an article (#539)', () => {
     await expect(done.locator('.article-report-chip')).toHaveText(['No source', 'Plagiarism or copyright']);
     await expect(done.locator('[data-role="article-report-done-part"]')).toHaveText('“repo1”');
     await expect(done.locator('[data-role="article-report-done-repeated"]')).toBeHidden();
-    await expect(done.locator('.article-report-done-thanks')).toHaveText('Thanks for keeping Forkana evidence-based.');
+    // (this reader's first report: two reasons, none decided yet)
+    await expect(done.locator('.article-report-done-thanks')).toHaveText('Your reports: 2 filed · 0 upheld. Thanks for keeping Forkana built on primary sources.');
 
     // Watch this article watches it through the article's own Watch control
     const watch = done.locator('[data-role="article-report-watch"]');

@@ -30,7 +30,20 @@ export type ReportResponse = {
   repeated: string[] | null,
   opened: string[] | null,
   joined: string[] | null,
+  // the reader's reports so far, this one included (left out when the server couldn't count)
+  counts?: ReportCounts | null,
 };
+
+export type ReportCounts = {filed: number, upheld: number};
+
+// countsLine is the start of the confirmation's closing line, "Your reports: N filed · M
+// upheld." (8159:1288), or '' without counts.
+export function countsLine(counts?: ReportCounts | null): string {
+  if (!counts) return '';
+  return t('moderation.report.done_counts',
+    tn(counts.filed, 'moderation.report.done_filed_1', 'moderation.report.done_filed_n', counts.filed),
+    tn(counts.upheld, 'moderation.report.done_upheld_1', 'moderation.report.done_upheld_n', counts.upheld));
+}
 
 // what the reader filled in: the part chosen, and each ticked reason with its explanation
 export type ReportDraft = {part: ArticlePart | null, reasons: Array<{key: string, explanation: string}>};
@@ -551,6 +564,10 @@ class ReportDialog {
     });
     role(this.dialog, 'article-report-done-reasons').replaceChildren(...chips);
     role(this.dialog, 'article-report-done-part').textContent = reportedPart(result.part ?? this.part);
+    const counts = role(this.dialog, 'article-report-done-counts');
+    const line = countsLine(result.counts);
+    counts.hidden = !line;
+    counts.textContent = line ? `${line} ` : '';
     const note = role(this.dialog, 'article-report-done-repeated');
     const text = repeatNote(result, name);
     note.hidden = !text;

@@ -1,5 +1,5 @@
 import {
-  newClientToken, partLabel, reasonMessage, repeatNote, reportBody, reportedPart, reportedReasons, validateDraft,
+  countsLine, newClientToken, partLabel, reasonMessage, repeatNote, reportBody, reportedPart, reportedReasons, validateDraft,
   type ArticlePart, type ReportResponse,
 } from './article-report.ts';
 
@@ -72,4 +72,12 @@ test('the confirmation names the part, every reason, and the repeats', () => {
   expect(repeatNote({...response, repeated: ['no-source']}, name)).toBe('You had already reported “No source” on this part, and it is still waiting for a decision, so only the other reasons were filed.');
   expect(repeatNote({...response, status: 'already_reported', filed: [], repeated: ['no-source']}, name)).toBe('You had already reported this on this part, and it is still waiting for a decision, so nothing new was filed.');
   expect(repeatNote({...response, repeated: null}, name)).toBe('');
+});
+
+test('the closing line counts the reports of the reader, or is left out without counts', () => {
+  expect(countsLine({filed: 0, upheld: 0})).toBe('Your reports: 0 filed · 0 upheld.');
+  expect(countsLine({filed: 1, upheld: 1})).toBe('Your reports: 1 filed · 1 upheld.');
+  expect(countsLine({filed: 5, upheld: 4})).toBe('Your reports: 5 filed · 4 upheld.');
+  expect(countsLine(null)).toBe('');
+  expect(countsLine(undefined)).toBe('');
 });

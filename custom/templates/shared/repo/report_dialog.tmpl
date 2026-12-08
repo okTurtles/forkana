@@ -29,6 +29,11 @@
 		"moderation.report.done_repeated_n" (ctx.Locale.Tr "moderation.report.done_repeated_n")
 		"moderation.report.done_all_repeated_1" (ctx.Locale.Tr "moderation.report.done_all_repeated_1")
 		"moderation.report.done_all_repeated_n" (ctx.Locale.Tr "moderation.report.done_all_repeated_n")
+		"moderation.report.done_counts" (ctx.Locale.Tr "moderation.report.done_counts")
+		"moderation.report.done_filed_1" (ctx.Locale.Tr "moderation.report.done_filed_1")
+		"moderation.report.done_filed_n" (ctx.Locale.Tr "moderation.report.done_filed_n")
+		"moderation.report.done_upheld_1" (ctx.Locale.Tr "moderation.report.done_upheld_1")
+		"moderation.report.done_upheld_n" (ctx.Locale.Tr "moderation.report.done_upheld_n")
 		"help.report.group_harmful" (ctx.Locale.Tr "help.report.group_harmful")
 		"help.report.group_accuracy" (ctx.Locale.Tr "help.report.group_accuracy")
 		"moderation.report.reason.child_safety.caption" (ctx.Locale.Tr "moderation.report.reason.child_safety.caption")
@@ -158,10 +163,10 @@
 			<div class="article-report-done-note" data-role="article-report-done-repeated" hidden>
 				{{svg "octicon-info" 16}}<span></span>
 			</div>
-			{{/* the closing line (8159:1286): Figma's "Your reports: 5 filed · 4 upheld." before
-			     it waits until the backend sends the reader's report counts */}}
+			{{/* the closing line (8159:1286): "Your reports: N filed · M upheld." from the
+			     report's answer (left out without it), then the thanks, Pierre's wording */}}
 			<div class="article-report-done-note article-report-done-thanks">
-				{{svg "octicon-shield-check" 16}}<span>{{ctx.Locale.Tr "moderation.report.done_thanks"}}</span>
+				{{svg "octicon-shield-check" 16}}<span><span data-role="article-report-done-counts" hidden></span>{{ctx.Locale.Tr "moderation.report.done_thanks"}}</span>
 			</div>
 		</div>
 		<div class="article-report-done-actions">
