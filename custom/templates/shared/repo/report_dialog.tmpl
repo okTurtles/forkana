@@ -1,0 +1,151 @@
+{{/* #539: the report form of an article, opened by the "…" menu's Report
+     (web_src/js/features/article-report.ts). Figma "Dialog / Report" 8703:27732 of
+     "1.1 · Report an article" 8703:27688 (its states 1.1a 8159:630, 1.1b 8159:771, and the
+     "Which part?" menu of 1.1d 8705:28684 and 1.1e 8705:28991); on a phone it is the
+     "Bottom sheet / Report" 8703:28006 of 8703:28003, whose "Which part?" list opens in
+     the sheet ("Report an article (dropdown open)" 8705:29325).
+
+     The parts of the article and the reasons come from GET {article}/-/report/form when
+     the form opens, so viewing an article costs nothing; the form posts to
+     POST {article}/-/report. Both live under the article's subject url, which
+     .Repository.LinkCtx is (the page's ArticleLink can be the repository url). The
+     commit is the one this page shows, so the parts offered are the ones read. */}}
+{{define "shared/repo/report_dialog"}}
+{{$reportLink := printf "%s/-/report" (.Repository.LinkCtx ctx)}}
+<dialog class="article-report" data-role="article-report" aria-labelledby="article-report-title"
+	data-report-url="{{$reportLink}}"
+	data-form-url="{{$reportLink}}/form{{if .CommitID}}?commit={{.CommitID}}{{end}}"
+	{{/* the strings of article-report.ts (keys in article-report-i18n.ts) */}}
+	data-i18n="{{JsonUtils.EncodeToString (dict
+		"moderation.report.part_placeholder" (ctx.Locale.Tr "moderation.report.part_placeholder")
+		"moderation.report.part_intro" (ctx.Locale.Tr "moderation.report.part_intro")
+		"moderation.report.part_whole" (ctx.Locale.Tr "moderation.report.part_whole")
+		"moderation.report.explanation_label" (ctx.Locale.Tr "moderation.report.explanation_label")
+		"moderation.report.explanation_missing" (ctx.Locale.Tr "moderation.report.explanation_missing")
+		"moderation.report.loading" (ctx.Locale.Tr "moderation.report.loading")
+		"moderation.report.load_failed" (ctx.Locale.Tr "moderation.report.load_failed")
+		"moderation.report.submit_failed" (ctx.Locale.Tr "moderation.report.submit_failed")
+		"help.report.group_harmful" (ctx.Locale.Tr "help.report.group_harmful")
+		"help.report.group_accuracy" (ctx.Locale.Tr "help.report.group_accuracy")
+		"moderation.report.reason.child_safety.caption" (ctx.Locale.Tr "moderation.report.reason.child_safety.caption")
+		"moderation.report.reason.child_safety.caption_short" (ctx.Locale.Tr "moderation.report.reason.child_safety.caption_short")
+		"moderation.report.reason.child_safety.placeholder" (ctx.Locale.Tr "moderation.report.reason.child_safety.placeholder")
+		"moderation.report.reason.hate_or_harassment.caption" (ctx.Locale.Tr "moderation.report.reason.hate_or_harassment.caption")
+		"moderation.report.reason.hate_or_harassment.caption_short" (ctx.Locale.Tr "moderation.report.reason.hate_or_harassment.caption_short")
+		"moderation.report.reason.hate_or_harassment.placeholder" (ctx.Locale.Tr "moderation.report.reason.hate_or_harassment.placeholder")
+		"moderation.report.reason.doxxing.caption" (ctx.Locale.Tr "moderation.report.reason.doxxing.caption")
+		"moderation.report.reason.doxxing.caption_short" (ctx.Locale.Tr "moderation.report.reason.doxxing.caption_short")
+		"moderation.report.reason.doxxing.placeholder" (ctx.Locale.Tr "moderation.report.reason.doxxing.placeholder")
+		"moderation.report.reason.graphic_violence.caption" (ctx.Locale.Tr "moderation.report.reason.graphic_violence.caption")
+		"moderation.report.reason.graphic_violence.placeholder" (ctx.Locale.Tr "moderation.report.reason.graphic_violence.placeholder")
+		"moderation.report.reason.adult_sexual_content.caption" (ctx.Locale.Tr "moderation.report.reason.adult_sexual_content.caption")
+		"moderation.report.reason.adult_sexual_content.placeholder" (ctx.Locale.Tr "moderation.report.reason.adult_sexual_content.placeholder")
+		"moderation.report.reason.illegal_in_region.caption" (ctx.Locale.Tr "moderation.report.reason.illegal_in_region.caption")
+		"moderation.report.reason.illegal_in_region.caption_short" (ctx.Locale.Tr "moderation.report.reason.illegal_in_region.caption_short")
+		"moderation.report.reason.illegal_in_region.placeholder" (ctx.Locale.Tr "moderation.report.reason.illegal_in_region.placeholder")
+		"moderation.report.reason.no_source.caption" (ctx.Locale.Tr "moderation.report.reason.no_source.caption")
+		"moderation.report.reason.no_source.caption_short" (ctx.Locale.Tr "moderation.report.reason.no_source.caption_short")
+		"moderation.report.reason.no_source.placeholder" (ctx.Locale.Tr "moderation.report.reason.no_source.placeholder")
+		"moderation.report.reason.plagiarism_or_copyright.caption" (ctx.Locale.Tr "moderation.report.reason.plagiarism_or_copyright.caption")
+		"moderation.report.reason.plagiarism_or_copyright.caption_short" (ctx.Locale.Tr "moderation.report.reason.plagiarism_or_copyright.caption_short")
+		"moderation.report.reason.plagiarism_or_copyright.placeholder" (ctx.Locale.Tr "moderation.report.reason.plagiarism_or_copyright.placeholder")
+		"moderation.report.reason.off_topic_or_spam.caption" (ctx.Locale.Tr "moderation.report.reason.off_topic_or_spam.caption")
+		"moderation.report.reason.off_topic_or_spam.caption_short" (ctx.Locale.Tr "moderation.report.reason.off_topic_or_spam.caption_short")
+		"moderation.report.reason.off_topic_or_spam.placeholder" (ctx.Locale.Tr "moderation.report.reason.off_topic_or_spam.placeholder")
+		"moderation.report.reason.something_else.caption" (ctx.Locale.Tr "moderation.report.reason.something_else.caption")
+		"moderation.report.reason.something_else.placeholder" (ctx.Locale.Tr "moderation.report.reason.something_else.placeholder")
+	)}}">
+	{{/* the header (8703:27733; on a phone 8703:28007): the title and the article
+	     ("owner / Subject", as the breadcrumb names it), and a close button */}}
+	<div class="article-report-header">
+		<div class="article-report-heading">
+			<h2 class="article-report-title" id="article-report-title">{{ctx.Locale.Tr "moderation.report.title"}}</h2>
+			<div class="article-report-subtitle">{{.Repository.Owner.Name}} / {{.SubjectName}}</div>
+		</div>
+		<button type="button" class="article-report-close" data-role="article-report-close" aria-label="{{ctx.Locale.Tr "moderation.report.close"}}">
+			{{svg "octicon-x" 16}}
+		</button>
+	</div>
+	<form class="article-report-form" data-role="article-report-form" novalidate>
+		<div class="article-report-body" data-role="article-report-body">
+			{{/* "Which part" 8703:27740: on a wide screen the field opens a menu under
+			     itself (8705:29087); on a phone, the sheet shows the list with its own
+			     header ("Back" and the field's name, 8705:29326) */}}
+			<div class="article-report-part" data-role="article-report-part">
+				<div class="article-report-part-header">
+					<button type="button" class="article-report-part-back" data-role="article-report-part-back" aria-label="{{ctx.Locale.Tr "moderation.report.part_back"}}">
+						{{svg "octicon-chevron-left" 24}}
+					</button>
+					<span>{{ctx.Locale.Tr "moderation.report.part_label"}}</span>
+				</div>
+				<p class="article-report-label" id="article-report-part-label">
+					<strong>{{ctx.Locale.Tr "moderation.report.part_label"}}</strong>
+					<span>{{ctx.Locale.Tr "moderation.report.part_hint"}}</span>
+				</p>
+				<button type="button" class="forkana-btn forkana-btn-secondary article-report-select" data-role="article-report-select"
+					aria-haspopup="listbox" aria-expanded="false" aria-controls="article-report-part-list"
+					aria-labelledby="article-report-part-label article-report-select-text">
+					<span class="article-report-select-text" id="article-report-select-text" data-role="article-report-select-text" data-empty="true">{{ctx.Locale.Tr "moderation.report.part_placeholder"}}</span>
+					{{svg "octicon-triangle-down" 16 "article-report-select-caret"}}
+					{{svg "octicon-chevron-right" 16 "article-report-select-chevron"}}
+				</button>
+				<div class="article-report-validation" id="article-report-part-error" data-role="article-report-part-error" hidden>
+					{{svg "octicon-alert-fill" 12}}<span>{{ctx.Locale.Tr "moderation.report.part_missing"}}</span>
+				</div>
+				<ul class="article-report-part-list" id="article-report-part-list" data-role="article-report-part-list" role="listbox"
+					aria-labelledby="article-report-part-label" tabindex="-1" hidden></ul>
+			</div>
+			<p class="article-report-label">
+				<strong>{{ctx.Locale.Tr "moderation.report.reasons_label"}}</strong>
+				<span>{{ctx.Locale.Tr "moderation.report.reasons_hint"}}</span>
+			</p>
+			<a class="article-report-help" href="{{AppSubUrl}}/help/what-can-be-reported" target="_blank" rel="noopener">{{ctx.Locale.Tr "moderation.report.what_can_be_reported"}}</a>
+			<div class="article-report-reasons" data-role="article-report-reasons" role="group" aria-label="{{ctx.Locale.Tr "moderation.report.reasons_label"}}">
+				<div class="article-report-status" data-role="article-report-status" role="status">{{ctx.Locale.Tr "moderation.report.loading"}}</div>
+			</div>
+		</div>
+		{{/* the footer (8703:27781; on a phone 8703:28043, its buttons first): the note
+		     that often-dismissed reports can limit reporting (on a phone, until a reason is
+		     ticked, "Tick at least one reason to report.", 8159:766), Cancel and Report
+		     article, unavailable until a reason is ticked (8159:722) */}}
+		{{/* why the report couldn't be sent: in the dialog, as a toast would show under it */}}
+		<div class="article-report-validation article-report-send-error" data-role="article-report-send-error" role="alert" hidden>
+			{{svg "octicon-alert-fill" 12}}<span></span>
+		</div>
+		<div class="article-report-footer">
+			<div class="article-report-note">
+				{{svg "octicon-info" 16}}
+				<span class="article-report-note-limit">{{ctx.Locale.Tr "moderation.report.limit_note"}}</span>
+				<span class="article-report-note-tick">{{ctx.Locale.Tr "moderation.report.tick_hint"}}</span>
+			</div>
+			<div class="article-report-actions">
+				<button type="button" class="forkana-btn forkana-btn-secondary article-report-cancel" data-role="article-report-cancel">{{ctx.Locale.Tr "cancel"}}</button>
+				<button type="submit" class="forkana-btn forkana-btn-secondary forkana-btn-danger-text article-report-submit" data-role="article-report-submit" disabled>
+					{{svg "forkana-flag-16" 16}}<span>{{ctx.Locale.Tr "moderation.report.submit"}}</span>
+				</button>
+			</div>
+		</div>
+	</form>
+	{{/* one reason (Checkbox 8703:27767 and its Textarea 8703:27769), filled in by the
+	     script; its explanation shows while it is ticked */}}
+	<template data-role="article-report-reason-template">
+		<div class="article-report-reason">
+			<label class="article-report-check">
+				<input type="checkbox" class="article-report-checkbox">
+				<span class="article-report-check-text">
+					<span class="article-report-reason-name"></span>
+					<span class="article-report-reason-caption"></span>
+					<span class="article-report-reason-caption-short"></span>
+				</span>
+			</label>
+			<div class="article-report-explanation" hidden>
+				<textarea class="article-report-textarea" rows="3"></textarea>
+				<div class="article-report-explanation-caption">{{ctx.Locale.Tr "moderation.report.explanation_caption"}}</div>
+				<div class="article-report-validation" hidden>
+					{{svg "octicon-alert-fill" 12}}<span></span>
+				</div>
+			</div>
+		</div>
+	</template>
+</dialog>
+{{end}}

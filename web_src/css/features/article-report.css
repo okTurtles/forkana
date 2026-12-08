@@ -1,0 +1,638 @@
+/* ── The report form of an article (#539) ─────────────────────────────────────
+   custom/templates/shared/repo/report_dialog.tmpl, web_src/js/features/article-report.ts.
+   Figma "Dialog / Report" 8703:27732 of "1.1 · Report an article" 8703:27688, its states
+   1.1a 8159:630 (nothing ticked) and 1.1b 8159:771 (explanation missing), and the "Which
+   part?" menu of 1.1d 8705:28684 / 1.1e 8705:28991 (Menu 8705:29087). On a phone, the
+   "Bottom sheet / Report" 8703:28006 of 8703:28003 (states 8159:726 and 8498:26320), and
+   its "Which part?" list 8705:29325. Figma draws borders inside the box: a CSS padding is
+   the Figma padding minus the border. */
+
+.article-report [hidden] {
+  display: none !important;
+}
+
+/* 620px, white, 12px corners, a 0 40px 80px #25292e 24% shadow and a 1px #d1d9e0 50% ring
+   (8703:27732), over the #c8d1da 40% Overlay (8703:27731) */
+dialog.article-report {
+  width: 620px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 64px);
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  box-shadow: 0 40px 80px 0 var(--color-dialog-shadow),
+    0 0 0 1px color-mix(in srgb, var(--color-border-light) 50%, transparent);
+}
+
+dialog.article-report[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog.article-report::backdrop {
+  background: var(--color-dialog-backdrop);
+}
+
+/* the header (8703:27733): #f6f8fa, 12px 12px 12px 16px, a #d1d9e0 70% rule under it; the
+   title Inter 600 14/20 #1f2328 and 2px under it the article, Inter 400 12/16 #59636e; the
+   16px x-24 #59636e at the end */
+.article-report-header {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 12px 12px 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-border-light) 70%, transparent);
+  background: var(--color-surface-muted);
+}
+
+.article-report-heading {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.article-report-title {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.article-report-subtitle {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted-text);
+  overflow-wrap: anywhere;
+}
+
+/* (a 24px target around the 16px icon, which stays where the figma draws it) */
+.article-report-close,
+.article-report-part-back {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-muted-text);
+}
+
+.article-report-close:hover:not(:disabled) {
+  background: var(--color-button-hover);
+  color: var(--color-text-primary);
+}
+
+/* (Cancel and close are unavailable while a report is being sent: the unavailable
+   colours of .forkana-btn-unavailable, #818b98 with a #818b98 10% border) */
+.article-report-close:disabled {
+  color: var(--color-button-text-disabled);
+  cursor: default;
+}
+
+.forkana-btn.forkana-btn-secondary.article-report-cancel:disabled {
+  border-color: var(--color-button-border-disabled);
+  box-shadow: none;
+  color: var(--color-button-text-disabled);
+  cursor: default;
+}
+
+.article-report-close:focus-visible,
+.article-report-part-back:focus-visible {
+  outline: 2px solid var(--color-button-focus-ring);
+  outline-offset: -2px;
+}
+
+.article-report-form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0;
+}
+
+/* the body (8703:27739): 16px 20px, its items 12px apart */
+.article-report-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 16px 20px;
+  overflow-y: auto;
+  /* (its scroll never moves the page behind the dialog) */
+  overscroll-behavior: contain;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+/* "Which part of the article?  Pick the section…" (8703:27741): the question Inter 600
+   14/20 #1f2328, then two spaces and the hint Inter 400 14/20 #59636e */
+.article-report-label {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-muted-text);
+}
+
+.article-report-label > strong {
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.article-report-label > span {
+  margin-left: 0.25em;
+}
+
+/* "Which part" 8703:27740: the question 8px above the field */
+.article-report-part {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.article-report-part-header {
+  display: none;
+}
+
+/* "Select · Which part" 8703:27742: the medium secondary button (.forkana-btn-secondary:
+   32px, #f6f8fa, a 1px #d1d9e0 border, 6px corners, 6px 12px, Inter 600 14/20 #25292e)
+   across the form, its choice at the start ("Choose a section" in #59636e until one is
+   made, 8328:95228) and the 16px triangle-down #59636e at the end */
+.forkana-btn.article-report-select {
+  justify-content: space-between;
+  width: 100%;
+  text-align: left;
+}
+
+.forkana-btn.forkana-btn-secondary.article-report-select.is-invalid {
+  border-color: var(--color-red);
+}
+
+.article-report-select-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.article-report-select-text[data-empty] {
+  color: var(--color-muted-text);
+}
+
+.article-report-select .svg {
+  flex-shrink: 0;
+  color: var(--color-muted-text);
+}
+
+.article-report-select-chevron {
+  display: none;
+}
+
+/* the menu (Menu / Which part (open) 8705:29087): 4px under the field and as wide, white,
+   12px corners, 8px inside, the overlay shadows (#25292e 12% and 4%, a 1px #d1d9e0 50%
+   ring); its items (ActionList.Item 8705:29088) 32px, 6px 8px, 6px corners, Inter 400 14/20
+   #1f2328, #818b98 10% under the pointer (8705:29089); "The whole article" after a 16px
+   divider (ActionList.Divider 8705:29090) whose #d1d9e0 70% rule spans the menu */
+.article-report-part-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  z-index: 10;
+  max-height: 320px;
+  margin: 0;
+  padding: 8px;
+  overflow-y: auto;
+  list-style: none;
+  border-radius: 12px;
+  background: var(--color-surface);
+  box-shadow: 0 6px 18px 0 var(--color-shadow),
+    0 6px 12px -3px color-mix(in srgb, var(--color-shadow) 30%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--color-border-light) 50%, transparent);
+}
+
+.article-report-part-list:focus {
+  outline: none;
+}
+
+.article-report-part-list-item {
+  min-height: 32px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: var(--font-weight-normal);
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.article-report-part-list-item:focus {
+  outline: none;
+}
+
+/* (the item the keyboard is on looks like the one under the pointer) */
+.article-report-part-list-item:hover,
+.article-report-part-list-item:focus-visible {
+  background: color-mix(in srgb, var(--color-radio-border) 10%, transparent);
+}
+
+.article-report-part-list-divider {
+  height: 1px;
+  margin: 8px -8px 7px;
+  background: color-mix(in srgb, var(--color-border-light) 70%, transparent);
+}
+
+/* "What can be reported" (Link → D4 8703:27744): Inter 400 14/20 #4e40fa, underlined */
+.article-report-help {
+  align-self: flex-start;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-primary);
+  text-decoration-line: underline;
+}
+
+.article-report-help:hover {
+  color: var(--color-primary-hover);
+}
+
+.article-report-reasons {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.article-report-status {
+  color: var(--color-muted-text);
+}
+
+/* a group's heading ("Group: Harmful or unsafe" 8703:27745): Inter 600 12/18 #59636e */
+.article-report-group {
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-muted-text);
+}
+
+/* a reason ("Reason: No source" 8703:27765): the checkbox, 4px above its explanation */
+.article-report-reason {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* Checkbox 8703:27767: the 16px box 2px down, 8px from the name (Inter 600 14/20 #1f2328)
+   and 4px under it the caption (Inter 400 12/18 #59636e) */
+.article-report-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+/* _CheckboxInput: white with a 1px #818b98 border and 3px corners (5629:45816); ticked,
+   #4e40fa with a white check (5629:45821) */
+.article-report input[type="checkbox"].article-report-checkbox {
+  flex-shrink: 0;
+  margin-top: 2px;
+  border: 1px solid var(--color-radio-border);
+  border-radius: 3px;
+  background-color: var(--color-surface);
+}
+
+.article-report input[type="checkbox"].article-report-checkbox:hover {
+  border-color: var(--color-primary);
+}
+
+.article-report input[type="checkbox"].article-report-checkbox:checked {
+  border-color: var(--color-primary);
+  background-color: var(--color-primary);
+}
+
+.article-report input[type="checkbox"].article-report-checkbox::after {
+  background: var(--color-primary-contrast);
+}
+
+.article-report-check-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.article-report-reason-name {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.article-report-reason-caption,
+.article-report-reason-caption-short {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--color-muted-text);
+}
+
+.article-report-reason-caption-short {
+  display: none;
+}
+
+/* its explanation ("Indent" 8703:27768, Textarea 8703:27769): 24px in; 62px, white, a 1px
+   #d1d9e0 border, 6px corners, 5px 8px, an inset 0 1px #1f2328 4% shadow, Inter 400 14/20
+   (its placeholder #59636e); a 2px #4e40fa border while it has the focus (8703:27774), a
+   1px #cf222e one while it is missing (8159:854); 4px under it "Required. …", Inter 400
+   12/18 #59636e, or the missing message */
+.article-report-explanation {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-left: 24px;
+}
+
+.article-report-textarea {
+  display: block;
+  width: 100%;
+  height: 62px;
+  min-height: 62px;
+  padding: 4px 7px;
+  border: 1px solid var(--color-border-light);
+  border-radius: 6px;
+  background: var(--color-surface);
+  box-shadow: inset 0 1px 0 #1f23280a;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-text-primary);
+  resize: vertical;
+}
+
+.article-report-textarea::placeholder {
+  color: var(--color-muted-text);
+  opacity: 1;
+}
+
+.article-report-textarea:focus {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: inset 0 0 0 1px var(--color-primary);
+}
+
+.article-report-textarea.is-invalid {
+  border-color: var(--color-red);
+}
+
+.article-report-textarea.is-invalid:focus {
+  box-shadow: inset 0 0 0 1px var(--color-red);
+}
+
+.article-report-explanation-caption {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--color-muted-text);
+}
+
+/* Form.Validation (I8159:854;30948:151267): a 12px alert-fill and 4px after it Inter 600
+   12/18, both #d1242f */
+.article-report-validation {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-danger-fg);
+}
+
+.article-report-validation .svg {
+  flex-shrink: 0;
+}
+
+/* a failed send, between the body and the footer */
+.article-report-send-error {
+  flex-shrink: 0;
+  padding: 8px 20px;
+}
+
+@media (max-width: 767.98px) {
+  .article-report-send-error {
+    padding: 8px 16px;
+  }
+}
+
+/* the footer (8703:27781): #f6f8fa, 12px 20px, a #d1d9e0 70% rule above it; the note
+   (8703:27782, 324px: a 16px info-24 #59636e 8px from Inter 400 12/16 #59636e) at its
+   start, Cancel and Report article at its end, 8px apart */
+.article-report-footer {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 20px;
+  border-top: 1px solid color-mix(in srgb, var(--color-border-light) 70%, transparent);
+  background: var(--color-surface-muted);
+}
+
+.article-report-note {
+  display: flex;
+  flex: 0 1 324px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-right: auto;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted-text);
+}
+
+.article-report-note .svg {
+  flex-shrink: 0;
+}
+
+.article-report-note-tick {
+  display: none;
+}
+
+.article-report-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+/* Report article (8703:27787): the secondary button with a #d1242f flag and label
+   (.forkana-btn-danger-text); while nothing is ticked (8159:722) without its border, the
+   flag and label at 50% */
+.forkana-btn.forkana-btn-secondary.article-report-submit:disabled {
+  border-color: transparent;
+  background: var(--color-button-secondary-bg);
+  box-shadow: 0 1px 0 #1f23280a;
+  color: color-mix(in srgb, var(--color-danger-fg) 50%, transparent);
+  cursor: not-allowed;
+}
+
+.forkana-btn.forkana-btn-secondary.article-report-submit[aria-busy="true"] {
+  cursor: progress;
+}
+
+/* ── On a phone: a bottom sheet ───────────────────────────────────────────────
+   "Bottom sheet / Report" 8703:28006: the screen's width, 72px from its top, 12px top
+   corners. The header white, 12px 16px, the article right under the title; the body
+   16px; the field 40px (10px 16px) with a chevron-right instead of the triangle; the
+   short captions (8703:28023); each reason 8px above its 50px explanation (8498:26353);
+   the footer 12px 16px, its two buttons sharing the width, then the note, which says
+   "Tick at least one reason to report." until a reason is ticked (8159:766).
+   The 72px are counted from the top of what is visible: article-report.ts keeps
+   --article-report-viewport (the visual viewport's height, smaller while the keyboard is
+   open) and --article-report-bottom (how far the keyboard, or the browser's bars, reach
+   into the layout viewport) up to date while the sheet is open, so the sheet sits on top
+   of the keyboard and its body scrolls inside it down to Report article. */
+@media (max-width: 767.98px) {
+  dialog.article-report {
+    width: 100%;
+    max-width: 100%;
+    height: calc(var(--article-report-viewport, 100dvh) - 72px);
+    max-height: calc(var(--article-report-viewport, 100dvh) - 72px);
+    inset: auto 0 var(--article-report-bottom, 0);
+    margin: 0;
+    border-radius: 12px 12px 0 0;
+  }
+
+  .article-report-header {
+    padding: 12px 16px;
+    background: var(--color-surface);
+  }
+
+  .article-report-heading {
+    gap: 0;
+  }
+
+  .article-report-close {
+    margin: 0;
+  }
+
+  .article-report-body {
+    padding: 16px;
+  }
+
+  .forkana-btn.article-report-select {
+    --btn-height: 40px;
+    --btn-pad-x: 15px;
+  }
+
+  .article-report-select-caret {
+    display: none;
+  }
+
+  .article-report-select-chevron {
+    display: inline-block;
+  }
+
+  .article-report-reason {
+    gap: 8px;
+  }
+
+  .article-report-reason-caption {
+    display: none;
+  }
+
+  .article-report-reason-caption-short {
+    display: block;
+  }
+
+  .article-report-textarea {
+    height: 50px;
+    min-height: 50px;
+  }
+
+  .article-report-footer {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 12px 16px;
+  }
+
+  .article-report-actions {
+    order: -1;
+  }
+
+  .article-report-actions > .forkana-btn {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .article-report-note {
+    flex: none;
+    margin: 0;
+  }
+
+  .article-report:not(.has-reason) .article-report-note-limit {
+    display: none;
+  }
+
+  .article-report:not(.has-reason) .article-report-note-tick {
+    display: inline;
+  }
+
+  /* "Which part of the article?" in the sheet (8705:29325): the sheet as tall as its list;
+     the header ("Back" chevron-left-24 8px from the question, Inter 600 14/20), 12px 16px,
+     a #d1d9e0 70% rule under it; the list 8px in, its items 48px (14px 8px), the divider's
+     rule across the sheet */
+  dialog.article-report.is-choosing-part {
+    height: auto;
+  }
+
+  .article-report.is-choosing-part .article-report-header,
+  .article-report.is-choosing-part .article-report-footer,
+  .article-report.is-choosing-part .article-report-body > :not(.article-report-part),
+  .article-report.is-choosing-part .article-report-part > :not(.article-report-part-header, .article-report-part-list) {
+    display: none;
+  }
+
+  .article-report.is-choosing-part .article-report-body {
+    padding: 0 0 16px;
+  }
+
+  .article-report.is-choosing-part .article-report-part {
+    gap: 0;
+  }
+
+  .article-report.is-choosing-part .article-report-part-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 16px;
+    border-bottom: 1px solid color-mix(in srgb, var(--color-border-light) 70%, transparent);
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-text-primary);
+  }
+
+  .article-report-part-back {
+    margin: 0;
+    color: var(--color-text-primary);
+  }
+
+  .article-report.is-choosing-part .article-report-part-list {
+    position: static;
+    max-height: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .article-report.is-choosing-part .article-report-part-list-item {
+    min-height: 48px;
+    padding: 14px 8px;
+  }
+}

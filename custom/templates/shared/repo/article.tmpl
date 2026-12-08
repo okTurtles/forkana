@@ -88,8 +88,9 @@
                          7368:264676, 7368:263274 of "Article view / History" 7368:263253,
                          7601:70817 of Mobile 7368:263684; the Edit frame 7368:264887 has Fork
                          and Submit changes there instead). Its menu ("Profile" 7368:404268 in
-                         "Report" 7368:404084, the frame of the Report button) holds Report,
-                         which has no flow yet: shown, but unavailable. (The menu's Watch item,
+                         "Report" 7368:404084, the frame of the Report button) holds Report
+                         (#539: it opens the report form while moderation is on, see
+                         below). (The menu's Watch item,
                          7368:404275, is hidden: Watch is the button before it.)
                          #477: for the people who manage the article (its owner, and the
                          delegates, who have its Collaborators section), Settings comes first,
@@ -113,11 +114,22 @@
                                     </a>
                                     <div class="article-more-divider" role="separator"></div>
                                 {{end}}
-                                <div class="item article-more-report" aria-disabled="true" data-tooltip-content="{{ctx.Locale.Tr "repo.article_report_unavailable"}}">
-                                    {{svg "forkana-flag-16" 16}}<span>{{ctx.Locale.Tr "repo.article_report"}}</span>
-                                </div>
+                                {{/* #539: while moderation is on, Report opens the report form
+                                     (shared/repo/report_dialog, below); a signed-out reader is
+                                     sent to sign in first. While it is off, Report stays
+                                     unavailable. */}}
+                                {{$reportForm := and .ModerationEnabled .IsSigned}}
+                                {{$reportItem := HTMLFormat "%s<span>%s</span>" (svg "forkana-flag-16" 16) (ctx.Locale.Tr "repo.article_report")}}
+                                {{if $reportForm}}
+                                    <div class="item article-more-report js-aria-clickable" data-global-click="onArticleReportOpen">{{$reportItem}}</div>
+                                {{else if .ModerationEnabled}}
+                                    <a class="item article-more-report" href="{{.ArticleSignInLink}}">{{$reportItem}}</a>
+                                {{else}}
+                                    <div class="item article-more-report" aria-disabled="true" data-tooltip-content="{{ctx.Locale.Tr "repo.article_report_unavailable"}}">{{$reportItem}}</div>
+                                {{end}}
                             </div>
                         </div>
+                        {{if $reportForm}}{{template "shared/repo/report_dialog" .}}{{end}}
                     {{end}}
                     {{if and .IsArticleModeEdit (not .Repository.IsArchived)}}
                         {{/* Fork and Submit changes at the end of the row, 9px apart (Frame 9

@@ -687,7 +687,7 @@ func TestModerationReportSection(t *testing.T) {
 			assert.NotContains(t, got.Description, "report.", r.Reason)
 		}
 		assert.Equal(t, "Child safety", out.Reasons[0].Name)
-		assert.Equal(t, "No reliable source", out.Reasons[6].Name)
+		assert.Equal(t, "No source", out.Reasons[6].Name)
 		assert.Equal(t, "Something else", out.Reasons[9].Name)
 		assert.Equal(t, "Anything not listed above.", out.Reasons[9].Description)
 
