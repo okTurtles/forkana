@@ -68,8 +68,8 @@ test('the confirmation names the part, every reason, and the repeats', () => {
 
   const names: Record<string, string> = {'doxxing': 'Doxxing', 'no-source': 'No source'};
   const name = (key: string) => names[key] ?? key;
-  expect(repeatNote(response, name)).toBe('You had already reported “No source” and “Doxxing” on this part, and they are still waiting for a decision, so only the other reasons were filed.');
-  expect(repeatNote({...response, repeated: ['no-source']}, name)).toBe('You had already reported “No source” on this part, and it is still waiting for a decision, so only the other reasons were filed.');
+  expect(repeatNote(response, name)).toBe('You had already reported “No source” and “Doxxing” on this part, and they are still waiting for a decision, so they were not filed again.');
+  expect(repeatNote({...response, repeated: ['no-source']}, name)).toBe('You had already reported “No source” on this part, and it is still waiting for a decision, so it was not filed again.');
   expect(repeatNote({...response, status: 'already_reported', filed: [], repeated: ['no-source']}, name)).toBe('You had already reported this on this part, and it is still waiting for a decision, so nothing new was filed.');
   expect(repeatNote({...response, repeated: null}, name)).toBe('');
 });

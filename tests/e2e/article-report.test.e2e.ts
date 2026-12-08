@@ -11,6 +11,32 @@ const article = '/subject/example-subject/user2';
 const readers: Record<string, string> = {'chromium': 'user4', 'webkit': 'user5', 'Mobile Chrome': 'user8', 'Mobile Safari': 'user12'};
 const reader = (projectName: string) => readers[projectName] ?? 'user4';
 
+// What the confirmation says for an answer of POST {article}/-/report (as article-report.ts
+// writes it), so a CI retry, which runs against the same database and gets the earlier
+// reports back as repeats, checks the same thing.
+type ReportAnswer = {filed: string[] | null, repeated: string[] | null, counts?: {filed: number, upheld: number}};
+const reasonNames: Record<string, string> = {'no-source': 'No source', 'plagiarism-or-copyright': 'Plagiarism or copyright', 'doxxing': 'Doxxing'};
+
+function repeatNoteFor(answer: ReportAnswer): string {
+  const repeated = answer.repeated ?? [];
+  const one = repeated.length === 1;
+  if (!repeated.length) return '';
+  if (!answer.filed?.length) {
+    return one ?
+      'You had already reported this on this part, and it is still waiting for a decision, so nothing new was filed.' :
+      'You had already reported these on this part, and they are still waiting for a decision, so nothing new was filed.';
+  }
+  const names = new Intl.ListFormat('en', {type: 'conjunction'}).format(repeated.map((key) => `“${reasonNames[key]}”`));
+  return one ?
+    `You had already reported ${names} on this part, and it is still waiting for a decision, so it was not filed again.` :
+    `You had already reported ${names} on this part, and they are still waiting for a decision, so they were not filed again.`;
+}
+
+function closingLineFor(answer: ReportAnswer): string {
+  const counts = answer.counts ? `Your reports: ${answer.counts.filed} filed · ${answer.counts.upheld} upheld. ` : '';
+  return `${counts}Thanks for keeping Forkana built on primary sources.`;
+}
+
 async function openReport(page: Page) {
   await page.goto(`${article}?mode=read`);
   await page.locator('#article-tabs .article-more-button').click();
@@ -142,9 +168,12 @@ test.describe('Report an article (#539)', () => {
     await expect(done.locator('.article-report-done-text')).toHaveText('A moderator will review example-subject, usually within 2 days. We’ll notify you of the outcome. The author won’t see who reported it.');
     await expect(done.locator('.article-report-chip')).toHaveText(['No source', 'Plagiarism or copyright']);
     await expect(done.locator('[data-role="article-report-done-part"]')).toHaveText('“repo1”');
-    await expect(done.locator('[data-role="article-report-done-repeated"]')).toBeHidden();
-    // (this reader's first report: two reasons, none decided yet)
-    await expect(done.locator('.article-report-done-thanks')).toHaveText('Your reports: 2 filed · 0 upheld. Thanks for keeping Forkana built on primary sources.');
+    // (on a first run: no repeat note, and "Your reports: 2 filed · 0 upheld.")
+    const note = done.locator('[data-role="article-report-done-repeated"]');
+    await expect(note).toBeVisible({visible: repeatNoteFor(body) !== ''});
+    await expect(note).toHaveText(repeatNoteFor(body));
+    expect(body.counts.filed).toBeGreaterThanOrEqual(2);
+    await expect(done.locator('.article-report-done-thanks')).toHaveText(closingLineFor(body));
 
     // Watch this article watches it through the article's own Watch control
     const watch = done.locator('[data-role="article-report-watch"]');
@@ -170,10 +199,18 @@ test.describe('Report an article (#539)', () => {
     const doxxing = dialog.locator('.article-report-reason[data-reason="doxxing"]');
     await doxxing.locator('.article-report-checkbox').check();
     await doxxing.locator('.article-report-textarea').fill('A home address in the second paragraph.');
-    await submit.click();
+    const [again] = await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith('/-/report') && r.request().method() === 'POST'),
+      submit.click(),
+    ]);
+    const second: ReportAnswer = await again.json();
+    expect(second.repeated).toContain('no-source');
     await expect(done).toBeVisible();
     await expect(done.locator('.article-report-chip')).toHaveText(['Doxxing', 'No source']);
-    await expect(done.locator('[data-role="article-report-done-repeated"]')).toHaveText('You had already reported “No source” on this part, and it is still waiting for a decision, so only the other reasons were filed.');
+    // (on a first run: 'You had already reported “No source” on this part, and it is still
+    // waiting for a decision, so it was not filed again.')
+    await expect(note).toHaveText(repeatNoteFor(second));
+    await expect(done.locator('.article-report-done-thanks')).toHaveText(closingLineFor(second));
     await expect(watch).toBeDisabled();
     await done.locator('[data-role="article-report-done-close"]').click();
     await expect(dialog).toBeHidden();

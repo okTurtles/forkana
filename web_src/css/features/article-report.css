@@ -699,6 +699,8 @@ dialog.article-report.is-done {
   font-size: 14px;
   line-height: 20px;
   color: var(--color-muted-text);
+  /* (a subject's name can be one long word) */
+  overflow-wrap: anywhere;
 }
 
 .article-report-summary {
