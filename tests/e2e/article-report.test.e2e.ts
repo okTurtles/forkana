@@ -197,6 +197,12 @@ test.describe('Report an article (#539)', () => {
     const watch = await done.locator('[data-role="article-report-watch"]').boundingBox();
     const back = await done.locator('[data-role="article-report-back"]').boundingBox();
     expect(watch.width).toBeCloseTo(back.width, 0);
+    // the page stays locked behind the confirmation; Back to article unlocks it
+    await expect(page.locator('body')).toHaveCSS('overflow', 'hidden');
+    await done.locator('[data-role="article-report-back"]').click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('body')).not.toHaveCSS('overflow', 'hidden');
+    await expect(page.locator('html')).not.toHaveCSS('overflow', 'hidden');
     await context.close();
   });
 
