@@ -207,3 +207,38 @@ func TestCaseWaitAndReopen(t *testing.T) {
 	assert.True(t, (&moderation_model.Case{DecidedUnix: 10, ReopenedUnix: 20}).IsReexamining())
 	assert.False(t, (&moderation_model.Case{DecidedUnix: 30, ReopenedUnix: 20}).IsReexamining(), "decided again after the reopen")
 }
+
+func TestCountReportsByReporter(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+
+	filed, upheld, err := moderation_model.CountReportsByReporter(ctx, 4)
+	require.NoError(t, err)
+	assert.Equal(t, [2]int64{0, 0}, [2]int64{filed, upheld}, "no report yet")
+
+	// one per reason: a submission with two reasons counts 2
+	for i, r := range []struct {
+		reporter int64
+		verdict  moderation_model.Verdict
+	}{
+		{4, moderation_model.VerdictPending},
+		{4, moderation_model.VerdictUpheld},
+		{4, moderation_model.VerdictDismissed},
+		{4, moderation_model.VerdictUpheld},
+		{5, moderation_model.VerdictUpheld}, // another reader's
+	} {
+		require.NoError(t, moderation_model.InsertReport(ctx, &moderation_model.Report{
+			IssueID: int64(9001 + i), SubmissionID: int64(1 + i/2), CaseIssueID: 1, ReporterID: r.reporter,
+			Reason: moderation_model.ReasonNoSource, Verdict: r.verdict,
+		}))
+	}
+	filed, upheld, err = moderation_model.CountReportsByReporter(ctx, 4)
+	require.NoError(t, err)
+	assert.Equal(t, [2]int64{4, 2}, [2]int64{filed, upheld})
+	filed, upheld, err = moderation_model.CountReportsByReporter(ctx, 5)
+	require.NoError(t, err)
+	assert.Equal(t, [2]int64{1, 1}, [2]int64{filed, upheld})
+	filed, upheld, err = moderation_model.CountReportsByReporter(ctx, 0)
+	require.NoError(t, err)
+	assert.Equal(t, [2]int64{0, 0}, [2]int64{filed, upheld})
+}

@@ -1,6 +1,6 @@
 import {registerGlobalEventFunc} from '../modules/observer.ts';
 import {GET, POST} from '../modules/fetch.ts';
-import {reportMessages, t, type ReportMessageKey} from './article-report-i18n.ts';
+import {reportMessages, t, tn, type ReportMessageKey} from './article-report-i18n.ts';
 
 /* #539: the report form of an article (custom/templates/shared/repo/report_dialog.tmpl),
    opened by the "…" menu's Report. When it opens it reads the article's parts and the
@@ -30,7 +30,20 @@ export type ReportResponse = {
   repeated: string[] | null,
   opened: string[] | null,
   joined: string[] | null,
+  // the reader's reports so far, this one included (left out when the server couldn't count)
+  counts?: ReportCounts | null,
 };
+
+export type ReportCounts = {filed: number, upheld: number};
+
+// countsLine is the start of the confirmation's closing line, "Your reports: N filed · M
+// upheld." (8159:1288), or '' without counts.
+export function countsLine(counts?: ReportCounts | null): string {
+  if (!counts) return '';
+  return t('moderation.report.done_counts',
+    tn(counts.filed, 'moderation.report.done_filed_1', 'moderation.report.done_filed_n', counts.filed),
+    tn(counts.upheld, 'moderation.report.done_upheld_1', 'moderation.report.done_upheld_n', counts.upheld));
+}
 
 // what the reader filled in: the part chosen, and each ticked reason with its explanation
 export type ReportDraft = {part: ArticlePart | null, reasons: Array<{key: string, explanation: string}>};
@@ -72,6 +85,35 @@ export function reportBody(draft: ReportDraft, commitSha: string, clientToken: s
     return {client_token: clientToken, anchor: 'whole', reasons};
   }
   return {client_token: clientToken, anchor: 'section', section: draft.part.id, commit_sha: commitSha, reasons};
+}
+
+// reportedPart is how the confirmation names the part reported: a section by its heading, in
+// quotes, the introduction and the whole article by their names.
+export function reportedPart(part: ArticlePart): string {
+  return part.kind === 'section' ? `“${part.title}”` : partLabel(part);
+}
+
+// reportedReasons are every reason the reader ticked, filed or not, in the form's order.
+export function reportedReasons(result: ReportResponse, order: string[]): string[] {
+  const keys = new Set([...(result.filed ?? []), ...(result.repeated ?? [])]);
+  return [...order.filter((k) => keys.has(k)), ...Array.from(keys).filter((k) => !order.includes(k))];
+}
+
+// repeatNote says which reasons were not filed again, because the reader had already
+// reported them on the part and they are still waiting; '' when every reason was filed.
+// name gives a reason's name.
+export function repeatNote(result: ReportResponse, name: (key: string) => string): string {
+  const repeated = result.repeated ?? [];
+  if (!repeated.length) return '';
+  if (!(result.filed ?? []).length) {
+    return tn(repeated.length, 'moderation.report.done_all_repeated_1', 'moderation.report.done_all_repeated_n');
+  }
+  const names = repeated.map((key) => `“${name(key)}”`);
+  let list = names.join(', ');
+  try {
+    list = new Intl.ListFormat(document.documentElement.lang || 'en', {type: 'conjunction'}).format(names);
+  } catch {}
+  return tn(repeated.length, 'moderation.report.done_repeated_1', 'moderation.report.done_repeated_n', list);
 }
 
 // newClientToken returns a random UUID (version 4): the report's idempotency key, so a
@@ -126,6 +168,16 @@ class ReportDialog {
   bind() {
     role(this.dialog, 'article-report-close').addEventListener('click', () => this.close());
     role(this.dialog, 'article-report-cancel').addEventListener('click', () => this.close());
+    role(this.dialog, 'article-report-done-close').addEventListener('click', () => this.dialog.close());
+    role(this.dialog, 'article-report-back').addEventListener('click', () => this.dialog.close());
+    role(this.dialog, 'article-report-watch').addEventListener('click', () => this.watch());
+    // the article's Watch control answers with a new control: follow its state, and after a
+    // failed request (no new control) make the button usable again
+    for (const event of ['htmx:afterSettle', 'htmx:afterRequest']) {
+      document.addEventListener(event, () => {
+        if (!role(this.dialog, 'article-report-done').hidden) this.updateWatch();
+      });
+    }
     role(this.dialog, 'article-report-part-back').addEventListener('click', () => this.closeParts(true));
     this.select.addEventListener('click', () => {
       if (this.partsList.hidden) this.openParts();
@@ -225,6 +277,7 @@ class ReportDialog {
 
   reset() {
     this.generation++;
+    this.showDone(false);
     this.clientToken = newClientToken();
     this.sending = false;
     this.part = null;
@@ -498,10 +551,63 @@ class ReportDialog {
     }
   }
 
-  // done is called with the server's answer once the report is filed (or was already); the
-  // confirmation that shows it is #540.
-  done(_result: ReportResponse) {
-    this.dialog.close();
+  // done shows the confirmation (#540) with the server's answer: the report was filed, was
+  // already (a retry), or every reason was a repeat.
+  done(result: ReportResponse) {
+    const names = new Map(this.data.reasons.map((r) => [r.key, r.name]));
+    const name = (key: string) => names.get(key) ?? key;
+    const chips = reportedReasons(result, this.data.reasons.map((r) => r.key)).map((key) => {
+      const chip = document.createElement('span');
+      chip.className = 'article-report-chip';
+      chip.textContent = name(key);
+      return chip;
+    });
+    role(this.dialog, 'article-report-done-reasons').replaceChildren(...chips);
+    role(this.dialog, 'article-report-done-part').textContent = reportedPart(result.part ?? this.part);
+    const counts = role(this.dialog, 'article-report-done-counts');
+    const line = countsLine(result.counts);
+    counts.hidden = !line;
+    counts.textContent = line ? `${line} ` : '';
+    const note = role(this.dialog, 'article-report-done-repeated');
+    const text = repeatNote(result, name);
+    note.hidden = !text;
+    note.querySelector('span').textContent = text;
+    this.updateWatch();
+    this.showDone(true);
+    this.dialog.querySelector<HTMLElement>('#article-report-done-title').focus();
+  }
+
+  showDone(show: boolean) {
+    role(this.dialog, 'article-report-done').hidden = !show;
+    this.dialog.querySelector<HTMLElement>('.article-report-header').hidden = show;
+    this.form.hidden = show;
+    this.dialog.classList.toggle('is-done', show);
+    this.dialog.setAttribute('aria-labelledby', show ? 'article-report-done-title' : 'article-report-title');
+  }
+
+  // the article's own Watch control (repo/watch_button.tmpl), in the row of tabs
+  watchControl(): {form: HTMLFormElement, watching: boolean} | null {
+    const button = document.querySelector<HTMLElement>('#article-tabs .article-watch-control [data-role="article-watch"]');
+    const form = button?.closest<HTMLFormElement>('form.article-watch-form');
+    return form ? {form, watching: button.getAttribute('data-watching') === 'true'} : null;
+  }
+
+  // Watch this article: "Watching this article", unavailable, once the article is watched
+  updateWatch() {
+    const button = role<HTMLButtonElement>(this.dialog, 'article-report-watch');
+    const control = this.watchControl();
+    button.hidden = !control;
+    if (!control) return;
+    button.disabled = control.watching;
+    button.querySelector('span').textContent = button.getAttribute(control.watching ? 'data-label-watching' : 'data-label-watch');
+  }
+
+  // watch posts the Watch control's own form, so the control and the confirmation agree
+  watch() {
+    const control = this.watchControl();
+    if (!control || control.watching) return;
+    role<HTMLButtonElement>(this.dialog, 'article-report-watch').disabled = true;
+    control.form.requestSubmit();
   }
 }
 

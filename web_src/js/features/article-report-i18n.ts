@@ -14,6 +14,15 @@ export const reportMessages = {
   'moderation.report.loading': 'Loading the report form…',
   'moderation.report.load_failed': 'The report form couldn’t be loaded. Close it and try again.',
   'moderation.report.submit_failed': 'Your report couldn’t be sent: %s',
+  'moderation.report.done_repeated_1': 'You had already reported %s on this part, and it is still waiting for a decision, so it was not filed again.',
+  'moderation.report.done_repeated_n': 'You had already reported %s on this part, and they are still waiting for a decision, so they were not filed again.',
+  'moderation.report.done_all_repeated_1': 'You had already reported this on this part, and it is still waiting for a decision, so nothing new was filed.',
+  'moderation.report.done_all_repeated_n': 'You had already reported these on this part, and they are still waiting for a decision, so nothing new was filed.',
+  'moderation.report.done_counts': 'Your reports: %s · %s.',
+  'moderation.report.done_filed_1': '%d filed',
+  'moderation.report.done_filed_n': '%d filed',
+  'moderation.report.done_upheld_1': '%d upheld',
+  'moderation.report.done_upheld_n': '%d upheld',
   'help.report.group_harmful': 'Harmful or unsafe',
   'help.report.group_accuracy': 'Accuracy and quality',
   'moderation.report.reason.child_safety.caption': 'Sexualises, exploits or endangers minors. Reviewed first.',
@@ -47,4 +56,4 @@ export const reportMessages = {
 
 export type ReportMessageKey = keyof typeof reportMessages;
 
-export const {t} = pageMessages<ReportMessageKey>('dialog[data-role="article-report"]', reportMessages);
+export const {t, tn} = pageMessages<ReportMessageKey>('dialog[data-role="article-report"]', reportMessages);

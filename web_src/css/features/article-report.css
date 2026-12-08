@@ -636,3 +636,188 @@ dialog.article-report::backdrop {
     padding: 14px 8px;
   }
 }
+
+/* ── The confirmation (#540) ──────────────────────────────────────────────────
+   "Dialog / Report submitted" 8159:1272 of "1.2 · Report submitted" 8159:1228: 480px. The
+   title row (8159:1274: a 20px circle-check #1a7f37 8px from Inter 600 14/20 #1f2328, the
+   16px x-24 #59636e at the end) is a header like the form's (8703:27733: #f6f8fa, 12px 12px
+   12px 16px, a 1px #d1d9e0 70% rule under it), at Pierre's request on #560: Figma draws it
+   in the body. The body (8159:1273) 16px 28px 24px, its items 16px apart: what happens next (8159:1280, Inter 400 14/20 #59636e), then what was reported (8159:1281:
+   a 1px #d1d9e0 70% border, 6px corners, 12px 16px, 8px between "You reported" (Inter 400
+   12/16 #59636e) with its IssueLabels (#dad5ff, Inter 600 12/18 #1f2328, 1px 7px, fully
+   rounded, 8px apart) and the part (Inter 400 14/20 #1f2328)); the note line (8159:1286: a
+   16px icon 8px from Inter 400 12/16 #59636e). The buttons (8159:1289) at the end, 8px
+   apart, 0 28px 24px: Watch this article (secondary, history-24) and Back to article
+   (primary). */
+dialog.article-report.is-done {
+  width: 480px;
+}
+
+.article-report-done {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.article-report-done-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  padding: 16px 28px 24px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.article-report-done-title {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  padding: 12px 12px 12px 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-border-light) 70%, transparent);
+  background: var(--color-surface-muted);
+}
+
+.article-report-done-title > .svg {
+  flex-shrink: 0;
+  color: var(--color-green-dark-1);
+}
+
+.article-report-done-title > .article-report-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.article-report-done-title > .article-report-title:focus {
+  outline: none;
+}
+
+.article-report-done-text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-muted-text);
+  /* (a subject's name can be one long word) */
+  overflow-wrap: anywhere;
+}
+
+.article-report-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 15px;
+  border: 1px solid color-mix(in srgb, var(--color-border-light) 70%, transparent);
+  border-radius: 6px;
+}
+
+.article-report-summary-reasons,
+.article-report-summary-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.article-report-summary-label {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted-text);
+}
+
+/* (#dad5ff: --color-primary-unavailable-bg, the same light brand purple) */
+.article-report-chip {
+  padding: 1px 7px;
+  border-radius: 100px;
+  background: var(--color-primary-unavailable-bg);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.article-report-summary-part {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.article-report-done-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted-text);
+}
+
+.article-report-done-note > .svg {
+  flex-shrink: 0;
+}
+
+/* (8159:1287: the shield-check-24 #1a7f37) */
+.article-report-done-thanks > .svg {
+  color: var(--color-green-dark-1);
+}
+
+.article-report-done-actions {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 0 28px 24px;
+}
+
+.article-report-done-actions .svg {
+  color: var(--color-text-primary);
+}
+
+/* (once the article is watched, "Watching this article" takes the unavailable secondary
+   colours of .forkana-btn-unavailable: #818b98, with a #818b98 10% border) */
+.article-report-done-actions > .forkana-btn.forkana-btn-secondary:disabled {
+  border-color: var(--color-button-border-disabled);
+  box-shadow: none;
+  color: var(--color-button-text-disabled);
+  cursor: default;
+}
+
+.article-report-done-actions > .forkana-btn.forkana-btn-secondary:disabled .svg {
+  color: var(--color-button-text-disabled);
+}
+
+/* On a phone ("Bottom sheet" 8159:1308 of 8159:1293): the sheet as tall as its content, the
+   body 16px, the buttons in a #f6f8fa footer (8159:1324: a #d1d9e0 70% rule above,
+   12px 16px 16px), sharing its width */
+@media (max-width: 767.98px) {
+  dialog.article-report.is-done {
+    width: 100%;
+    height: auto;
+  }
+
+  .article-report-done-body {
+    padding: 16px;
+  }
+
+  /* (as the form's header on a phone, 8703:28007: 12px 16px) */
+  .article-report-done-title {
+    padding: 12px 16px;
+  }
+
+  .article-report-done-title > .article-report-close {
+    margin: 0;
+  }
+
+  .article-report-done-actions {
+    padding: 12px 16px 16px;
+    border-top: 1px solid color-mix(in srgb, var(--color-border-light) 70%, transparent);
+    background: var(--color-surface-muted);
+  }
+
+  .article-report-done-actions > .forkana-btn {
+    flex: 1;
+    min-width: 0;
+  }
+}
