@@ -165,4 +165,49 @@ test.describe('Report an article (#539)', () => {
     await expect(dialog).toBeHidden();
     await context.close();
   });
+
+  test('on a phone: the page behind the sheet does not scroll, the sheet does', async ({browser}, workerInfo) => {
+    const context = await load_logged_in_context(browser, workerInfo, reader(workerInfo.project.name));
+    const page = await context.newPage();
+    await page.setViewportSize({width: 390, height: 844});
+    await page.goto(`${article}?mode=read`);
+    // (a page long enough to scroll)
+    await page.evaluate(() => {
+      const filler = document.createElement('div');
+      filler.style.height = '3000px';
+      document.body.append(filler);
+      window.scrollTo(0, 0);
+    });
+    await page.locator('#article-tabs .article-more-button').click();
+    await page.locator('#article-tabs .article-more-report').click();
+    const dialog = page.locator('dialog[data-role="article-report"]');
+    await expect(dialog.locator('.article-report-reason')).toHaveCount(10);
+
+    // 72px from the top, down to the bottom of the screen (Bottom sheet / Report 8703:28006)
+    const box = await dialog.boundingBox();
+    expect(box.y).toBe(72);
+    expect(box.y + box.height).toBe(844);
+
+    // the page is locked (as under Fomantic's modals), and the sheet's scroll stays in it
+    await expect(page.locator('html')).toHaveCSS('overflow', 'hidden');
+    await expect(page.locator('body')).toHaveCSS('overflow', 'hidden');
+    await expect(dialog.locator('.article-report-body')).toHaveCSS('overscroll-behavior-y', 'contain');
+
+    // the sheet's body scrolls to its last reason, and Report article is on screen
+    const last = dialog.locator('.article-report-reason[data-reason="something-else"]');
+    await last.locator('.article-report-checkbox').check();
+    await last.locator('.article-report-textarea').scrollIntoViewIfNeeded();
+    await expect(last.locator('.article-report-textarea')).toBeInViewport();
+    const submit = dialog.locator('[data-role="article-report-submit"]');
+    await submit.scrollIntoViewIfNeeded();
+    await expect(submit).toBeInViewport();
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+    // closing unlocks the page (Escape here; Cancel, Back to article and a sent report too)
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('html')).not.toHaveCSS('overflow', 'hidden');
+    await expect(page.locator('body')).not.toHaveCSS('overflow', 'hidden');
+    await context.close();
+  });
 });

@@ -180,12 +180,41 @@ class ReportDialog {
     if (this.dialog.open) return;
     this.reset();
     this.dialog.showModal();
+    this.lockPage();
     // the form starts on its first field, once it is available (the parts are loaded)
     const start = document.activeElement;
     await this.load();
     if (this.dialog.open && !this.select.disabled && (document.activeElement === start || !this.dialog.contains(document.activeElement))) {
       this.select.focus();
     }
+  }
+
+  // lockPage keeps the page behind the dialog from scrolling (as Fomantic's modals do, with
+  // the same class), and fits a phone's sheet to the visible part of the screen, above the
+  // keyboard, until the dialog closes, however it closes (close, Cancel, Escape, Back to
+  // article, after the report is sent)
+  lockPage() {
+    for (const el of [document.documentElement, document.body]) el.classList.add('tw-overflow-hidden');
+    const viewport = window.visualViewport;
+    const fit = () => {
+      if (!viewport) return;
+      this.dialog.style.setProperty('--article-report-viewport', `${viewport.height}px`);
+      const bottom = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
+      this.dialog.style.setProperty('--article-report-bottom', `${bottom}px`);
+    };
+    fit();
+    // (the visual viewport has no observer: its own events are the only way to follow it)
+    // eslint-disable-next-line github/prefer-observers
+    viewport?.addEventListener('resize', fit);
+    // eslint-disable-next-line github/prefer-observers
+    viewport?.addEventListener('scroll', fit);
+    this.dialog.addEventListener('close', () => {
+      viewport?.removeEventListener('resize', fit);
+      viewport?.removeEventListener('scroll', fit);
+      this.dialog.style.removeProperty('--article-report-viewport');
+      this.dialog.style.removeProperty('--article-report-bottom');
+      for (const el of [document.documentElement, document.body]) el.classList.remove('tw-overflow-hidden');
+    }, {once: true});
   }
 
   // close closes the form, unless the report is being sent: it stays open until the answer
