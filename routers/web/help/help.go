@@ -76,33 +76,51 @@ func reason(slug moderation_model.Reason, key string, notAllowed, allowed int) r
 	return r
 }
 
-// reasonGroups lists the reasons in the report form's groups and order. "Something else" has
-// nothing to explain, so the page leaves it out, as the design does.
-func reasonGroups() []reasonGroup {
-	childSafety := reason(moderation_model.ReasonChildSafety, "child_safety", 3, 2)
-	childSafety.Severe = true
-	graphicViolence := reason(moderation_model.ReasonGraphicViolence, "graphic_violence", 2, 2)
-	graphicViolence.Example = true
-	illegalInRegion := reason(moderation_model.ReasonIllegalInRegion, "illegal_in_region", 1, 1)
-	illegalInRegion.LinkSlug, illegalInRegion.LinkKey = "location-restrictions", "help.location_restrictions"
-	noReliableSource := reason(moderation_model.ReasonNoSource, "no_reliable_source", 2, 2)
-	noReliableSource.LinkSlug, noReliableSource.LinkKey = "contributing-guidelines", "help.report.sourcing_rules"
+// reasonExamples is how many "Not allowed" and "Allowed" examples each reason has in the locale.
+var reasonExamples = map[moderation_model.Reason][2]int{
+	moderation_model.ReasonChildSafety:        {3, 2},
+	moderation_model.ReasonHateOrHarassment:   {4, 3},
+	moderation_model.ReasonDoxxing:            {2, 2},
+	moderation_model.ReasonGraphicViolence:    {2, 2},
+	moderation_model.ReasonAdultSexualContent: {2, 2},
+	moderation_model.ReasonIllegalInRegion:    {1, 1},
+	moderation_model.ReasonNoSource:           {2, 2},
+	moderation_model.ReasonPlagiarism:         {2, 2},
+	moderation_model.ReasonOffTopicOrSpam:     {3, 2},
+}
 
-	return []reasonGroup{
-		{"group_harmful", []reportReason{
-			childSafety,
-			reason(moderation_model.ReasonHateOrHarassment, "hate_or_harassment", 4, 3),
-			reason(moderation_model.ReasonDoxxing, "doxxing", 2, 2),
-			graphicViolence,
-			reason(moderation_model.ReasonAdultSexualContent, "adult_sexual_content", 2, 2),
-			illegalInRegion,
-		}},
-		{"group_accuracy", []reportReason{
-			noReliableSource,
-			reason(moderation_model.ReasonPlagiarism, "plagiarism_or_copyright", 2, 2),
-			reason(moderation_model.ReasonOffTopicOrSpam, "off_topic_or_spam", 3, 2),
-		}},
+// reasonGroups lists the reasons in the report form's groups and order, taken from the model's
+// catalogue (moderation_model.ReportReasons) so the page and the form can't drift apart. Each
+// group's heading is help.report.group_<group>. "Something else" has nothing to explain, so the
+// page leaves it out, as the design does.
+func reasonGroups() []reasonGroup {
+	var groups []reasonGroup
+	index := map[moderation_model.ReasonGroup]int{}
+	for _, info := range moderation_model.ReportReasons() {
+		if info.Reason == moderation_model.ReasonSomethingElse {
+			continue
+		}
+		i, ok := index[info.Group]
+		if !ok {
+			i = len(groups)
+			index[info.Group] = i
+			groups = append(groups, reasonGroup{Key: "group_" + string(info.Group)})
+		}
+		counts := reasonExamples[info.Reason]
+		r := reason(info.Reason, info.LocaleKey, counts[0], counts[1])
+		switch info.Reason {
+		case moderation_model.ReasonChildSafety:
+			r.Severe = true
+		case moderation_model.ReasonGraphicViolence:
+			r.Example = true
+		case moderation_model.ReasonIllegalInRegion:
+			r.LinkSlug, r.LinkKey = "location-restrictions", "help.location_restrictions"
+		case moderation_model.ReasonNoSource:
+			r.LinkSlug, r.LinkKey = "contributing-guidelines", "help.report.sourcing_rules"
+		}
+		groups[i].Reasons = append(groups[i].Reasons, r)
 	}
+	return groups
 }
 
 // backLink is where a help page's Back leads: the page that linked to it with

@@ -47,8 +47,9 @@ const (
 )
 
 // SectionWholeArticle and SectionIntro are the two Case.SectionAnchor values that aren't a
-// heading's id: a report on the whole article, and a passage before the first heading. Heading
-// ids are slugs, which never contain a colon.
+// heading's id: a report on the whole article, and a passage before the first heading. Generated
+// heading ids are slugs, which never contain a colon; an id written with attribute syntax
+// ({#:intro}) can be SectionIntro, so the report form's parts leave such a heading out.
 const (
 	SectionWholeArticle = ""
 	SectionIntro        = ":intro"
@@ -151,6 +152,16 @@ func GetCase(ctx context.Context, issueID int64) (*Case, error) {
 		return nil, err
 	}
 	return c, nil
+}
+
+// GetCasesByIssueIDs returns the cases of the case issues, by issue id. An id that isn't a case
+// is left out.
+func GetCasesByIssueIDs(ctx context.Context, issueIDs []int64) (map[int64]*Case, error) {
+	cases := make(map[int64]*Case, len(issueIDs))
+	if len(issueIDs) == 0 {
+		return cases, nil
+	}
+	return cases, db.GetEngine(ctx).In("issue_id", issueIDs).Find(&cases)
 }
 
 // openCasesOfRepo selects the open cases of a repository target; the query joins issue. Only

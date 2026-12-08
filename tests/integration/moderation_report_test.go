@@ -475,3 +475,296 @@ func labelNames(labels []*issues_model.Label) []string {
 	}
 	return names
 }
+
+// Reports on a part of the article without a passage (#515): a section by its heading, or the
+// introduction. The article's README is rewritten with an introduction and two sections, so
+// this has its own environment rather than changing the README TestModerationReport uses.
+func TestModerationReportSection(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	defer test.MockVariableValue(&setting.Moderation.Enabled, true)()
+
+	admin := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
+	reader := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
+	other := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
+	article := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	require.NoError(t, article.LoadOwner(t.Context()))
+	require.NoError(t, article.LoadSubject(t.Context()))
+	articleURL := fmt.Sprintf("/subject/%s/%s", article.SubjectRelation.Slug, article.Owner.Name)
+	reportURL := articleURL + "/-/report"
+
+	_, err := moderation_service.EnsureSetup(t.Context(), moderation_service.SetupOptions{Owner: admin})
+	require.NoError(t, err)
+	casesRepo, err := moderation_service.GetCasesRepo(t.Context())
+	require.NoError(t, err)
+
+	gitRepo, err := gitrepo.OpenRepository(t.Context(), article)
+	require.NoError(t, err)
+	defer gitRepo.Close()
+	oldSHA, err := gitRepo.GetBranchCommitID(article.DefaultBranch)
+	require.NoError(t, err)
+	const readme = "Intro text.\n\n## Early life\n\nText.\n\n## Career\n\nMore.\n"
+	changed, err := files_service.ChangeRepoFiles(t.Context(), article, article.Owner, &files_service.ChangeRepoFilesOptions{
+		Files:        []*files_service.ChangeRepoFile{{Operation: "update", TreePath: "README.md", FromTreePath: "README.md", ContentReader: strings.NewReader(readme)}},
+		Message:      "sections",
+		OldBranch:    article.DefaultBranch,
+		LastCommitID: oldSHA,
+		// no server runs the hooks in this test
+		InternalPush: true,
+	})
+	require.NoError(t, err)
+	commitSHA := changed.Commit.SHA
+
+	const career, earlyLife = "user-content-career", "user-content-early-life"
+	var careerParagraph markdown.SourceBlock
+	for _, b := range markdown.SourceBlocks(t.Context(), []byte(readme)) {
+		if b.Kind == "paragraph" && b.SectionAnchor == career {
+			careerParagraph = b
+		}
+	}
+	require.NotZero(t, careerParagraph.End)
+
+	readerSession := loginUser(t, reader.Name)
+	otherSession := loginUser(t, other.Name)
+	post := func(t *testing.T, s *TestSession, body any, status int) *routers_moderation.ReportResponse {
+		t.Helper()
+		req := NewRequestWithJSON(t, "POST", reportURL, body)
+		req.SetHeader("X-Csrf-Token", GetUserCSRFToken(t, s))
+		resp := s.MakeRequest(t, req, status)
+		if status != http.StatusOK {
+			return nil
+		}
+		var out routers_moderation.ReportResponse
+		DecodeJSON(t, resp, &out)
+		return &out
+	}
+	section := func(token, part string, reasons ...reportReason) reportBody {
+		return reportBody{ClientToken: token, Anchor: "section", CommitSHA: commitSHA, Section: part, Reasons: reasons}
+	}
+	openCase := func(t *testing.T, part string, reason moderation_model.Reason) *moderation_model.Case {
+		t.Helper()
+		c, err := moderation_model.FindOpenCase(t.Context(), article.ID, part, reason)
+		require.NoError(t, err)
+		return c
+	}
+	countIssues := func(t *testing.T) int {
+		t.Helper()
+		return unittest.GetCount(t, &issues_model.Issue{RepoID: casesRepo.ID})
+	}
+
+	t.Run("SectionOnly", func(t *testing.T) {
+		out := post(t, readerSession, section(uuid.NewString(), career, reportReason{"no-source", "No source for the dates."}), http.StatusOK)
+		assert.Equal(t, "filed", out.Status)
+		sub, err := moderation_model.GetSubmission(t.Context(), out.SubmissionID)
+		require.NoError(t, err)
+		assert.Equal(t, moderation_model.AnchorSection, sub.AnchorStatus)
+		assert.Equal(t, career, sub.SectionAnchor)
+		assert.Equal(t, commitSHA, sub.CommitSHA)
+		assert.Empty(t, sub.Quote)
+		assert.Zero(t, sub.SourceEnd)
+		c := openCase(t, career, moderation_model.ReasonNoSource)
+		require.NotNil(t, c)
+		assert.Equal(t, "Career", c.SectionTitle)
+
+		// another reason on the same part is its own case
+		out = post(t, readerSession, section(uuid.NewString(), career, reportReason{"doxxing", "A home address."}), http.StatusOK)
+		assert.Equal(t, []string{"doxxing"}, out.Filed)
+		doxxing := openCase(t, career, moderation_model.ReasonDoxxing)
+		require.NotNil(t, doxxing)
+		assert.NotEqual(t, c.IssueID, doxxing.IssueID)
+
+		// the introduction
+		out = post(t, readerSession, section(uuid.NewString(), moderation_model.SectionIntro, reportReason{"off-topic-or-spam", "An advert."}), http.StatusOK)
+		sub, err = moderation_model.GetSubmission(t.Context(), out.SubmissionID)
+		require.NoError(t, err)
+		assert.Empty(t, sub.SectionAnchor, "stored as a passage before the first heading is")
+		intro := openCase(t, moderation_model.SectionIntro, moderation_model.ReasonOffTopicOrSpam)
+		require.NotNil(t, intro)
+		assert.Empty(t, intro.SectionTitle)
+	})
+
+	t.Run("SectionUnknown", func(t *testing.T) {
+		before := countIssues(t)
+		for name, body := range map[string]reportBody{
+			"NotAHeading":  section(uuid.NewString(), "user-content-no-such-heading", reportReason{"doxxing", "x"}),
+			"WholeAsPart":  section(uuid.NewString(), "", reportReason{"doxxing", "x"}),
+			"ShortCommit":  {ClientToken: uuid.NewString(), Anchor: "section", CommitSHA: commitSHA[:7], Section: career, Reasons: []reportReason{{"doxxing", "x"}}},
+			"OldRevision":  {ClientToken: uuid.NewString(), Anchor: "section", CommitSHA: oldSHA, Section: career, Reasons: []reportReason{{"doxxing", "x"}}},
+			"UnknownChars": section(uuid.NewString(), "<script>", reportReason{"doxxing", "x"}),
+		} {
+			t.Run(name, func(t *testing.T) {
+				post(t, readerSession, body, http.StatusUnprocessableEntity)
+			})
+		}
+		assert.Equal(t, before, countIssues(t))
+	})
+
+	t.Run("SectionRepeats", func(t *testing.T) {
+		// the same reader, reason and section: a repeat, nothing written
+		before := countIssues(t)
+		out := post(t, readerSession, section(uuid.NewString(), career, reportReason{"no-source", "Still no source."}), http.StatusOK)
+		assert.Equal(t, "already_reported", out.Status)
+		assert.Equal(t, []string{"no-source"}, out.Repeated)
+		assert.Equal(t, before, countIssues(t))
+
+		// an exact passage in the section first, then the section: a repeat too
+		out = post(t, readerSession, reportBody{
+			ClientToken: uuid.NewString(), Anchor: "exact", CommitSHA: commitSHA,
+			Range:   fmt.Sprintf("%d-%d", careerParagraph.Start, careerParagraph.End),
+			Reasons: []reportReason{{"plagiarism-or-copyright", "Copied from a blog."}},
+		}, http.StatusOK)
+		assert.Equal(t, "filed", out.Status)
+		out = post(t, readerSession, section(uuid.NewString(), career,
+			reportReason{"plagiarism-or-copyright", "The whole section is copied."},
+			reportReason{"graphic-violence", "A violent description."},
+		), http.StatusOK)
+		assert.Equal(t, "filed", out.Status)
+		assert.Equal(t, []string{"plagiarism-or-copyright"}, out.Repeated)
+		assert.Equal(t, []string{"graphic-violence"}, out.Filed, "the other reason is still filed")
+
+		// another reader joins the open case
+		c := openCase(t, career, moderation_model.ReasonNoSource)
+		out = post(t, otherSession, section(uuid.NewString(), career, reportReason{"no-source", "No source."}), http.StatusOK)
+		assert.Equal(t, []string{"no-source"}, out.Filed)
+		assert.Equal(t, c.IssueID, openCase(t, career, moderation_model.ReasonNoSource).IssueID)
+		reports, err := moderation_model.FindReportsByCase(t.Context(), c.IssueID)
+		require.NoError(t, err)
+		assert.Len(t, reports, 2)
+	})
+
+	t.Run("SectionRetry", func(t *testing.T) {
+		token := uuid.NewString()
+		body := section(token, earlyLife, reportReason{"hate-or-harassment", "Targets a person."})
+		first := post(t, readerSession, body, http.StatusOK)
+		assert.Equal(t, "filed", first.Status)
+		before := countIssues(t)
+		again := post(t, readerSession, body, http.StatusOK)
+		assert.Equal(t, "existing", again.Status)
+		assert.Equal(t, first.SubmissionID, again.SubmissionID)
+		assert.Equal(t, first.Filed, again.Filed)
+		assert.Equal(t, before, countIssues(t))
+	})
+
+	t.Run("WholeIsSeparate", func(t *testing.T) {
+		out := post(t, readerSession, reportBody{
+			ClientToken: uuid.NewString(), Anchor: "whole",
+			Reasons: []reportReason{{"no-source", "Nothing in it is sourced."}},
+		}, http.StatusOK)
+		assert.Equal(t, "filed", out.Status, "the whole article isn't the Career part")
+		whole := openCase(t, moderation_model.SectionWholeArticle, moderation_model.ReasonNoSource)
+		require.NotNil(t, whole)
+		assert.NotEqual(t, openCase(t, career, moderation_model.ReasonNoSource).IssueID, whole.IssueID)
+	})
+
+	t.Run("FormData", func(t *testing.T) {
+		formURL := reportURL + "/form"
+		get := func(t *testing.T, url string, status int) *routers_moderation.ReportFormResponse {
+			t.Helper()
+			resp := readerSession.MakeRequest(t, NewRequest(t, "GET", url), status)
+			if status != http.StatusOK {
+				return nil
+			}
+			var out routers_moderation.ReportFormResponse
+			DecodeJSON(t, resp, &out)
+			return &out
+		}
+
+		out := get(t, formURL, http.StatusOK)
+		assert.Equal(t, commitSHA, out.CommitSHA, "the default branch head")
+		assert.Equal(t, []moderation_service.ArticlePart{
+			{ID: moderation_model.SectionIntro, Kind: moderation_service.PartIntro},
+			{ID: earlyLife, Kind: moderation_service.PartSection, Title: "Early life"},
+			{ID: career, Kind: moderation_service.PartSection, Title: "Career"},
+			{ID: moderation_model.SectionWholeArticle, Kind: moderation_service.PartWhole},
+		}, out.Parts)
+
+		require.Len(t, out.Reasons, len(moderation_model.ReportReasons()))
+		for i, r := range moderation_model.ReportReasons() {
+			got := out.Reasons[i]
+			assert.Equal(t, string(r.Reason), got.Key)
+			assert.Equal(t, string(r.Group), got.Group)
+			// a missing locale key would come back as the key itself (help.report.…)
+			assert.NotContains(t, got.Name, "report.", r.Reason)
+			assert.NotContains(t, got.Description, "report.", r.Reason)
+		}
+		assert.Equal(t, "Child safety", out.Reasons[0].Name)
+		assert.Equal(t, "No reliable source", out.Reasons[6].Name)
+		assert.Equal(t, "Something else", out.Reasons[9].Name)
+		assert.Equal(t, "Anything not listed above.", out.Reasons[9].Description)
+
+		// an older revision: its own parts
+		old := get(t, formURL+"?commit="+oldSHA, http.StatusOK)
+		assert.Equal(t, oldSHA, old.CommitSHA)
+		assert.NotContains(t, old.Parts, moderation_service.ArticlePart{ID: career, Kind: moderation_service.PartSection, Title: "Career"})
+		assert.Equal(t, moderation_service.PartWhole, old.Parts[len(old.Parts)-1].Kind)
+
+		get(t, formURL+"?commit="+strings.Repeat("0", 40), http.StatusUnprocessableEntity)
+		get(t, formURL+"?commit=abc", http.StatusUnprocessableEntity)
+
+		// signed out: the sign-in page
+		MakeRequest(t, NewRequest(t, "GET", formURL), http.StatusSeeOther)
+
+		t.Run("OffIs404", func(t *testing.T) {
+			defer test.MockVariableValue(&setting.Moderation.Enabled, false)()
+			get(t, formURL, http.StatusNotFound)
+		})
+
+		t.Run("PrivateArticleIs404", func(t *testing.T) {
+			_, err := db.GetEngine(t.Context()).ID(article.ID).Cols("is_private").Update(&repo_model.Repository{IsPrivate: true})
+			require.NoError(t, err)
+			defer func() {
+				_, err := db.GetEngine(t.Context()).ID(article.ID).Cols("is_private").Update(&repo_model.Repository{IsPrivate: false})
+				require.NoError(t, err)
+			}()
+			get(t, formURL, http.StatusNotFound)
+		})
+	})
+
+	t.Run("ResponseFields", func(t *testing.T) {
+		early := moderation_service.ArticlePart{ID: earlyLife, Kind: moderation_service.PartSection, Title: "Early life"}
+
+		token := uuid.NewString()
+		body := section(token, earlyLife, reportReason{"no-source", "Undated claims."}, reportReason{"doxxing", "A phone number."})
+		first := post(t, readerSession, body, http.StatusOK)
+		assert.Equal(t, "filed", first.Status)
+		assert.Equal(t, early, first.Part)
+		assert.Equal(t, []string{"no-source", "doxxing"}, first.Opened)
+		assert.Empty(t, first.Joined)
+
+		joined := post(t, otherSession, section(uuid.NewString(), earlyLife, reportReason{"no-source", "No source."}), http.StatusOK)
+		assert.Equal(t, early, joined.Part)
+		assert.Empty(t, joined.Opened)
+		assert.Equal(t, []string{"no-source"}, joined.Joined)
+
+		// a retry answers what the first send did, even though another reader joined since
+		again := post(t, readerSession, body, http.StatusOK)
+		assert.Equal(t, "existing", again.Status)
+		assert.Equal(t, early, again.Part)
+		assert.ElementsMatch(t, first.Opened, again.Opened)
+		assert.Empty(t, again.Joined)
+		retried := post(t, otherSession, section(uuid.NewString(), earlyLife, reportReason{"no-source", "Again."}), http.StatusOK)
+		assert.Equal(t, "already_reported", retried.Status)
+		assert.Equal(t, early, retried.Part, "the part is there when nothing was filed")
+		assert.Empty(t, retried.Opened)
+		assert.Empty(t, retried.Joined)
+
+		whole := post(t, readerSession, reportBody{
+			ClientToken: uuid.NewString(), Anchor: "whole",
+			Reasons: []reportReason{{"adult-sexual-content", "Explicit images."}},
+		}, http.StatusOK)
+		assert.Equal(t, moderation_service.ArticlePart{ID: moderation_model.SectionWholeArticle, Kind: moderation_service.PartWhole}, whole.Part)
+		assert.Equal(t, []string{"adult-sexual-content"}, whole.Opened)
+
+		intro := post(t, readerSession, section(uuid.NewString(), moderation_model.SectionIntro, reportReason{"illegal-in-region", "Not allowed here."}), http.StatusOK)
+		assert.Equal(t, moderation_service.ArticlePart{ID: moderation_model.SectionIntro, Kind: moderation_service.PartIntro}, intro.Part)
+
+		// the retry of a joined report says joined
+		joinedToken := uuid.NewString()
+		joinBody := section(joinedToken, earlyLife, reportReason{"doxxing", "The same phone number."})
+		joinedFirst := post(t, otherSession, joinBody, http.StatusOK)
+		assert.Equal(t, []string{"doxxing"}, joinedFirst.Joined)
+		joinedAgain := post(t, otherSession, joinBody, http.StatusOK)
+		assert.Equal(t, "existing", joinedAgain.Status)
+		assert.Equal(t, []string{"doxxing"}, joinedAgain.Joined)
+		assert.Empty(t, joinedAgain.Opened)
+	})
+}

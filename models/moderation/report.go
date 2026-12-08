@@ -65,6 +65,42 @@ func FindReportsByCase(ctx context.Context, caseIssueID int64) ([]*Report, error
 	return reports, db.GetEngine(ctx).Where(builder.Eq{"case_issue_id": caseIssueID}).Asc("issue_id").Find(&reports)
 }
 
+// FirstReportSubmissionIDs returns, for each case, the submission of its first report: the one
+// that opened it. A case merged into another keeps its reports there, so the merged-into case's
+// first report may come from either.
+func FirstReportSubmissionIDs(ctx context.Context, caseIssueIDs []int64) (map[int64]int64, error) {
+	firsts := make(map[int64]int64, len(caseIssueIDs))
+	if len(caseIssueIDs) == 0 {
+		return firsts, nil
+	}
+	var rows []struct {
+		CaseIssueID int64
+		FirstID     int64
+	}
+	if err := db.GetEngine(ctx).Table("moderation_report").
+		Select("case_issue_id, MIN(issue_id) AS first_id").
+		In("case_issue_id", caseIssueIDs).
+		GroupBy("case_issue_id").
+		Find(&rows); err != nil {
+		return nil, err
+	}
+	reportIDs := make([]int64, len(rows))
+	for i, r := range rows {
+		reportIDs[i] = r.FirstID
+	}
+	if len(reportIDs) == 0 {
+		return firsts, nil
+	}
+	reports := make([]*Report, 0, len(reportIDs))
+	if err := db.GetEngine(ctx).In("issue_id", reportIDs).Find(&reports); err != nil {
+		return nil, err
+	}
+	for _, r := range reports {
+		firsts[r.CaseIssueID] = r.SubmissionID
+	}
+	return firsts, nil
+}
+
 // FindPendingSubmissionsForReason returns the submissions behind the reporter's pending reports
 // of a reason on a case: what the duplicate rule compares a new anchor with.
 func FindPendingSubmissionsForReason(ctx context.Context, caseIssueID, reporterID int64, reason Reason) ([]*Submission, error) {
