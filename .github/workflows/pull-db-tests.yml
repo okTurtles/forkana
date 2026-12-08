@@ -113,6 +113,11 @@ jobs:
     if: needs.files-changed.outputs.backend == 'true' || needs.files-changed.outputs.actions == 'true'
     needs: files-changed
     runs-on: ubuntu-latest
+    # Run the bindata and gogit passes on separate runners instead of one after the other.
+    strategy:
+      fail-fast: false
+      matrix:
+        tags: ["bindata", "bindata gogit"]
     services:
       elasticsearch:
         image: elasticsearch:7.5.0
@@ -156,19 +161,14 @@ jobs:
       - name: Add hosts to /etc/hosts
         run: '[ -e "/.dockerenv" ] || [ -e "/run/.containerenv" ] || echo "127.0.0.1 minio devstoreaccount1.azurite.local mysql elasticsearch meilisearch smtpimap" | sudo tee -a /etc/hosts'
       - run: make deps-backend
-      - run: make backend
+      # The unit tests need the generated bindata, not the gitea binary that "make backend" also links.
+      - run: make generate-backend
         env:
           TAGS: bindata
       - name: unit-tests
         run: make unit-test-coverage test-check
         env:
-          TAGS: bindata
-          RACE_ENABLED: true
-          GITHUB_READ_TOKEN: ${{ secrets.GITHUB_READ_TOKEN }}
-      - name: unit-tests-gogit
-        run: make unit-test-coverage test-check
-        env:
-          TAGS: bindata gogit
+          TAGS: ${{ matrix.tags }}
           RACE_ENABLED: true
           GITHUB_READ_TOKEN: ${{ secrets.GITHUB_READ_TOKEN }}
 
