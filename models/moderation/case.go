@@ -285,12 +285,11 @@ func RestartAssignmentTimer(ctx context.Context, caseIssueID int64, now timeutil
 	return err
 }
 
-// RemoveCaseAssignee removes the assignee from a case issue without a timeline comment: the
-// 48h return, which has no author to write one as. The returned_to_queue audit entry is the
-// record. It reports whether the user was assigned.
-func RemoveCaseAssignee(ctx context.Context, caseIssueID, assigneeID int64) (bool, error) {
-	n, err := db.GetEngine(ctx).
-		Where(builder.Eq{"issue_id": caseIssueID, "assignee_id": assigneeID}).
+// RemoveCaseAssignees removes every assignee of a case issue without a timeline comment: the
+// return after ASSIGNMENT_TIMEOUT, which has no author to write one as. The returned_to_queue
+// audit entry is the record.
+func RemoveCaseAssignees(ctx context.Context, caseIssueID int64) error {
+	_, err := db.GetEngine(ctx).Where(builder.Eq{"issue_id": caseIssueID}).
 		Delete(new(issues_model.IssueAssignees))
-	return n > 0, err
+	return err
 }

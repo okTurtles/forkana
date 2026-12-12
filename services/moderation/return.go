@@ -14,12 +14,12 @@ import (
 	"code.gitea.io/gitea/modules/timeutil"
 )
 
-// staleBatchSize is how many stale cases the 48h return reads at a time.
+// staleBatchSize is how many stale cases the return reads at a time.
 const staleBatchSize = 100
 
 // ReturnStaleAssignments gives back to the queue every assigned case left untouched for
 // [moderation] ASSIGNMENT_TIMEOUT, except while it waits for the owner or a site admin (the
-// moderation_return_stale_assignments cron). The assignee is removed without a timeline
+// moderation_return_stale_assignments cron). Its assignees are removed without a timeline
 // comment, which would need an author; the returned_to_queue audit entry, summary "timeout",
 // is the record. It returns how many cases went back.
 func ReturnStaleAssignments(ctx context.Context) (int, error) {
@@ -29,16 +29,16 @@ func ReturnStaleAssignments(ctx context.Context) (int, error) {
 	before := timeutil.TimeStampNow().AddDuration(-setting.Moderation.AssignmentTimeout)
 	returned := 0
 	for {
-		stale, err := moderation_model.FindStaleAssignedCases(ctx, before, staleBatchSize)
+		stale, err := moderation_model.FindStaleCaseIDs(ctx, before, staleBatchSize)
 		if err != nil {
 			return returned, err
 		}
 		progressed := false
-		for _, s := range stale {
+		for _, id := range stale {
 			if err := ctx.Err(); err != nil {
 				return returned, err
 			}
-			ok, err := returnStaleAssignment(ctx, s, before)
+			ok, err := returnStaleCase(ctx, id, before)
 			if err != nil {
 				return returned, err
 			}
@@ -58,30 +58,31 @@ func ReturnStaleAssignments(ctx context.Context) (int, error) {
 	return returned, nil
 }
 
-// returnStaleAssignment returns one case under its lock, if it is still stale and still held
-// by the same moderator: one who has just acted on it keeps it.
-func returnStaleAssignment(ctx context.Context, s moderation_model.StaleAssignment, before timeutil.TimeStamp) (bool, error) {
+// returnStaleCase returns one case under its lock if it is still stale: a moderator who has
+// just acted on it, or taken it again, keeps it. Every assignee is removed, so a case is never
+// left with a holder and no timer.
+func returnStaleCase(ctx context.Context, caseIssueID int64, before timeutil.TimeStamp) (bool, error) {
 	returned := false
-	err := inCaseLock(ctx, s.IssueID, func(ctx context.Context) error {
+	err := inCaseLock(ctx, caseIssueID, func(ctx context.Context) error {
 		returned = false
-		stale, err := moderation_model.IsStaleAssignment(ctx, s, before)
+		stale, err := moderation_model.IsStaleCase(ctx, caseIssueID, before)
 		if err != nil {
-			return fmt.Errorf("check stale case %d: %w", s.IssueID, err)
+			return fmt.Errorf("check stale case %d: %w", caseIssueID, err)
 		}
 		if !stale {
 			return nil
 		}
-		c, err := moderation_model.GetCase(ctx, s.IssueID)
+		c, err := moderation_model.GetCase(ctx, caseIssueID)
 		if err != nil {
-			return fmt.Errorf("get case %d: %w", s.IssueID, err)
+			return fmt.Errorf("get case %d: %w", caseIssueID, err)
 		}
 		if c == nil { // can't happen: the selection joins moderation_case
-			return fmt.Errorf("case %d has no moderation_case row", s.IssueID)
+			return fmt.Errorf("case %d has no moderation_case row", caseIssueID)
 		}
-		if _, err := moderation_model.RemoveCaseAssignee(ctx, s.IssueID, s.AssigneeID); err != nil {
-			return fmt.Errorf("remove assignee: %w", err)
+		if err := moderation_model.RemoveCaseAssignees(ctx, caseIssueID); err != nil {
+			return fmt.Errorf("remove assignees: %w", err)
 		}
-		if err := moderation_model.EndAssignment(ctx, s.IssueID); err != nil {
+		if err := moderation_model.EndAssignment(ctx, caseIssueID); err != nil {
 			return fmt.Errorf("end assignment: %w", err)
 		}
 		if err := insertAssignAudit(ctx, 0, moderation_model.ActorAutomatic, moderation_model.AuditReturnedToQueue, c, "timeout"); err != nil {
@@ -94,7 +95,7 @@ func returnStaleAssignment(ctx context.Context, s moderation_model.StaleAssignme
 		return false, err
 	}
 	if returned {
-		issue_indexer.UpdateIssueIndexer(ctx, s.IssueID)
+		issue_indexer.UpdateIssueIndexer(ctx, caseIssueID)
 	}
 	return returned, nil
 }

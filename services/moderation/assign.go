@@ -209,8 +209,12 @@ func UnassignMe(ctx context.Context, doer *user_model.User, caseIssueID int64) (
 		if _, _, err := issues_model.ToggleIssueAssignee(ctx, issue, doer, doer.ID); err != nil {
 			return fmt.Errorf("unassign case: %w", err)
 		}
-		if err := moderation_model.EndAssignment(ctx, c.IssueID); err != nil {
-			return fmt.Errorf("end assignment: %w", err)
+		// The toggle took the doer out of issue.Assignees. A case has one assignee; if another
+		// is left, it is still held, and keeps its timer.
+		if len(issue.Assignees) == 0 {
+			if err := moderation_model.EndAssignment(ctx, c.IssueID); err != nil {
+				return fmt.Errorf("end assignment: %w", err)
+			}
 		}
 		return insertAssignAudit(ctx, doer.ID, actorRole(doer), moderation_model.AuditReturnedToQueue, c, "released")
 	})
