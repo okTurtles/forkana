@@ -16,6 +16,7 @@ import (
 	"code.gitea.io/gitea/modules/container"
 	"code.gitea.io/gitea/modules/globallock"
 	issue_indexer "code.gitea.io/gitea/modules/indexer/issues"
+	"code.gitea.io/gitea/modules/log"
 	"code.gitea.io/gitea/modules/setting"
 	"code.gitea.io/gitea/modules/timeutil"
 	"code.gitea.io/gitea/modules/util"
@@ -102,9 +103,11 @@ func TakeNext(ctx context.Context, doer *user_model.User, count int) (*AssignRes
 
 	var taken []*issues_model.Issue
 	tried := make(container.Set[int64])
+rounds:
 	for round := 0; round < maxTakeRounds && len(taken) < want; round++ {
-		// Cases taken since the last round, by the doer or anyone, are no longer unassigned:
-		// only the ones tried and refused come back, so ask for that many more.
+		// Cases taken since the last round, by the doer or anyone, are no longer unassigned.
+		// The ones tried and refused may still be listed, so ask for that many more.
+		refused := len(tried) - len(taken)
 		candidates, _, err := moderation_model.FindQueueCases(ctx, &moderation_model.QueueOptions{
 			DoerID:      doer.ID,
 			DoerIsAdmin: doer.IsAdmin,
@@ -113,9 +116,13 @@ func TakeNext(ctx context.Context, doer *user_model.User, count int) (*AssignRes
 			Assignee:    moderation_model.QueueUnassigned,
 			Takeable:    true,
 			Page:        1,
-			PageSize:    want - len(taken) + len(tried),
+			PageSize:    want - len(taken) + refused,
 		})
 		if err != nil {
+			if len(taken) > 0 {
+				log.Error("moderation: Take next stopped after %d cases: %v", len(taken), err)
+				break
+			}
 			return nil, err
 		}
 		progressed := false
@@ -134,6 +141,14 @@ func TakeNext(ctx context.Context, doer *user_model.User, count int) (*AssignRes
 			case errors.Is(err, ErrAlreadyAssigned), errors.Is(err, ErrCaseClosed),
 				errors.Is(err, ErrEscalated), errors.Is(err, ErrOwnCase):
 				// changed since the query: try the next one
+			case len(taken) > 0:
+				// Each case is committed on its own: keep the ones already taken rather than
+				// answer an error while the doer holds them. ErrAtLimit lands here when the
+				// doer's count rose during the loop (a held case reopened).
+				if !errors.Is(err, ErrAtLimit) {
+					log.Error("moderation: Take next stopped after %d cases: %v", len(taken), err)
+				}
+				break rounds
 			default:
 				return nil, err
 			}
@@ -145,7 +160,8 @@ func TakeNext(ctx context.Context, doer *user_model.User, count int) (*AssignRes
 	if len(taken) == 0 {
 		return nil, ErrNoneLeft
 	}
-	return assignResult(ctx, doer, taken)
+	// The cases are taken even if the request was cancelled meanwhile: count them anyway.
+	return assignResult(context.WithoutCancel(ctx), doer, taken)
 }
 
 // AssignToMe assigns a case to the doer (Assign to me). It is refused at the limit, on a case

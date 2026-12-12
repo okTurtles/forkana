@@ -4,6 +4,7 @@
 package moderation
 
 import (
+	"context"
 	"sync"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	repo_model "code.gitea.io/gitea/models/repo"
 	"code.gitea.io/gitea/models/unittest"
 	user_model "code.gitea.io/gitea/models/user"
+	"code.gitea.io/gitea/modules/globallock"
 	"code.gitea.io/gitea/modules/setting"
 	"code.gitea.io/gitea/modules/test"
 	"code.gitea.io/gitea/modules/timeutil"
@@ -147,8 +149,9 @@ func TestAssign(t *testing.T) {
 		})
 		_, err = TakeNext(ctx, o, 5)
 		require.ErrorIs(t, err, ErrNoneLeft, "their article and themselves are their own cases")
-		_, err = TakeNext(ctx, admin, 5)
+		result, err = TakeNext(ctx, admin, 5)
 		require.NoError(t, err)
+		assert.Equal(t, []int64{c["oUser"].ID, c["oArticle"].ID}, takenIDs(result), "longest waiting first; user5's own cases go to someone else")
 		assert.Empty(t, assigneeIDs(t, c["esc"].ID), "Take next never takes an escalated case")
 	})
 
@@ -174,6 +177,34 @@ func TestAssign(t *testing.T) {
 		f.reset(t)
 		_, err = TakeNext(ctx, m, 1)
 		require.ErrorIs(t, err, ErrNoneLeft)
+	})
+
+	t.Run("TakeNextKeepsWhatItTook", func(t *testing.T) {
+		// The second case's lock is held, and the request is cancelled once the first case is
+		// taken: the answer lists the first case rather than an error.
+		f.reset(t)
+		c := createQueueCases(t, f.casesRepo, []queueCase{
+			{name: "a", reason: spam, created: 2},
+			{name: "b", reason: spam, created: 1},
+		})
+		release, err := globallock.Lock(ctx, assignLockKey(c["b"].ID))
+		require.NoError(t, err)
+		defer release()
+		reqCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		done := make(chan struct{})
+		var result *AssignResult
+		go func() {
+			defer close(done)
+			result, err = TakeNext(reqCtx, m, 2)
+		}()
+		require.Eventually(t, func() bool { return len(assigneeIDs(t, c["a"].ID)) == 1 }, 5*time.Second, 10*time.Millisecond)
+		cancel()
+		<-done
+		require.NoError(t, err)
+		assert.Equal(t, []int64{c["a"].ID}, takenIDs(result))
+		assert.Equal(t, 1, result.Mine)
+		assert.Empty(t, assigneeIDs(t, c["b"].ID))
 	})
 
 	t.Run("AssignToMe", func(t *testing.T) {
