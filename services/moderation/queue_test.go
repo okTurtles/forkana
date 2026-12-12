@@ -207,6 +207,14 @@ func TestQueue(t *testing.T) {
 		require.Len(t, rows, 30)
 		assert.Equal(t, []string{"cs2", "cs1"}, names(rows[:2]), "open cases first")
 		assert.Equal(t, []string{"cl2", "cl1", "cl3"}, names(rows[27:]))
+
+		// sorted oldest first, the closed part sorts as the Closed view does
+		rows = allRows(t, moderator, QueueOptions{State: moderation_model.QueueClosed, Sort: moderation_model.QueueSortOldest})
+		assert.Equal(t, []string{"cl3", "cl2", "cl1"}, names(rows), "oldest first")
+		rows = allRows(t, moderator, QueueOptions{State: moderation_model.QueueAll, Sort: moderation_model.QueueSortOldest})
+		require.Len(t, rows, 30)
+		assert.Equal(t, "fill11", names(rows)[0], "open cases first, longest waiting first")
+		assert.Equal(t, []string{"cl3", "cl2", "cl1"}, names(rows[27:]))
 	})
 
 	t.Run("Filters", func(t *testing.T) {

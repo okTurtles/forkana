@@ -173,19 +173,27 @@ func (opts *QueueOptions) orderOpen(sess *xorm.Session) {
 		OrderBy(waitingSince + " ASC")
 }
 
+// orderClosed orders closed cases: the most recently closed first, or the oldest first. The
+// closing time, not decided_unix: a merged case, or one closed with its article, has no
+// decision of its own.
+func (opts *QueueOptions) orderClosed(sess *xorm.Session) {
+	if opts.Sort == QueueSortOldest {
+		sess.OrderBy("CASE WHEN issue.is_closed = ? THEN issue.created_unix ELSE 0 END ASC", true)
+		return
+	}
+	sess.OrderBy("issue.closed_unix DESC")
+}
+
 func (opts *QueueOptions) order(sess *xorm.Session) {
 	switch opts.State {
 	case QueueClosed:
-		// The closing time, not decided_unix: a merged case, or one closed with its article,
-		// has no decision of its own.
-		if opts.Sort == QueueSortOldest {
-			sess.OrderBy("issue.created_unix ASC")
-		} else {
-			sess.OrderBy("issue.closed_unix DESC")
-		}
+		opts.orderClosed(sess)
 	case QueueAll:
-		sess.OrderBy("CASE WHEN issue.is_closed = ? THEN 1 ELSE 0 END ASC", true).
-			OrderBy("CASE WHEN issue.is_closed = ? THEN issue.closed_unix ELSE 0 END DESC", true)
+		// Open cases first (false sorts first on every database), then each part in its own
+		// view's order. Open cases tie in orderClosed: their closed_unix is 0, reopening
+		// clears it.
+		sess.OrderBy("issue.is_closed ASC")
+		opts.orderClosed(sess)
 		opts.orderOpen(sess)
 	default:
 		opts.orderOpen(sess)
