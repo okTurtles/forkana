@@ -101,6 +101,31 @@ func FirstReportSubmissionIDs(ctx context.Context, caseIssueIDs []int64) (map[in
 	return firsts, nil
 }
 
+// CountCaseReporters counts each case's distinct reporters, reports on hold left out: the
+// queue's "Reported by N users". A case with none isn't in the map.
+func CountCaseReporters(ctx context.Context, caseIssueIDs []int64) (map[int64]int64, error) {
+	counts := make(map[int64]int64, len(caseIssueIDs))
+	if len(caseIssueIDs) == 0 {
+		return counts, nil
+	}
+	var rows []struct {
+		CaseIssueID int64
+		N           int64
+	}
+	if err := db.GetEngine(ctx).Table("moderation_report").
+		Select("case_issue_id, COUNT(DISTINCT reporter_id) AS n").
+		In("case_issue_id", caseIssueIDs).
+		And(builder.Eq{"on_hold": false}).
+		GroupBy("case_issue_id").
+		Find(&rows); err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		counts[r.CaseIssueID] = r.N
+	}
+	return counts, nil
+}
+
 // FindPendingSubmissionsForReason returns the submissions behind the reporter's pending reports
 // of a reason on a case: what the duplicate rule compares a new anchor with.
 func FindPendingSubmissionsForReason(ctx context.Context, caseIssueID, reporterID int64, reason Reason) ([]*Submission, error) {

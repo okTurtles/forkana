@@ -1,12 +1,14 @@
 // Copyright 2026 okTurtles Foundation. All rights reserved.
 // SPDX-License-Identifier: MIT
 
-// Package moderation serves the moderation workspace (/-/moderation). Its pages are
-// placeholders until the queue (1.5) and the case review (1.6) land.
+// Package moderation serves the moderation workspace (/-/moderation): the queue (1.5), and the
+// case review (1.6), which is a placeholder until it lands.
 package moderation
 
 import (
 	"net/http"
+	"strconv"
+	"strings"
 
 	issues_model "code.gitea.io/gitea/models/issues"
 	moderation_model "code.gitea.io/gitea/models/moderation"
@@ -47,11 +49,61 @@ func RequireModerator(ctx *context.Context) {
 	ctx.Data["PageIsModeration"] = true
 }
 
-// Queue renders the moderation queue (placeholder).
+// Queue renders the moderation queue (#519): the moderator's workload, the tabs and a page of
+// cases. Its markup is the frontend's (#542); ctx.Data["Queue"] is a moderation_service.QueueView.
 func Queue(ctx *context.Context) {
 	ctx.Data["Title"] = ctx.Tr("moderation.title")
 	ctx.Data["ModerationSection"] = "queue"
+
+	opts := parseQueueOptions(func(key string) string { return ctx.FormString(key) })
+	view, err := moderation_service.Queue(ctx, ctx.Doer, opts)
+	if err != nil {
+		ctx.ServerError("Queue", err)
+		return
+	}
+	ctx.Data["Queue"] = view
+	ctx.Data["QueueOptions"] = opts // for #542's tabs and menus: the page doesn't read it yet
+
+	pager := context.NewPagination(int(view.Total), view.PageSize, view.Page, 5)
+	pager.AddParamFromRequest(ctx.Req)
+	ctx.Data["Page"] = pager
 	ctx.HTML(http.StatusOK, tplQueue)
+}
+
+// parseQueueOptions reads the queue's query parameters (tab, state, sort, group, assignee, q,
+// page). An unknown value means the default; it is never an error.
+func parseQueueOptions(form func(string) string) moderation_service.QueueOptions {
+	opts := moderation_service.QueueOptions{
+		State:    moderation_model.QueueOpen,
+		Sort:     moderation_model.QueueSortPriority,
+		Keywords: strings.TrimSpace(form("q")),
+		Page:     1,
+	}
+	switch form("tab") {
+	case "articles":
+		opts.Kind = moderation_model.CaseKindArticle
+	case "forks":
+		opts.Kind = moderation_model.CaseKindFork
+	case "users":
+		opts.Kind = moderation_model.CaseKindUser
+	}
+	switch s := moderation_model.QueueState(form("state")); s {
+	case moderation_model.QueueClosed, moderation_model.QueueAll:
+		opts.State = s
+	}
+	switch s := moderation_model.QueueSort(form("sort")); s {
+	case moderation_model.QueueSortOldest, moderation_model.QueueSortDeadline:
+		opts.Sort = s
+	}
+	switch a := moderation_model.QueueAssignee(form("assignee")); a {
+	case moderation_model.QueueAssignedMe, moderation_model.QueueUnassigned:
+		opts.Assignee = a
+	}
+	opts.Group = form("group") == "article"
+	if page, err := strconv.Atoi(form("page")); err == nil && page > 1 {
+		opts.Page = page
+	}
+	return opts
 }
 
 // section renders a workspace section that Story 1 shows without content (#538): the

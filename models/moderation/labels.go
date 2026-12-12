@@ -114,14 +114,17 @@ func ReportReasons() []ReasonInfo {
 	return infos
 }
 
-// IsValid reports whether r is one of the report reasons.
-func (r Reason) IsValid() bool {
+// IsValid reports whether r is one of the report reasons: every reason has a group.
+func (r Reason) IsValid() bool { return r.Group() != "" }
+
+// Group returns the reason's form group, or "" for a value that isn't a report reason.
+func (r Reason) Group() ReasonGroup {
 	for _, d := range reasonDescriptions {
 		if d.Reason == r {
-			return true
+			return d.Group
 		}
 	}
-	return false
+	return ""
 }
 
 // LabelName returns the name of the reason's label.
