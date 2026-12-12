@@ -15,6 +15,7 @@ import (
 	repo_model "code.gitea.io/gitea/models/repo"
 	"code.gitea.io/gitea/models/unittest"
 	user_model "code.gitea.io/gitea/models/user"
+	"code.gitea.io/gitea/modules/cache"
 	"code.gitea.io/gitea/modules/setting"
 	"code.gitea.io/gitea/modules/test"
 	"code.gitea.io/gitea/modules/timeutil"
@@ -54,13 +55,16 @@ type queueCase struct {
 // queueSearchWord is only in a report's explanation: search must not find it.
 const queueSearchWord = "zanzibarquokka"
 
-type queryCounterKey struct{}
-
-// queryCounter counts the queries run with a context that carries queryCounterKey.
-type queryCounter struct{ n atomic.Int64 }
+// queryCounter counts every query run while it is active, whatever its context: a query run
+// with context.Background() counts too. xorm can't remove a hook, so it stays on the shared test
+// engine; the active flag keeps it from counting other tests' queries.
+type queryCounter struct {
+	active atomic.Bool
+	n      atomic.Int64
+}
 
 func (q *queryCounter) BeforeProcess(c *contexts.ContextHook) (context.Context, error) {
-	if c.Ctx.Value(queryCounterKey{}) != nil {
+	if q.active.Load() {
 		q.n.Add(1)
 	}
 	return c.Ctx, nil
@@ -105,8 +109,11 @@ func TestQueue(t *testing.T) {
 		assert.Equal(t, 48, view.Summary.ReturnAfterHours)
 	})
 
-	// The second article gets a subject, so search can find a case by it.
+	// The second article gets a subject, so search can find a case by it; the third one too, so
+	// its link reads its owner's article indexes (QueryCount).
 	_, err = db.Exec(ctx, "UPDATE repository SET subject_id = ? WHERE id = ?", 2, 2)
+	require.NoError(t, err)
+	_, err = db.Exec(ctx, "UPDATE repository SET subject_id = ? WHERE id = ?", 1, 3)
 	require.NoError(t, err)
 
 	const m, o, a = int64(4), int64(5), int64(1) // the moderator, another moderator, the admin
@@ -128,7 +135,7 @@ func TestQueue(t *testing.T) {
 		{name: "attn", reason: moderation_model.ReasonNoSource, created: 90, assignee: m, attention: moderation_model.AttentionNeedsReply},
 		{name: "fork1", kind: moderation_model.CaseKindFork, repo: 2, reason: moderation_model.ReasonOffTopicOrSpam, created: 15},
 		{name: "user1", kind: moderation_model.CaseKindUser, reason: moderation_model.ReasonHateOrHarassment, created: 12},
-		{name: "cl1", reason: moderation_model.ReasonNoSource, created: 300, closed: 5, decision: moderation_model.DecisionDismissed, decidedBy: m},
+		{name: "cl1", repo: 3, reason: moderation_model.ReasonNoSource, created: 300, closed: 5, decision: moderation_model.DecisionDismissed, decidedBy: m},
 		{name: "cl2", reason: moderation_model.ReasonNoSource, created: 301, closed: 1},
 		{name: "cl3", kind: moderation_model.CaseKindFork, repo: 2, reason: moderation_model.ReasonPlagiarism, created: 302, closed: 10, decision: moderation_model.DecisionRemoved, decidedBy: o},
 	}
@@ -314,17 +321,24 @@ func TestQueue(t *testing.T) {
 	t.Run("QueryCount", func(t *testing.T) {
 		counter := &queryCounter{}
 		db.GetXORMEngineForTesting().AddHook(counter)
+		t.Cleanup(func() { counter.active.Store(false) })
 		count := func(pageSize, page int) int64 {
 			defer test.MockVariableValue(&setting.UI.IssuePagingNum, pageSize)()
+			// a request's context cache, as the web routes have
+			reqCtx := cache.WithCacheContext(ctx)
 			counter.n.Store(0)
-			view, err := Queue(context.WithValue(ctx, queryCounterKey{}, true), moderator,
-				QueueOptions{State: moderation_model.QueueAll, Page: page})
+			counter.active.Store(true)
+			view, err := Queue(reqCtx, moderator, QueueOptions{State: moderation_model.QueueAll, Page: page})
+			counter.active.Store(false)
 			require.NoError(t, err)
 			require.NotEmpty(t, view.Rows)
 			return counter.n.Load()
 		}
-		small := count(5, 6) // the last 5 rows, three of them closed
-		assert.Equal(t, small, count(30, 1), "the same queries for 5 rows and for 30")
+		// The last 2 rows, cl1 and cl3: two articles of two owners, and a decision. The 30 rows
+		// hold three articles of the same two owners: the links cost a query per owner, not
+		// per article.
+		small := count(4, 8)
+		assert.Equal(t, small, count(30, 1), "the same queries for 2 rows and for 30")
 		assert.Positive(t, small)
 	})
 }

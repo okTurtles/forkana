@@ -139,7 +139,9 @@ type QueueView struct {
 
 // Queue builds the moderation queue for a moderator. It runs the same number of queries
 // whatever the page's size: the counts, the page, and one batched load for each kind of record
-// the rows show.
+// the rows show. The one cost that grows is the article links': one query per distinct owner
+// of the page's subject-bound articles, for their article indexes (through ctx's cache, so a
+// request pays it once per owner).
 func Queue(ctx context.Context, doer *user_model.User, opts QueueOptions) (*QueueView, error) {
 	now := timeutil.TimeStampNow()
 	mopts := &moderation_model.QueueOptions{
@@ -300,7 +302,7 @@ func loadQueueArticles(ctx context.Context, cases map[int64]*moderation_model.Ca
 		return nil, fmt.Errorf("load article subjects: %w", err)
 	}
 	for _, repo := range list {
-		a := &QueueArticle{Repo: repo, Owner: repo.Owner, Link: repo.Link()}
+		a := &QueueArticle{Repo: repo, Owner: repo.Owner, Link: repo.LinkCtx(ctx)}
 		if repo.SubjectRelation != nil {
 			a.Subject = repo.SubjectRelation.Name
 		}
