@@ -192,7 +192,9 @@ func FindQueueCases(ctx context.Context, opts *QueueOptions) ([]*issues_model.Is
 	}
 	pageSize := max(opts.PageSize, 1)
 	page := max(opts.Page, 1)
-	if total == 0 || int64((page-1)*pageSize) >= total {
+	// Compared in pages, not rows: (page-1)*pageSize overflows for a huge ?page=.
+	lastPage := (total + int64(pageSize) - 1) / int64(pageSize)
+	if total == 0 || int64(page) > lastPage {
 		return nil, total, nil
 	}
 	sess := queueSession(ctx).Select("`issue`.*").Where(cond)
