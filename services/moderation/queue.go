@@ -98,8 +98,9 @@ type QueueRow struct {
 	IsMine           bool
 	TakenUnix        timeutil.TimeStamp // when the assignee took it
 	Status           string             // a Status* or Attention* value, or ""
-	// CanAct is false on an escalated case for a moderator who isn't a site admin: only an
-	// admin can act on it.
+	// CanAct is false on an escalated case for a moderator who isn't a site admin (only an
+	// admin can act on it), and on the doer's own cases: about their article or them, or
+	// reported by them. Another moderator takes those.
 	CanAct bool
 	// ReturnsAtUnix is when an assigned case goes back to the queue; 0 when unassigned, or
 	// while it waits for the owner or an admin.
@@ -216,6 +217,10 @@ func queueRows(ctx context.Context, doer *user_model.User, issues issues_model.I
 	if err != nil {
 		return nil, err
 	}
+	own, err := moderation_model.OwnCaseIssueIDs(ctx, doer.ID, ids)
+	if err != nil {
+		return nil, err
+	}
 	deciders := make(container.Set[int64])
 	for _, c := range cases {
 		if c.DecidedBy > 0 {
@@ -240,7 +245,7 @@ func queueRows(ctx context.Context, doer *user_model.User, issues issues_model.I
 		}
 		row := &QueueRow{
 			Index:   issue.Index,
-			Link:    fmt.Sprintf("%s/-/moderation/cases/%d", setting.AppSubURL, issue.Index),
+			Link:    CaseLink(issue.Index),
 			Kind:    c.Kind,
 			Article: articles[c.TargetRepoID],
 			Part: QueuePart{
@@ -255,7 +260,7 @@ func queueRows(ctx context.Context, doer *user_model.User, issues issues_model.I
 			High:             issue.Priority >= PriorityHigh,
 			HighWhy:          highWhy(issue.Priority, c.Reason),
 			Status:           queueStatus(issue, c),
-			CanAct:           !c.NeedsAdmin || doer.IsAdmin,
+			CanAct:           (!c.NeedsAdmin || doer.IsAdmin) && !own.Contains(issue.ID),
 			IsClosed:         issue.IsClosed,
 			Decision:         c.Decision,
 			DecidedBy:        decider(decidedBy, c.DecidedBy),
@@ -274,6 +279,11 @@ func queueRows(ctx context.Context, doer *user_model.User, issues issues_model.I
 		rows = append(rows, row)
 	}
 	return rows, nil
+}
+
+// CaseLink is the case page of the case issue with this index in the cases repository.
+func CaseLink(index int64) string {
+	return fmt.Sprintf("%s/-/moderation/cases/%d", setting.AppSubURL, index)
 }
 
 // loadQueueArticles loads the articles of the cases, with their owners and subjects, by id.
@@ -345,7 +355,8 @@ func highWhy(priority int, reason moderation_model.Reason) string {
 
 // isWaiting reports whether the case waits for the owner or a site admin: its 48-hour return
 // is paused, and the queue says what it waits for. An escalated case waits for an admin even
-// when WaitingOn wasn't set with NeedsAdmin.
+// when WaitingOn wasn't set with NeedsAdmin. models/moderation's notWaitingCond is the same rule
+// in SQL, for the 48h return: change both together.
 func isWaiting(c *moderation_model.Case) bool {
 	return c.NeedsAdmin || c.WaitingOn != ""
 }
