@@ -7,9 +7,7 @@ import (
 	"context"
 	"fmt"
 
-	"code.gitea.io/gitea/models/db"
 	moderation_model "code.gitea.io/gitea/models/moderation"
-	"code.gitea.io/gitea/modules/globallock"
 	issue_indexer "code.gitea.io/gitea/modules/indexer/issues"
 	"code.gitea.io/gitea/modules/log"
 	"code.gitea.io/gitea/modules/setting"
@@ -63,13 +61,8 @@ func ReturnStaleAssignments(ctx context.Context) (int, error) {
 // returnStaleAssignment returns one case under its lock, if it is still stale and still held
 // by the same moderator: one who has just acted on it keeps it.
 func returnStaleAssignment(ctx context.Context, s moderation_model.StaleAssignment, before timeutil.TimeStamp) (bool, error) {
-	release, err := globallock.Lock(ctx, assignLockKey(s.IssueID))
-	if err != nil {
-		return false, fmt.Errorf("lock the case: %w", err)
-	}
-	defer release()
 	returned := false
-	err = db.WithTx(ctx, func(ctx context.Context) error {
+	err := inCaseLock(ctx, s.IssueID, func(ctx context.Context) error {
 		returned = false
 		stale, err := moderation_model.IsStaleAssignment(ctx, s, before)
 		if err != nil {
