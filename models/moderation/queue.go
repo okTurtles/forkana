@@ -186,7 +186,10 @@ func (opts *QueueOptions) listCond(withKind bool) builder.Cond {
 		cond = cond.And(searchCond(opts.Words))
 	}
 	if opts.Takeable {
-		cond = cond.And(builder.Eq{"moderation_case.needs_admin": false}, builder.Not{ownCond(opts.DoerID)})
+		cond = cond.And(builder.Eq{"moderation_case.needs_admin": false})
+		if opts.DoerID > 0 { // ownCond(0) would match every case without a target user
+			cond = cond.And(builder.Not{ownCond(opts.DoerID)})
+		}
 	}
 	return cond
 }
