@@ -241,28 +241,25 @@ func queueRows(ctx context.Context, doer *user_model.User, issues issues_model.I
 			continue // can't happen: the query joins moderation_case
 		}
 		row := &QueueRow{
-			Index:       issue.Index,
-			Link:        fmt.Sprintf("%s/-/moderation/cases/%d", setting.AppSubURL, issue.Index),
-			Kind:        c.Kind,
-			Article:     articles[c.TargetRepoID],
-			Part:        QueuePart{SectionAnchor: c.SectionAnchor, SectionTitle: c.SectionTitle, IsIntro: c.SectionAnchor == moderation_model.SectionIntro, IsWhole: c.SectionAnchor == moderation_model.SectionWholeArticle},
-			Reason:      c.Reason,
-			ReasonGroup: c.Reason.Group(),
-			Reporters:   reporters[issue.ID],
-			High:        issue.Priority >= PriorityHigh,
-			HighWhy:     highWhy(issue.Priority, c.Reason),
-			Status:      queueStatus(issue, c),
-			CanAct:      !c.NeedsAdmin || doer.IsAdmin,
-			IsClosed:    issue.IsClosed,
-			Decision:    c.Decision,
-			DecidedBy:   decidedBy[c.DecidedBy],
-			DecidedUnix: c.DecidedUnix,
-			ClosedUnix:  issue.ClosedUnix,
-			TakenUnix:   c.TakenUnix,
-		}
-		row.WaitingSinceUnix = issue.CreatedUnix
-		if c.ReopenedUnix > 0 {
-			row.WaitingSinceUnix = c.ReopenedUnix
+			Index:            issue.Index,
+			Link:             fmt.Sprintf("%s/-/moderation/cases/%d", setting.AppSubURL, issue.Index),
+			Kind:             c.Kind,
+			Article:          articles[c.TargetRepoID],
+			Part:             QueuePart{SectionAnchor: c.SectionAnchor, SectionTitle: c.SectionTitle, IsIntro: c.SectionAnchor == moderation_model.SectionIntro, IsWhole: c.SectionAnchor == moderation_model.SectionWholeArticle},
+			Reason:           c.Reason,
+			ReasonGroup:      c.Reason.Group(),
+			Reporters:        reporters[issue.ID],
+			High:             issue.Priority >= PriorityHigh,
+			HighWhy:          highWhy(issue.Priority, c.Reason),
+			Status:           queueStatus(issue, c),
+			CanAct:           !c.NeedsAdmin || doer.IsAdmin,
+			IsClosed:         issue.IsClosed,
+			Decision:         c.Decision,
+			DecidedBy:        decidedBy[c.DecidedBy],
+			DecidedUnix:      c.DecidedUnix,
+			ClosedUnix:       issue.ClosedUnix,
+			TakenUnix:        c.TakenUnix,
+			WaitingSinceUnix: c.WaitingSince(issue.CreatedUnix),
 		}
 		if len(issue.Assignees) > 0 {
 			row.Assignee = issue.Assignees[0]

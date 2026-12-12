@@ -65,7 +65,17 @@ type QueueOptions struct {
 // waitingSince is when a case started waiting: when it was opened, or when it was last
 // reopened (queue decisions, 2026-12-12). It is the "Waiting" column and the "longest waiting"
 // order. A closed case's reopen time is from before it closed; closed cases aren't sorted by it.
+// Case.WaitingSince is the same rule in Go: change both together.
 const waitingSince = "CASE WHEN moderation_case.reopened_unix > 0 THEN moderation_case.reopened_unix ELSE issue.created_unix END"
+
+// WaitingSince is waitingSince in Go, for the Waiting column: when the case was opened (its
+// issue's created time), or last reopened.
+func (c *Case) WaitingSince(created timeutil.TimeStamp) timeutil.TimeStamp {
+	if c.ReopenedUnix > 0 {
+		return c.ReopenedUnix
+	}
+	return created
+}
 
 // queueBaseCond selects the case issues of the current cases repository; the query joins
 // moderation_case, which only case issues have a row in.
