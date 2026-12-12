@@ -14,6 +14,7 @@ import (
 	repo_model "code.gitea.io/gitea/models/repo"
 	user_model "code.gitea.io/gitea/models/user"
 	"code.gitea.io/gitea/modules/container"
+	"code.gitea.io/gitea/modules/log"
 	"code.gitea.io/gitea/modules/setting"
 	"code.gitea.io/gitea/modules/timeutil"
 )
@@ -238,14 +239,22 @@ func queueRows(ctx context.Context, doer *user_model.User, issues issues_model.I
 	for _, issue := range issues {
 		c := cases[issue.ID]
 		if c == nil {
-			continue // can't happen: the query joins moderation_case
+			// can't happen: the query joins moderation_case. Logged, so a broken join shows
+			// instead of quietly shortening the page.
+			log.Error("Queue: case issue %d has no moderation_case row", issue.ID)
+			continue
 		}
 		row := &QueueRow{
-			Index:            issue.Index,
-			Link:             fmt.Sprintf("%s/-/moderation/cases/%d", setting.AppSubURL, issue.Index),
-			Kind:             c.Kind,
-			Article:          articles[c.TargetRepoID],
-			Part:             QueuePart{SectionAnchor: c.SectionAnchor, SectionTitle: c.SectionTitle, IsIntro: c.SectionAnchor == moderation_model.SectionIntro, IsWhole: c.SectionAnchor == moderation_model.SectionWholeArticle},
+			Index:   issue.Index,
+			Link:    fmt.Sprintf("%s/-/moderation/cases/%d", setting.AppSubURL, issue.Index),
+			Kind:    c.Kind,
+			Article: articles[c.TargetRepoID],
+			Part: QueuePart{
+				SectionAnchor: c.SectionAnchor,
+				SectionTitle:  c.SectionTitle,
+				IsIntro:       c.SectionAnchor == moderation_model.SectionIntro,
+				IsWhole:       c.SectionAnchor == moderation_model.SectionWholeArticle,
+			},
 			Reason:           c.Reason,
 			ReasonGroup:      c.Reason.Group(),
 			Reporters:        reporters[issue.ID],
