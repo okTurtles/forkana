@@ -320,47 +320,45 @@ func CountQueueSummary(ctx context.Context, doerID int64, now timeutil.TimeStamp
 	return counts, nil
 }
 
-// notWaitingCond selects the cases that wait for nobody: their 48h return runs. It is
+// notWaitingCond selects the cases that wait for nobody: their assignment timer runs. It is
 // services/moderation's isWaiting in SQL: change both together.
 func notWaitingCond() builder.Cond {
 	return builder.Eq{"moderation_case.waiting_on": "", "moderation_case.needs_admin": false}
 }
 
-// StaleAssignment is an assigned case whose 48h timer ran out.
-type StaleAssignment struct {
-	IssueID    int64 `xorm:"issue_id"`
-	AssigneeID int64 `xorm:"assignee_id"`
+// staleCond selects the open, assigned cases that wait for nobody and whose assignment timer
+// started at or before `before`: the cases the return gives back to the queue. It mirrors the
+// queue's ReturnsAtUnix. Cases assigned before the timer existed (assigned_unix = 0) are left
+// alone. Taking a case again restarts its timer, so a case re-taken since it was selected no
+// longer matches.
+func staleCond(before timeutil.TimeStamp) builder.Cond {
+	return queueBaseCond().And(
+		builder.Eq{"issue.is_closed": false},
+		builder.In("issue.id", builder.Select("issue_id").From("issue_assignees")),
+		notWaitingCond(),
+		builder.Gt{"moderation_case.assigned_unix": 0},
+		builder.Lte{"moderation_case.assigned_unix": before},
+	)
 }
 
-// FindStaleAssignedCases returns up to limit open cases, oldest timer first, that are assigned,
-// wait for nobody, and whose timer started at or before `before`: the cases the 48h return
-// gives back to the queue. It mirrors the queue's ReturnsAtUnix. A case has one assignee; one
-// with more is listed once per assignee.
-func FindStaleAssignedCases(ctx context.Context, before timeutil.TimeStamp, limit int) ([]StaleAssignment, error) {
-	rows := make([]StaleAssignment, 0, limit)
-	err := queueSession(ctx).Join("INNER", "issue_assignees", "issue_assignees.issue_id = issue.id").
-		Select("issue.id AS issue_id, issue_assignees.assignee_id AS assignee_id").
-		Where(queueBaseCond().And(builder.Eq{"issue.is_closed": false}, notWaitingCond(),
-			builder.Gt{"moderation_case.assigned_unix": 0},
-			builder.Lte{"moderation_case.assigned_unix": before})).
+// FindStaleCaseIDs returns up to limit stale cases (staleCond), oldest timer first, by issue id.
+// A subquery rather than a join to issue_assignees, so a case is listed once whatever its
+// assignees.
+func FindStaleCaseIDs(ctx context.Context, before timeutil.TimeStamp, limit int) ([]int64, error) {
+	ids := make([]int64, 0, limit)
+	err := queueSession(ctx).Select("issue.id").Where(staleCond(before)).
 		OrderBy("moderation_case.assigned_unix ASC").OrderBy("issue.id ASC").
-		Limit(limit).Find(&rows)
+		Limit(limit).Find(&ids)
 	if err != nil {
-		return nil, fmt.Errorf("find stale assigned cases: %w", err)
+		return nil, fmt.Errorf("find stale cases: %w", err)
 	}
-	return rows, nil
+	return ids, nil
 }
 
-// IsStaleAssignment reports whether the case is still StaleAssignment's: open, assigned to the
-// same user, waiting for nobody, with its timer started at or before `before`. The 48h return
-// checks it again under the case's lock.
-func IsStaleAssignment(ctx context.Context, s StaleAssignment, before timeutil.TimeStamp) (bool, error) {
-	return queueSession(ctx).Join("INNER", "issue_assignees", "issue_assignees.issue_id = issue.id").
-		Where(queueBaseCond().And(builder.Eq{"issue.id": s.IssueID, "issue.is_closed": false, "issue_assignees.assignee_id": s.AssigneeID},
-			notWaitingCond(),
-			builder.Gt{"moderation_case.assigned_unix": 0},
-			builder.Lte{"moderation_case.assigned_unix": before})).
-		Exist()
+// IsStaleCase reports whether the case is still stale (staleCond). The return checks it again
+// under the case's lock.
+func IsStaleCase(ctx context.Context, caseIssueID int64, before timeutil.TimeStamp) (bool, error) {
+	return queueSession(ctx).Where(staleCond(before).And(builder.Eq{"issue.id": caseIssueID})).Exist()
 }
 
 // sqlFalse is the database's literal for a false boolean column.

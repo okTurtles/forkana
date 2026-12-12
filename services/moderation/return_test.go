@@ -77,26 +77,43 @@ func TestReturnStaleAssignments(t *testing.T) {
 		f.reset(t)
 		c := createQueueCases(t, f.casesRepo, []queueCase{{name: "a", reason: spam, created: 60, assignee: m.ID, assigned: 49}})
 		before := timeutil.TimeStampNow().AddDuration(-setting.Moderation.AssignmentTimeout)
-		stale, err := moderation_model.FindStaleAssignedCases(ctx, before, 10)
+		stale, err := moderation_model.FindStaleCaseIDs(ctx, before, 10)
 		require.NoError(t, err)
-		require.Len(t, stale, 1)
+		require.Equal(t, []int64{c["a"].ID}, stale)
 
 		// The moderator acts on it between the selection and the lock.
 		require.NoError(t, moderation_model.RestartAssignmentTimer(ctx, c["a"].ID, timeutil.TimeStampNow()))
-		ok, err := returnStaleAssignment(ctx, stale[0], before)
+		ok, err := returnStaleCase(ctx, c["a"].ID, before)
 		require.NoError(t, err)
 		assert.False(t, ok)
 		assert.Equal(t, []int64{m.ID}, assigneeIDs(t, c["a"].ID))
 
-		// Another moderator took it over in between.
-		_, err = moderation_model.RemoveCaseAssignee(ctx, c["a"].ID, m.ID)
-		require.NoError(t, err)
+		// Another moderator took it over in between: their timer is new.
+		require.NoError(t, moderation_model.RemoveCaseAssignees(ctx, c["a"].ID))
 		_, err = AssignToMe(ctx, f.o, c["a"].ID)
 		require.NoError(t, err)
-		ok, err = returnStaleAssignment(ctx, moderation_model.StaleAssignment{IssueID: c["a"].ID, AssigneeID: m.ID}, timeutil.TimeStampNow())
+		ok, err = returnStaleCase(ctx, c["a"].ID, before)
 		require.NoError(t, err)
-		assert.False(t, ok, "not the same assignee")
+		assert.False(t, ok, "taken again since it was selected")
 		assert.Equal(t, []int64{f.o.ID}, assigneeIDs(t, c["a"].ID))
+	})
+
+	t.Run("EveryAssigneeGoes", func(t *testing.T) {
+		// One assignee is the rule, but a case that has two must not keep the second one with
+		// no timer.
+		f.reset(t)
+		c := createQueueCases(t, f.casesRepo, []queueCase{{name: "a", reason: spam, created: 60, assignee: m.ID, assigned: 49}})
+		issue := c["a"]
+		require.NoError(t, issue.LoadAssignees(ctx))
+		_, _, err := issues_model.ToggleIssueAssignee(ctx, issue, f.admin, f.o.ID)
+		require.NoError(t, err)
+		require.Len(t, assigneeIDs(t, issue.ID), 2)
+
+		n, err := ReturnStaleAssignments(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, 1, n, "listed once")
+		assert.Empty(t, assigneeIDs(t, issue.ID))
+		require.Len(t, auditOf(t, issue.ID), 1)
 	})
 
 	t.Run("ReturnToModeratorRestartsTheClock", func(t *testing.T) {

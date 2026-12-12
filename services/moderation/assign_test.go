@@ -293,6 +293,16 @@ func TestAssign(t *testing.T) {
 		assert.Equal(t, moderation_model.AuditReturnedToQueue, entries[0].Action)
 		assert.Equal(t, "released", entries[0].Summary)
 
+		// a co-assignee unassigning leaves the case held, with its timer
+		theirs := c["theirs"]
+		require.NoError(t, theirs.LoadAssignees(ctx))
+		_, _, err = issues_model.ToggleIssueAssignee(ctx, theirs, admin, m.ID)
+		require.NoError(t, err)
+		_, err = UnassignMe(ctx, m, theirs.ID)
+		require.NoError(t, err)
+		assert.Equal(t, []int64{o.ID}, assigneeIDs(t, theirs.ID))
+		assert.NotZero(t, getCase(t, theirs.ID).AssignedUnix, "still held by the other moderator")
+
 		_, err = UnassignMe(ctx, m, c["theirs"].ID)
 		require.ErrorIs(t, err, ErrNotYours)
 		_, err = UnassignMe(ctx, m, c["waiting"].ID)
