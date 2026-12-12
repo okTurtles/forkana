@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"testing"
 
+	moderation_model "code.gitea.io/gitea/models/moderation"
 	repo_model "code.gitea.io/gitea/models/repo"
 	"code.gitea.io/gitea/models/unittest"
 	user_model "code.gitea.io/gitea/models/user"
@@ -55,7 +56,7 @@ func TestModerationTake(t *testing.T) {
 	readerSession := loginUser(t, reader.Name)
 	otherSession := loginUser(t, other.Name)
 
-	for _, reason := range []string{"no-source", "doxxing"} { // doxxing is High: first by priority
+	for _, reason := range []string{"no-source", "doxxing"} {
 		req := NewRequestWithJSON(t, "POST", reportURL, reportBody{
 			ClientToken: uuid.NewString(), Anchor: "whole",
 			Reasons: []reportReason{{reason, "Explained."}},
@@ -63,6 +64,17 @@ func TestModerationTake(t *testing.T) {
 		req.SetHeader("X-Csrf-Token", GetUserCSRFToken(t, readerSession))
 		readerSession.MakeRequest(t, req, http.StatusOK)
 	}
+
+	// The two cases by reason. Doxxing is harmful, so High: first by priority.
+	caseIndex := map[moderation_model.Reason]int64{}
+	view, err := moderation_service.Queue(t.Context(), admin, moderation_service.QueueOptions{})
+	require.NoError(t, err)
+	for _, row := range view.Rows {
+		caseIndex[row.Reason] = row.Index
+	}
+	doxxing, noSource := caseIndex[moderation_model.ReasonDoxxing], caseIndex[moderation_model.ReasonNoSource]
+	require.NotZero(t, doxxing)
+	require.NotZero(t, noSource)
 
 	post := func(t *testing.T, s *TestSession, url string, fields map[string]string, status int) *takeAnswer {
 		t.Helper()
@@ -90,28 +102,20 @@ func TestModerationTake(t *testing.T) {
 	t.Run("BadCount", func(t *testing.T) {
 		answer := post(t, adminSession, "/-/moderation/take", map[string]string{"count": "abc"}, http.StatusUnprocessableEntity)
 		assert.Equal(t, "bad_count", answer.Code)
-		assert.NotEmpty(t, answer.ErrorMessage)
+		assert.Equal(t, "The number of cases to take must be a whole number above zero.", answer.ErrorMessage, "the locale's text")
 	})
 
-	var first, second int64
 	t.Run("TakeNext", func(t *testing.T) {
 		answer := post(t, adminSession, "/-/moderation/take", nil, http.StatusOK)
 		require.Len(t, answer.Taken, 1)
-		first = answer.Taken[0].Index
-		assert.Equal(t, fmt.Sprintf("%s/-/moderation/cases/%d", setting.AppSubURL, first), answer.Taken[0].Link)
+		assert.Equal(t, doxxing, answer.Taken[0].Index, "the High case first")
+		assert.Equal(t, fmt.Sprintf("%s/-/moderation/cases/%d", setting.AppSubURL, doxxing), answer.Taken[0].Link)
 		assert.Equal(t, 1, answer.Mine)
 		assert.Equal(t, 9, answer.RoomLeft)
 	})
 
 	t.Run("AssignToMe", func(t *testing.T) {
-		view, err := moderation_service.Queue(t.Context(), admin, moderation_service.QueueOptions{})
-		require.NoError(t, err)
-		for _, row := range view.Rows {
-			if row.Index != first {
-				second = row.Index
-			}
-		}
-		require.NotZero(t, second)
+		second := noSource
 		answer := post(t, adminSession, fmt.Sprintf("/-/moderation/cases/%d/assign", second), nil, http.StatusOK)
 		require.Len(t, answer.Taken, 1)
 		assert.Equal(t, second, answer.Taken[0].Index)
@@ -119,17 +123,18 @@ func TestModerationTake(t *testing.T) {
 
 		answer = post(t, adminSession, fmt.Sprintf("/-/moderation/cases/%d/assign", second), nil, http.StatusConflict)
 		assert.Equal(t, "already_assigned", answer.Code)
+		assert.Equal(t, "This case is already assigned.", answer.ErrorMessage)
 		answer = post(t, adminSession, "/-/moderation/take", nil, http.StatusConflict)
 		assert.Equal(t, "none_left", answer.Code)
 		post(t, adminSession, "/-/moderation/cases/99999/assign", nil, http.StatusNotFound)
 	})
 
 	t.Run("UnassignMe", func(t *testing.T) {
-		answer := post(t, adminSession, fmt.Sprintf("/-/moderation/cases/%d/unassign", second), nil, http.StatusOK)
+		answer := post(t, adminSession, fmt.Sprintf("/-/moderation/cases/%d/unassign", noSource), nil, http.StatusOK)
 		assert.Empty(t, answer.Taken)
 		assert.NotNil(t, answer.Taken, "an empty list, not null")
 		assert.Equal(t, 1, answer.Mine)
-		answer = post(t, adminSession, fmt.Sprintf("/-/moderation/cases/%d/unassign", second), nil, http.StatusConflict)
+		answer = post(t, adminSession, fmt.Sprintf("/-/moderation/cases/%d/unassign", noSource), nil, http.StatusConflict)
 		assert.Equal(t, "not_yours", answer.Code)
 	})
 
@@ -137,5 +142,6 @@ func TestModerationTake(t *testing.T) {
 		defer test.MockVariableValue(&setting.Moderation.MaxAssignedCases, 1)()
 		answer := post(t, adminSession, "/-/moderation/take", map[string]string{"count": "5"}, http.StatusConflict)
 		assert.Equal(t, "at_limit", answer.Code)
+		assert.Equal(t, "You hold the most cases you can (1). Close or unassign one to take another.", answer.ErrorMessage)
 	})
 }

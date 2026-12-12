@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"code.gitea.io/gitea/modules/setting"
 	"code.gitea.io/gitea/modules/util"
 	"code.gitea.io/gitea/services/context"
 	moderation_service "code.gitea.io/gitea/services/moderation"
@@ -50,9 +51,22 @@ func refusalCode(err error) string {
 	return ""
 }
 
-// refuse answers in the shape the frontend's fetch helpers render as an error, with a code.
-func refuse(ctx *context.Context, status int, code, msg string) {
+// refuse answers in the shape the frontend's fetch helpers render as an error: errorMessage is
+// the code's text in the doer's language (moderation.take.<code>), and code lets the page pick
+// its own copy instead.
+func refuse(ctx *context.Context, status int, code string) {
+	var msg string
+	if code == codeAtLimit {
+		msg = ctx.Locale.TrString("moderation.take."+code, setting.Moderation.MaxAssignedCases)
+	} else {
+		msg = ctx.Locale.TrString("moderation.take." + code)
+	}
 	ctx.JSON(status, map[string]any{"errorMessage": msg, "renderFormat": "text", "code": code})
+}
+
+// isNotExist reports whether the error is a missing case, issue or cases repository.
+func isNotExist(err error) bool {
+	return errors.Is(err, util.ErrNotExist)
 }
 
 // TakenCase is a case the doer was given.
@@ -72,11 +86,17 @@ type AssignResponse struct {
 func answerAssign(ctx *context.Context, name string, result *moderation_service.AssignResult, err error) {
 	if err != nil {
 		if code := refusalCode(err); code != "" {
-			refuse(ctx, http.StatusConflict, code, err.Error())
+			refuse(ctx, http.StatusConflict, code)
 			return
 		}
-		if errors.Is(err, util.ErrNotExist) {
+		// ErrPermissionDenied: the doer stopped being a moderator after RequireModerator let
+		// them through. A 404, as RequireModerator answers.
+		if isNotExist(err) || errors.Is(err, util.ErrPermissionDenied) {
 			ctx.JSONErrorNotFound()
+			return
+		}
+		if errors.Is(err, util.ErrInvalidArgument) {
+			refuse(ctx, http.StatusUnprocessableEntity, codeBadCount)
 			return
 		}
 		ctx.ServerError(name, err)
@@ -110,7 +130,7 @@ func parseTakeCount(s string) (int, bool) {
 func TakeNext(ctx *context.Context) {
 	count, ok := parseTakeCount(ctx.FormString("count"))
 	if !ok {
-		refuse(ctx, http.StatusUnprocessableEntity, codeBadCount, "count must be a positive number")
+		refuse(ctx, http.StatusUnprocessableEntity, codeBadCount)
 		return
 	}
 	result, err := moderation_service.TakeNext(ctx, ctx.Doer, count)

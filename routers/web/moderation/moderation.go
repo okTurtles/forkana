@@ -6,7 +6,7 @@
 package moderation
 
 import (
-	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -125,7 +125,7 @@ func Settings(ctx *context.Context)   { section(ctx, "settings", "moderation.set
 func Case(ctx *context.Context) {
 	issue, c, err := caseIssueByIndex(ctx, ctx.PathParamInt64("index"))
 	if err != nil {
-		ctx.NotFoundOrServerError("caseIssueByIndex", func(err error) bool { return errors.Is(err, util.ErrNotExist) }, err)
+		ctx.NotFoundOrServerError("caseIssueByIndex", isNotExist, err)
 		return
 	}
 	ctx.Data["Title"] = ctx.Tr("moderation.case.title", issue.Index)
@@ -148,15 +148,15 @@ func Case(ctx *context.Context) {
 func caseIssueByIndex(ctx *context.Context, index int64) (*issues_model.Issue, *moderation_model.Case, error) {
 	repo, err := moderation_service.GetCasesRepo(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("get cases repository: %w", err)
 	}
 	issue, err := issues_model.GetIssueByIndex(ctx, repo.ID, index)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("get case issue #%d: %w", index, err)
 	}
 	c, err := moderation_model.GetCase(ctx, issue.ID)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("get case %d: %w", issue.ID, err)
 	}
 	if c == nil || issue.IsPull {
 		return nil, nil, util.NewNotExistErrorf("issue %d isn't a case", index)
