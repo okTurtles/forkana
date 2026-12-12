@@ -356,7 +356,7 @@ func highWhy(priority int, reason moderation_model.Reason) string {
 // isWaiting reports whether the case waits for the owner or a site admin: its 48-hour return
 // is paused, and the queue says what it waits for. An escalated case waits for an admin even
 // when WaitingOn wasn't set with NeedsAdmin. models/moderation's notWaitingCond is the same rule
-// in SQL, for the 48h return: change both together.
+// in SQL, for the return after ASSIGNMENT_TIMEOUT: change both together.
 func isWaiting(c *moderation_model.Case) bool {
 	return c.NeedsAdmin || c.WaitingOn != ""
 }

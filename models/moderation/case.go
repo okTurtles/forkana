@@ -258,28 +258,31 @@ func ClearAttention(ctx context.Context, caseIssueID int64) error {
 	return err
 }
 
-// StartAssignment records that the case was just taken or assigned: the 48h timer starts, and
-// the queue shows when it was taken. The caller has just added the assignee.
+// StartAssignment records that the case was just taken or assigned: the assignment timer
+// starts, and the queue shows when it was taken. The caller has just added the assignee.
 func StartAssignment(ctx context.Context, caseIssueID int64, now timeutil.TimeStamp) error {
 	_, err := db.GetEngine(ctx).ID(caseIssueID).Cols("assigned_unix", "taken_unix").
 		Update(&Case{AssignedUnix: now, TakenUnix: now})
 	return err
 }
 
-// EndAssignment clears the 48h timer and the taken time: the case is back in the queue. Its
-// WaitingOn and Attention are kept.
+// EndAssignment clears the assignment timer and the taken time: the case is back in the queue.
+// Its WaitingOn and Attention are kept.
 func EndAssignment(ctx context.Context, caseIssueID int64) error {
 	_, err := db.GetEngine(ctx).ID(caseIssueID).Cols("assigned_unix", "taken_unix").Update(&Case{})
 	return err
 }
 
-// RestartAssignmentTimer gives the case's moderator a new 48 hours (queue-take decisions,
-// 2026-12-12). Only actions that move the case forward in a way someone else can see restart
-// it: a message to the owner or the reporters, and a decision that leaves the case open
-// (Request sources, Escalate). Taking or being assigned a case starts the timer
+// RestartAssignmentTimer gives the case's moderator a new [moderation] ASSIGNMENT_TIMEOUT
+// (queue-take decisions, 2026-12-12). Only actions that move the case forward in a way someone
+// else can see restart it: a message to the owner or the reporters, and a decision that leaves
+// the case open (Request sources, Escalate). Taking or being assigned a case starts the timer
 // (StartAssignment), and ReturnToModerator restarts it itself. Viewing the case, internal
 // notes, label, part or reason edits and other moderators' comments don't restart it, and
 // there is no "extend" action.
+//
+// TODO: nothing calls it yet. Request sources and Escalate (Story 1 sprints 5-6, #522) and the
+// messages to the owner and the reporters (sprints 10-11) must.
 func RestartAssignmentTimer(ctx context.Context, caseIssueID int64, now timeutil.TimeStamp) error {
 	_, err := db.GetEngine(ctx).ID(caseIssueID).Cols("assigned_unix").Update(&Case{AssignedUnix: now})
 	return err
