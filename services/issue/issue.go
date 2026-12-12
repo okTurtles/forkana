@@ -185,6 +185,12 @@ func UpdateAssignees(ctx context.Context, issue *issues_model.Issue, oneAssignee
 // repository.
 var ErrModerationIssueFixed = util.NewPermissionDeniedErrorf("issues of the moderation cases repository can't be deleted")
 
+// ErrModerationAssigneeFixed refuses a change of assignees on an issue of the moderation cases
+// repository: cases are taken, assigned and unassigned only through the moderation workspace,
+// which enforces [moderation] MAX_ASSIGNED_CASES and starts the assignment timer. A change made
+// here would skip both, and send the stock notifications moderation doesn't send.
+var ErrModerationAssigneeFixed = util.NewPermissionDeniedErrorf("assignees of the moderation cases repository's issues are changed in the moderation workspace")
+
 // DeleteIssue deletes an issue
 func DeleteIssue(ctx context.Context, doer *user_model.User, issue *issues_model.Issue) error {
 	// load issue before deleting it
