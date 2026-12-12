@@ -445,3 +445,44 @@ func TestIsWaiting(t *testing.T) {
 		})
 	}
 }
+
+func TestQueueStatus(t *testing.T) {
+	reopened := moderation_model.Case{ReopenedUnix: 2, DecidedUnix: 1}
+	for name, tc := range map[string]struct {
+		issue issues_model.Issue
+		c     moderation_model.Case
+		want  string
+	}{
+		"Closed":             {issues_model.Issue{IsClosed: true, Priority: PriorityDeadlinePassed}, moderation_model.Case{Attention: moderation_model.AttentionNeedsReply}, ""},
+		"AttentionFirst":     {issues_model.Issue{Priority: PriorityDeadlinePassed}, moderation_model.Case{Attention: moderation_model.AttentionNeedsReply}, moderation_model.AttentionNeedsReply},
+		"DeadlineOverReopen": {issues_model.Issue{Priority: PriorityDeadlinePassed}, reopened, StatusDeadlinePassed},
+		"ReopenOverWaiting":  {issues_model.Issue{}, moderation_model.Case{ReopenedUnix: 2, DecidedUnix: 1, WaitingOn: moderation_model.WaitingOnOwner}, StatusReopened},
+		"Escalated":          {issues_model.Issue{}, moderation_model.Case{NeedsAdmin: true}, StatusWaitingAdmin},
+		"WaitingForAdmin":    {issues_model.Issue{}, moderation_model.Case{WaitingOn: moderation_model.WaitingOnAdmin}, StatusWaitingAdmin},
+		"WaitingForOwner":    {issues_model.Issue{}, moderation_model.Case{WaitingOn: moderation_model.WaitingOnOwner}, StatusWaitingOwner},
+		"Nothing":            {issues_model.Issue{Priority: PriorityHigh}, moderation_model.Case{}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.want, queueStatus(&tc.issue, &tc.c))
+		})
+	}
+}
+
+func TestHighWhy(t *testing.T) {
+	for name, tc := range map[string]struct {
+		priority int
+		reason   moderation_model.Reason
+		want     string
+	}{
+		"ChildSafety":    {PriorityChildSafety, moderation_model.ReasonChildSafety, HighChildSafety},
+		"DeadlinePassed": {PriorityDeadlinePassed, moderation_model.ReasonDoxxing, HighDeadlinePassed},
+		"Harmful":        {PriorityHigh, moderation_model.ReasonHateOrHarassment, HighHarmful},
+		"Reports":        {PriorityHigh, moderation_model.ReasonNoSource, HighReports},
+		"NormalHarmful":  {PriorityNormal, moderation_model.ReasonDoxxing, ""},
+		"Normal":         {PriorityNormal, moderation_model.ReasonNoSource, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.want, highWhy(tc.priority, tc.reason))
+		})
+	}
+}
