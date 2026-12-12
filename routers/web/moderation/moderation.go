@@ -62,7 +62,7 @@ func Queue(ctx *context.Context) {
 		return
 	}
 	ctx.Data["Queue"] = view
-	ctx.Data["QueueOptions"] = opts
+	ctx.Data["QueueOptions"] = opts // for #542's tabs and menus: the page doesn't read it yet
 
 	pager := context.NewPagination(int(view.Total), view.PageSize, view.Page, 5)
 	pager.AddParamFromRequest(ctx.Req)
