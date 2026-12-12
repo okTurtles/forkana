@@ -47,7 +47,7 @@ const (
 const (
 	PriorityNormal         = 0
 	PriorityHigh           = 1 // a harmful reason, or three or more submissions on the case
-	PriorityDeadlinePassed = 2 // Request sources, and the deadline passed: on top for its moderator, or of the Queue if nobody holds it
+	PriorityDeadlinePassed = 2 // Request sources, and the deadline passed: after child safety, for every moderator (#519)
 	PriorityChildSafety    = 3 // a child-safety case: reviewed first
 	highPrioritySubmits    = 3
 )
