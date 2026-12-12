@@ -7,6 +7,7 @@ import (
 	"context"
 
 	"code.gitea.io/gitea/models/db"
+	issues_model "code.gitea.io/gitea/models/issues"
 	repo_model "code.gitea.io/gitea/models/repo"
 	"code.gitea.io/gitea/modules/timeutil"
 
@@ -255,4 +256,41 @@ func ReturnToModerator(ctx context.Context, caseIssueID int64, attention string,
 func ClearAttention(ctx context.Context, caseIssueID int64) error {
 	_, err := db.GetEngine(ctx).ID(caseIssueID).Cols("attention").Update(&Case{})
 	return err
+}
+
+// StartAssignment records that the case was just taken or assigned: the 48h timer starts, and
+// the queue shows when it was taken. The caller has just added the assignee.
+func StartAssignment(ctx context.Context, caseIssueID int64, now timeutil.TimeStamp) error {
+	_, err := db.GetEngine(ctx).ID(caseIssueID).Cols("assigned_unix", "taken_unix").
+		Update(&Case{AssignedUnix: now, TakenUnix: now})
+	return err
+}
+
+// EndAssignment clears the 48h timer and the taken time: the case is back in the queue. Its
+// WaitingOn and Attention are kept.
+func EndAssignment(ctx context.Context, caseIssueID int64) error {
+	_, err := db.GetEngine(ctx).ID(caseIssueID).Cols("assigned_unix", "taken_unix").Update(&Case{})
+	return err
+}
+
+// RestartAssignmentTimer gives the case's moderator a new 48 hours (queue-take decisions,
+// 2026-12-12). Only actions that move the case forward in a way someone else can see restart
+// it: a message to the owner or the reporters, and a decision that leaves the case open
+// (Request sources, Escalate). Taking or being assigned a case starts the timer
+// (StartAssignment), and ReturnToModerator restarts it itself. Viewing the case, internal
+// notes, label, part or reason edits and other moderators' comments don't restart it, and
+// there is no "extend" action.
+func RestartAssignmentTimer(ctx context.Context, caseIssueID int64, now timeutil.TimeStamp) error {
+	_, err := db.GetEngine(ctx).ID(caseIssueID).Cols("assigned_unix").Update(&Case{AssignedUnix: now})
+	return err
+}
+
+// RemoveCaseAssignee removes the assignee from a case issue without a timeline comment: the
+// 48h return, which has no author to write one as. The returned_to_queue audit entry is the
+// record. It reports whether the user was assigned.
+func RemoveCaseAssignee(ctx context.Context, caseIssueID, assigneeID int64) (bool, error) {
+	n, err := db.GetEngine(ctx).
+		Where(builder.Eq{"issue_id": caseIssueID, "assignee_id": assigneeID}).
+		Delete(new(issues_model.IssueAssignees))
+	return n > 0, err
 }
