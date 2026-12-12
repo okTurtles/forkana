@@ -124,6 +124,16 @@ func (r Reason) IsValid() bool {
 	return false
 }
 
+// Group returns the reason's form group, or "" for a value that isn't a report reason.
+func (r Reason) Group() ReasonGroup {
+	for _, d := range reasonDescriptions {
+		if d.Reason == r {
+			return d.Group
+		}
+	}
+	return ""
+}
+
 // LabelName returns the name of the reason's label.
 func (r Reason) LabelName() string {
 	return ReasonLabelPrefix + string(r)

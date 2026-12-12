@@ -46,7 +46,7 @@ const (
 // Case priorities, stored in Issue.Priority for the queue's sort (higher first).
 const (
 	PriorityNormal         = 0
-	PriorityHigh           = 1 // three or more submissions on the case
+	PriorityHigh           = 1 // a harmful reason, or three or more submissions on the case
 	PriorityDeadlinePassed = 2 // Request sources, and the deadline passed: on top for its moderator, or of the Queue if nobody holds it
 	PriorityChildSafety    = 3 // a child-safety case: reviewed first
 	highPrioritySubmits    = 3
@@ -740,23 +740,14 @@ func syncCaseLabels(ctx context.Context, issue *issues_model.Issue, c *moderatio
 	return nil
 }
 
-// updateCasePriority recalculates the case's priority: child-safety cases first, then open
-// Request sources cases whose deadline passed, then cases with three or more submissions.
-// Reports on hold don't count: a child-safety case whose reports are all on hold is normal.
+// updateCasePriority recalculates the case's priority (casePriority). Reports on hold don't
+// count: a child-safety or harmful case whose reports are all on hold is normal.
 func updateCasePriority(ctx context.Context, issue *issues_model.Issue, c *moderation_model.Case) error {
 	n, err := moderation_model.CountCaseSubmissions(ctx, issue.ID)
 	if err != nil {
 		return fmt.Errorf("count case submissions: %w", err)
 	}
-	priority := PriorityNormal
-	switch {
-	case c.Reason == moderation_model.ReasonChildSafety && n > 0:
-		priority = PriorityChildSafety
-	case deadlinePassed(issue, c, timeutil.TimeStampNow()):
-		priority = PriorityDeadlinePassed
-	case n >= highPrioritySubmits:
-		priority = PriorityHigh
-	}
+	priority := casePriority(c.Reason, n, deadlinePassed(issue, c, timeutil.TimeStampNow()))
 	if issue.Priority == priority {
 		return nil
 	}
@@ -766,6 +757,23 @@ func updateCasePriority(ctx context.Context, issue *issues_model.Issue, c *moder
 	}
 	log.Trace("moderation case %d priority %d", issue.ID, priority)
 	return nil
+}
+
+// casePriority is a case's priority (#519): child safety first, then an open Request sources
+// case whose deadline passed, then High, which is a harmful reason or three or more
+// submissions. submissions counts the case's submissions with a report not on hold: a
+// child-safety or harmful case with none is normal, but a passed deadline still counts.
+func casePriority(reason moderation_model.Reason, submissions int64, deadlinePassed bool) int {
+	switch {
+	case reason == moderation_model.ReasonChildSafety && submissions > 0:
+		return PriorityChildSafety
+	case deadlinePassed:
+		return PriorityDeadlinePassed
+	case reason.Group() == moderation_model.ReasonGroupHarmful && submissions > 0,
+		submissions >= highPrioritySubmits:
+		return PriorityHigh
+	}
+	return PriorityNormal
 }
 
 // deadlinePassed reports whether an open Request sources case is past its deadline.
