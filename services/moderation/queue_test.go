@@ -220,7 +220,8 @@ func TestQueue(t *testing.T) {
 		assert.Equal(t, []string{"norm2", "fork1", "user1", "reop", "esc"}, names(view.Rows)[2:])
 		view = queue(t, moderator, QueueOptions{Page: 4})
 		assert.Empty(t, view.Rows)
-		assert.True(t, view.NoMatch, "past the last page")
+		assert.False(t, view.NoMatch, "past the last page: the filters match cases")
+		assert.EqualValues(t, 27, view.Total)
 		view = queue(t, moderator, QueueOptions{Page: math.MaxInt/10 + 2}) // (page-1)*10 wraps negative
 		assert.Empty(t, view.Rows, "a page whose offset overflows is past the last one")
 	})

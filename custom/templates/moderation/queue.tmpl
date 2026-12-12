@@ -9,6 +9,7 @@
 	<li data-index="{{.Index}}" data-reason="{{.Reason}}"{{if .Status}} data-status="{{.Status}}"{{end}}><a href="{{.Link}}">#{{.Index}}</a></li>
 	{{end}}
 </ol>
-{{template "base/paginate" .}}
 {{end}}
+{{/* Whenever cases match, so a page past the last one leads back to them. */}}
+{{if .Queue.Total}}{{template "base/paginate" .}}{{end}}
 {{template "moderation/layout_footer" .}}

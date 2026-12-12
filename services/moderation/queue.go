@@ -132,7 +132,8 @@ type QueueView struct {
 	Page     int
 	PageSize int
 	// AllClear and NoMatch are only set when the page has no rows: AllClear when nothing is
-	// open at all, NoMatch when cases are open but the filters match none.
+	// open at all, NoMatch when cases are open but the filters match none. A page past the
+	// last one sets neither: Total says there are cases, and the pager leads back to them.
 	AllClear bool
 	NoMatch  bool
 }
@@ -187,7 +188,7 @@ func Queue(ctx context.Context, doer *user_model.User, opts QueueOptions) (*Queu
 	view.Total = total
 	if len(issues) == 0 {
 		view.AllClear = counts.Open == 0
-		view.NoMatch = !view.AllClear
+		view.NoMatch = !view.AllClear && total == 0
 		return view, nil
 	}
 	if view.Rows, err = queueRows(ctx, doer, issues); err != nil {
