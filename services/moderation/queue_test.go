@@ -47,10 +47,12 @@ type queueCase struct {
 	attention  string
 	decision   string
 	deadline   int64 // hours from now; 0 for none
-	reopened   int64 // hours ago; 0 for never (negative values are minutes, for ties)
-	closed     int64 // hours ago; 0 for open
-	decidedBy  int64
-	reporters  []int64
+	// minutes ago; 0 for never. Minutes rather than hours: a case reopened just now waits
+	// less than every case opened hours ago.
+	reopenedMinutes int64
+	closed          int64 // hours ago; 0 for open
+	decidedBy       int64
+	reporters       []int64
 }
 
 // queueSearchWord is only in a report's explanation: search must not find it.
@@ -129,7 +131,7 @@ func TestQueue(t *testing.T) {
 		{name: "high2", reason: moderation_model.ReasonNoSource, priority: PriorityHigh, created: 3, reporters: []int64{4, 5, 1, 4}},
 		{name: "norm1", reason: moderation_model.ReasonOffTopicOrSpam, created: 40},
 		{name: "norm2", reason: moderation_model.ReasonPlagiarism, created: 20, assignee: o},
-		{name: "reop", reason: moderation_model.ReasonSomethingElse, created: 100, reopened: -30},
+		{name: "reop", reason: moderation_model.ReasonSomethingElse, created: 100, reopenedMinutes: 30},
 		{name: "esc", reason: moderation_model.ReasonDoxxing, priority: PriorityHigh, created: 60, assignee: o, needsAdmin: true, waitingOn: moderation_model.WaitingOnAdmin, decision: moderation_model.DecisionEscalated},
 		{name: "due1", reason: moderation_model.ReasonNoSource, created: 70, assignee: m, assigned: 70, decision: moderation_model.DecisionSourcesRequested, deadline: 72, waitingOn: moderation_model.WaitingOnOwner},
 		{name: "due2", reason: moderation_model.ReasonNoSource, created: 80, assignee: o, decision: moderation_model.DecisionSourcesRequested, deadline: 240, waitingOn: moderation_model.WaitingOnOwner},
@@ -360,12 +362,7 @@ func createQueueCases(t *testing.T, casesRepo *repo_model.Repository, specs []qu
 	t.Helper()
 	ctx := t.Context()
 	now := int64(timeutil.TimeStampNow())
-	ago := func(hours int64) int64 {
-		if hours < 0 { // minutes
-			return now + hours*60
-		}
-		return now - hours*hour
-	}
+	ago := func(hours int64) int64 { return now - hours*hour }
 	admin := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
 	byName := make(map[string]*issues_model.Issue, len(specs))
 	reportID := int64(1_000_000) // reports are only rows here, with no reason issue of their own
@@ -404,8 +401,8 @@ func createQueueCases(t *testing.T, casesRepo *repo_model.Repository, specs []qu
 		if s.assigned > 0 {
 			assigned = ago(s.assigned)
 		}
-		if s.reopened != 0 {
-			reopened = ago(s.reopened)
+		if s.reopenedMinutes > 0 {
+			reopened = now - s.reopenedMinutes*60
 			decided = ago(s.created) // decided once, then reopened
 		}
 		if s.decidedBy > 0 {
