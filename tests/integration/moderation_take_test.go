@@ -6,13 +6,17 @@ package integration
 import (
 	"fmt"
 	"net/http"
+	"strconv"
 	"testing"
 
+	auth_model "code.gitea.io/gitea/models/auth"
+	issues_model "code.gitea.io/gitea/models/issues"
 	moderation_model "code.gitea.io/gitea/models/moderation"
 	repo_model "code.gitea.io/gitea/models/repo"
 	"code.gitea.io/gitea/models/unittest"
 	user_model "code.gitea.io/gitea/models/user"
 	"code.gitea.io/gitea/modules/setting"
+	api "code.gitea.io/gitea/modules/structs"
 	"code.gitea.io/gitea/modules/test"
 	moderation_service "code.gitea.io/gitea/services/moderation"
 	"code.gitea.io/gitea/tests"
@@ -136,6 +140,31 @@ func TestModerationTake(t *testing.T) {
 		assert.Equal(t, 1, answer.Mine)
 		answer = post(t, adminSession, fmt.Sprintf("/-/moderation/cases/%d/unassign", noSource), nil, http.StatusConflict)
 		assert.Equal(t, "not_yours", answer.Code)
+	})
+
+	t.Run("StockAssigneeChangesRefused", func(t *testing.T) {
+		// The issue sidebar and the API of the cases repository would skip the limit and the
+		// timer: only the workspace changes a case's assignees.
+		casesRepo, err := moderation_service.GetCasesRepo(t.Context())
+		require.NoError(t, err)
+		issue, err := issues_model.GetIssueByIndex(t.Context(), casesRepo.ID, noSource)
+		require.NoError(t, err)
+		casesPath := "/" + setting.Moderation.Org + "/" + setting.Moderation.Repo
+
+		req := NewRequestWithValues(t, "POST", fmt.Sprintf("%s/issues/assignee?issue_ids=%d", casesPath, issue.ID), map[string]string{
+			"_csrf": GetUserCSRFToken(t, adminSession), "id": strconv.FormatInt(admin.ID, 10), "action": "",
+		})
+		adminSession.MakeRequest(t, req, http.StatusForbidden)
+
+		token := getTokenForLoggedInUser(t, adminSession, auth_model.AccessTokenScopeWriteIssue)
+		req = NewRequestWithJSON(t, "PATCH", fmt.Sprintf("/api/v1/repos%s/issues/%d", casesPath, noSource), api.EditIssueOption{
+			Assignees: []string{admin.Name},
+		}).AddTokenAuth(token)
+		MakeRequest(t, req, http.StatusForbidden)
+
+		ids, err := issues_model.GetAssigneeIDsByIssue(t.Context(), issue.ID)
+		require.NoError(t, err)
+		assert.Empty(t, ids)
 	})
 
 	t.Run("AtLimit", func(t *testing.T) {
