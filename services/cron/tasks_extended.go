@@ -18,6 +18,7 @@ import (
 	"code.gitea.io/gitea/modules/updatechecker"
 	asymkey_service "code.gitea.io/gitea/services/asymkey"
 	attachment_service "code.gitea.io/gitea/services/attachment"
+	moderation_service "code.gitea.io/gitea/services/moderation"
 	repo_service "code.gitea.io/gitea/services/repository"
 	archiver_service "code.gitea.io/gitea/services/repository/archiver"
 	user_service "code.gitea.io/gitea/services/user"
@@ -289,6 +290,20 @@ func registerRebuildIssueIndexer() {
 	})
 }
 
+func registerModerationReturnStaleAssignments() {
+	RegisterTaskFatal("moderation_return_stale_assignments", &BaseConfig{
+		// Enabled by default: it is how a moderator's untouched cases go back to the queue
+		// after [moderation] ASSIGNMENT_TIMEOUT. It does nothing while moderation is off. The
+		// hour is how late a case can go back; the queue says "back to queue soon" meanwhile.
+		Enabled:    true,
+		RunAtStart: false,
+		Schedule:   "@every 1h",
+	}, func(ctx context.Context, _ *user_model.User, _ Config) error {
+		_, err := moderation_service.ReturnStaleAssignments(ctx)
+		return err
+	})
+}
+
 func initExtendedTasks() {
 	registerDeleteInactiveUsers()
 	registerDeleteRepositoryArchives()
@@ -306,4 +321,5 @@ func initExtendedTasks() {
 	registerGCArticleAttachments()
 	registerReconcileArticleAttachments()
 	registerRebuildIssueIndexer()
+	registerModerationReturnStaleAssignments()
 }
