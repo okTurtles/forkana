@@ -379,11 +379,9 @@ func TestAssign(t *testing.T) {
 		errs := make([]error, 4)
 		doers := []*user_model.User{m, o, m, o} // each sends Take next twice
 		for i, doer := range doers {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				results[i], errs[i] = TakeNext(ctx, doer, 5)
-			}()
+			})
 		}
 		wg.Wait()
 		taken := map[int64]int{}
