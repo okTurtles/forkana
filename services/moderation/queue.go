@@ -69,8 +69,8 @@ type QueueTabs struct {
 // QueueArticle is the article a case is about.
 type QueueArticle struct {
 	Repo    *repo_model.Repository
-	Subject string // the subject's title
-	Owner   *user_model.User
+	Subject string           // the subject's title
+	Owner   *user_model.User // the ghost user when the owner was deleted
 	Link    string
 }
 
@@ -111,7 +111,7 @@ type QueueRow struct {
 	ReturnsAtUnix timeutil.TimeStamp
 	IsClosed      bool
 	Decision      string           // closed cases
-	DecidedBy     *user_model.User // closed cases with a decision
+	DecidedBy     *user_model.User // closed cases with a decision; the ghost user when the moderator was deleted
 	DecidedUnix   timeutil.TimeStamp
 	ClosedUnix    timeutil.TimeStamp
 }
@@ -255,7 +255,7 @@ func queueRows(ctx context.Context, doer *user_model.User, issues issues_model.I
 			CanAct:           !c.NeedsAdmin || doer.IsAdmin,
 			IsClosed:         issue.IsClosed,
 			Decision:         c.Decision,
-			DecidedBy:        decidedBy[c.DecidedBy],
+			DecidedBy:        decider(decidedBy, c.DecidedBy),
 			DecidedUnix:      c.DecidedUnix,
 			ClosedUnix:       issue.ClosedUnix,
 			TakenUnix:        c.TakenUnix,
@@ -300,13 +300,29 @@ func loadQueueArticles(ctx context.Context, cases map[int64]*moderation_model.Ca
 		return nil, fmt.Errorf("load article subjects: %w", err)
 	}
 	for _, repo := range list {
-		a := &QueueArticle{Repo: repo, Owner: repo.Owner, Link: repo.LinkCtx(ctx)}
+		owner := repo.Owner
+		if owner == nil { // LoadOwners leaves a deleted owner nil
+			owner = user_model.NewGhostUser()
+		}
+		a := &QueueArticle{Repo: repo, Owner: owner, Link: repo.LinkCtx(ctx)}
 		if repo.SubjectRelation != nil {
 			a.Subject = repo.SubjectRelation.Name
 		}
 		articles[repo.ID] = a
 	}
 	return articles, nil
+}
+
+// decider returns the moderator who decided the case: nil without a decision, the ghost user
+// when they were deleted.
+func decider(users map[int64]*user_model.User, id int64) *user_model.User {
+	if id <= 0 {
+		return nil
+	}
+	if u := users[id]; u != nil {
+		return u
+	}
+	return user_model.NewGhostUser()
 }
 
 // highWhy says why a case is High: the priority, then its reason.

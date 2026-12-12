@@ -490,3 +490,10 @@ func TestHighWhy(t *testing.T) {
 		})
 	}
 }
+
+func TestDecider(t *testing.T) {
+	users := map[int64]*user_model.User{4: {ID: 4, Name: "user4"}}
+	assert.Nil(t, decider(users, 0), "no decision")
+	assert.EqualValues(t, 4, decider(users, 4).ID)
+	assert.True(t, decider(users, 99).IsGhost(), "a deleted moderator")
+}
