@@ -56,6 +56,14 @@ type queueCase struct {
 	reporters       []int64
 }
 
+// queueReportID numbers the fixture's reports, which are only rows, with no reason issue of
+// their own. Shared by every createQueueCases call, so their ids never collide.
+var queueReportID = func() *atomic.Int64 {
+	var n atomic.Int64
+	n.Store(1_000_000)
+	return &n
+}()
+
 // queueSearchWord is only in a report's explanation: search must not find it.
 const queueSearchWord = "zanzibarquokka"
 
@@ -300,7 +308,11 @@ func TestQueue(t *testing.T) {
 		assert.False(t, esc.CanAct)
 		assert.True(t, rows[0].CanAct)
 		for _, r := range allRows(t, admin, QueueOptions{}) {
-			assert.True(t, r.CanAct, "a site admin can act on every case")
+			if names([]*QueueRow{r})[0] == "high2" {
+				assert.False(t, r.CanAct, "the admin reported it: their own case")
+				continue
+			}
+			assert.True(t, r.CanAct, "a site admin can act on every case but their own")
 		}
 	})
 
@@ -377,10 +389,14 @@ func createQueueCases(t *testing.T, casesRepo *repo_model.Repository, specs []qu
 	ago := func(hours int64) int64 { return now - hours*hour }
 	admin := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
 	byName := make(map[string]*issues_model.Issue, len(specs))
-	reportID := int64(1_000_000) // reports are only rows here, with no reason issue of their own
+	labels, err := coreLabelsByName(ctx, casesRepo.OwnerID)
+	require.NoError(t, err)
+	caseLabel := labels[moderation_model.LabelTypeCase]
+	require.NotNil(t, caseLabel)
 	for _, s := range specs {
 		issue := &issues_model.Issue{RepoID: casesRepo.ID, Repo: casesRepo, Title: "case", PosterID: admin.ID, Poster: admin}
-		require.NoError(t, issues_model.NewIssue(ctx, casesRepo, issue, nil, nil))
+		// labelled as SubmitReport does: the limit's count (CountOpenAssignedCases) reads it
+		require.NoError(t, issues_model.NewIssue(ctx, casesRepo, issue, []int64{caseLabel.ID}, nil))
 		kind := s.kind
 		if kind == "" {
 			kind = moderation_model.CaseKindArticle
@@ -431,9 +447,8 @@ func createQueueCases(t *testing.T, casesRepo *repo_model.Repository, specs []qu
 		for _, reporterID := range s.reporters {
 			sub := &moderation_model.Submission{ReporterID: reporterID, ClientToken: uuid.NewString(), TargetRepoID: repoID}
 			require.NoError(t, moderation_model.InsertSubmission(ctx, sub))
-			reportID++
 			require.NoError(t, moderation_model.InsertReport(ctx, &moderation_model.Report{
-				IssueID: reportID, SubmissionID: sub.ID, CaseIssueID: issue.ID, ReporterID: reporterID, Reason: s.reason,
+				IssueID: queueReportID.Add(1), SubmissionID: sub.ID, CaseIssueID: issue.ID, ReporterID: reporterID, Reason: s.reason,
 			}))
 		}
 		if len(s.reporters) > 0 {

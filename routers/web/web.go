@@ -930,6 +930,9 @@ func registerWebRoutes(m *web.Router) {
 		m.Get("/guidelines", moderation.Guidelines)
 		m.Get("/settings", moderation.Settings)
 		m.Get("/cases/{index}", moderation.Case)
+		m.Post("/take", moderation.TakeNext)
+		m.Post("/cases/{index}/assign", moderation.AssignToMe)
+		m.Post("/cases/{index}/unassign", moderation.UnassignMe)
 	}, moderation.RequireEnabled, reqSignIn, reqModerator)
 	// ***** END: Moderation *****
 

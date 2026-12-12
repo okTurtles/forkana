@@ -7,6 +7,7 @@ import (
 	"context"
 
 	"code.gitea.io/gitea/models/db"
+	issues_model "code.gitea.io/gitea/models/issues"
 	repo_model "code.gitea.io/gitea/models/repo"
 	"code.gitea.io/gitea/modules/timeutil"
 
@@ -254,5 +255,44 @@ func ReturnToModerator(ctx context.Context, caseIssueID int64, attention string,
 // ClearAttention is called by the moderator's next action on the case.
 func ClearAttention(ctx context.Context, caseIssueID int64) error {
 	_, err := db.GetEngine(ctx).ID(caseIssueID).Cols("attention").Update(&Case{})
+	return err
+}
+
+// StartAssignment records that the case was just taken or assigned: the assignment timer
+// starts, and the queue shows when it was taken. The caller has just added the assignee.
+func StartAssignment(ctx context.Context, caseIssueID int64, now timeutil.TimeStamp) error {
+	_, err := db.GetEngine(ctx).ID(caseIssueID).Cols("assigned_unix", "taken_unix").
+		Update(&Case{AssignedUnix: now, TakenUnix: now})
+	return err
+}
+
+// EndAssignment clears the assignment timer and the taken time: the case is back in the queue.
+// Its WaitingOn and Attention are kept.
+func EndAssignment(ctx context.Context, caseIssueID int64) error {
+	_, err := db.GetEngine(ctx).ID(caseIssueID).Cols("assigned_unix", "taken_unix").Update(&Case{})
+	return err
+}
+
+// RestartAssignmentTimer gives the case's moderator a new [moderation] ASSIGNMENT_TIMEOUT
+// (queue-take decisions, 2026-12-12). Only actions that move the case forward in a way someone
+// else can see restart it: a message to the owner or the reporters, and a decision that leaves
+// the case open (Request sources, Escalate). Taking or being assigned a case starts the timer
+// (StartAssignment), and ReturnToModerator restarts it itself. Viewing the case, internal
+// notes, label, part or reason edits and other moderators' comments don't restart it, and
+// there is no "extend" action.
+//
+// TODO: nothing calls it yet. Request sources and Escalate (Story 1 sprints 5-6, #522) and the
+// messages to the owner and the reporters (sprints 10-11) must.
+func RestartAssignmentTimer(ctx context.Context, caseIssueID int64, now timeutil.TimeStamp) error {
+	_, err := db.GetEngine(ctx).ID(caseIssueID).Cols("assigned_unix").Update(&Case{AssignedUnix: now})
+	return err
+}
+
+// RemoveCaseAssignees removes every assignee of a case issue without a timeline comment: the
+// return after ASSIGNMENT_TIMEOUT, which has no author to write one as. The returned_to_queue
+// audit entry is the record.
+func RemoveCaseAssignees(ctx context.Context, caseIssueID int64) error {
+	_, err := db.GetEngine(ctx).Where(builder.Eq{"issue_id": caseIssueID}).
+		Delete(new(issues_model.IssueAssignees))
 	return err
 }

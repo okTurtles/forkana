@@ -10,6 +10,7 @@ import (
 	"code.gitea.io/gitea/models/db"
 	issues_model "code.gitea.io/gitea/models/issues"
 	repo_model "code.gitea.io/gitea/models/repo"
+	"code.gitea.io/gitea/modules/container"
 	"code.gitea.io/gitea/modules/setting"
 	"code.gitea.io/gitea/modules/timeutil"
 
@@ -60,6 +61,9 @@ type QueueOptions struct {
 	Words       []string // each must match the case's article, section, subject or owner
 	Page        int      // 1-based
 	PageSize    int
+	// Takeable keeps only the cases Take next can give the doer: neither escalated (even for a
+	// site admin, who uses Assign to me) nor the doer's own (ownCond).
+	Takeable bool
 }
 
 // waitingSince is when a case started waiting: when it was opened, or when it was last
@@ -98,6 +102,36 @@ func assignedTo(userID int64) builder.Cond {
 // unassigned selects the issues nobody is assigned to.
 func unassigned() builder.Cond {
 	return builder.NotIn("issue.id", builder.Select("issue_id").From("issue_assignees"))
+}
+
+// ownCond selects the doer's own cases, which they can't take (queue-take decisions,
+// 2026-12-12): about an article they own, about them, or with a report of theirs. A site admin
+// is held to the same rule. Subqueries, so a case is never listed twice.
+func ownCond(doerID int64) builder.Cond {
+	return builder.Or(
+		builder.In("moderation_case.target_repo_id",
+			builder.Select("repository.id").From("repository").Where(builder.Eq{"repository.owner_id": doerID})),
+		builder.Eq{"moderation_case.target_user_id": doerID},
+		builder.In("moderation_case.issue_id",
+			builder.Select("moderation_report.case_issue_id").From("moderation_report").
+				Where(builder.Eq{"moderation_report.reporter_id": doerID})),
+	)
+}
+
+// OwnCaseIssueIDs returns which of the case issues are the doer's own (ownCond), in one query.
+func OwnCaseIssueIDs(ctx context.Context, doerID int64, caseIssueIDs []int64) (container.Set[int64], error) {
+	own := make(container.Set[int64])
+	if doerID <= 0 || len(caseIssueIDs) == 0 {
+		return own, nil
+	}
+	var ids []int64
+	if err := db.GetEngine(ctx).Table("moderation_case").Cols("moderation_case.issue_id").
+		Where(builder.In("moderation_case.issue_id", caseIssueIDs).And(ownCond(doerID))).
+		Find(&ids); err != nil {
+		return nil, fmt.Errorf("find own cases: %w", err)
+	}
+	own.AddMultiple(ids...)
+	return own, nil
 }
 
 // searchCond matches each word against the case's section title, and its article, the
@@ -150,6 +184,12 @@ func (opts *QueueOptions) listCond(withKind bool) builder.Cond {
 	}
 	if len(opts.Words) > 0 {
 		cond = cond.And(searchCond(opts.Words))
+	}
+	if opts.Takeable {
+		cond = cond.And(builder.Eq{"moderation_case.needs_admin": false})
+		if opts.DoerID > 0 { // ownCond(0) would match every case without a target user
+			cond = cond.And(builder.Not{ownCond(opts.DoerID)})
+		}
 	}
 	return cond
 }
@@ -281,6 +321,47 @@ func CountQueueSummary(ctx context.Context, doerID int64, now timeutil.TimeStamp
 		return nil, fmt.Errorf("count queue summary: %w", err)
 	}
 	return counts, nil
+}
+
+// notWaitingCond selects the cases that wait for nobody: their assignment timer runs. It is
+// services/moderation's isWaiting in SQL: change both together.
+func notWaitingCond() builder.Cond {
+	return builder.Eq{"moderation_case.waiting_on": "", "moderation_case.needs_admin": false}
+}
+
+// staleCond selects the open, assigned cases that wait for nobody and whose assignment timer
+// started at or before `before`: the cases the return gives back to the queue. It mirrors the
+// queue's ReturnsAtUnix. Cases assigned before the timer existed (assigned_unix = 0) are left
+// alone. Taking a case again restarts its timer, so a case re-taken since it was selected no
+// longer matches.
+func staleCond(before timeutil.TimeStamp) builder.Cond {
+	return queueBaseCond().And(
+		builder.Eq{"issue.is_closed": false},
+		builder.In("issue.id", builder.Select("issue_id").From("issue_assignees")),
+		notWaitingCond(),
+		builder.Gt{"moderation_case.assigned_unix": 0},
+		builder.Lte{"moderation_case.assigned_unix": before},
+	)
+}
+
+// FindStaleCaseIDs returns up to limit stale cases (staleCond), oldest timer first, by issue id.
+// A subquery rather than a join to issue_assignees, so a case is listed once whatever its
+// assignees.
+func FindStaleCaseIDs(ctx context.Context, before timeutil.TimeStamp, limit int) ([]int64, error) {
+	ids := make([]int64, 0, limit)
+	err := queueSession(ctx).Select("issue.id").Where(staleCond(before)).
+		OrderBy("moderation_case.assigned_unix ASC").OrderBy("issue.id ASC").
+		Limit(limit).Find(&ids)
+	if err != nil {
+		return nil, fmt.Errorf("find stale cases: %w", err)
+	}
+	return ids, nil
+}
+
+// IsStaleCase reports whether the case is still stale (staleCond). The return checks it again
+// under the case's lock.
+func IsStaleCase(ctx context.Context, caseIssueID int64, before timeutil.TimeStamp) (bool, error) {
+	return queueSession(ctx).Where(staleCond(before).And(builder.Eq{"issue.id": caseIssueID})).Exist()
 }
 
 // sqlFalse is the database's literal for a false boolean column.
