@@ -266,7 +266,7 @@ func queueRows(ctx context.Context, doer *user_model.User, issues issues_model.I
 		if len(issue.Assignees) > 0 {
 			row.Assignee = issue.Assignees[0]
 			row.IsMine = row.Assignee.ID == doer.ID
-			if !issue.IsClosed && c.AssignedUnix > 0 && c.WaitingOn == "" {
+			if !issue.IsClosed && c.AssignedUnix > 0 && !isWaiting(c) {
 				row.ReturnsAtUnix = c.AssignedUnix.AddDuration(AssignmentTimeout)
 			}
 		}
@@ -324,6 +324,13 @@ func highWhy(priority int, reason moderation_model.Reason) string {
 		return HighHarmful
 	}
 	return HighReports
+}
+
+// isWaiting reports whether the case waits for the owner or a site admin: its 48-hour return
+// is paused, and the queue says what it waits for. An escalated case waits for an admin even
+// when WaitingOn wasn't set with NeedsAdmin.
+func isWaiting(c *moderation_model.Case) bool {
+	return c.NeedsAdmin || c.WaitingOn != ""
 }
 
 // queueStatus is what the queue shows under an open case's section: why it came back to its

@@ -429,3 +429,19 @@ func createQueueCases(t *testing.T, casesRepo *repo_model.Repository, specs []qu
 	}
 	return byName
 }
+
+func TestIsWaiting(t *testing.T) {
+	for name, tc := range map[string]struct {
+		c    moderation_model.Case
+		want bool
+	}{
+		"Nothing":             {moderation_model.Case{}, false},
+		"Owner":               {moderation_model.Case{WaitingOn: moderation_model.WaitingOnOwner}, true},
+		"Admin":               {moderation_model.Case{WaitingOn: moderation_model.WaitingOnAdmin}, true},
+		"EscalatedWithoutWho": {moderation_model.Case{NeedsAdmin: true}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.want, isWaiting(&tc.c))
+		})
+	}
+}
