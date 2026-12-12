@@ -184,7 +184,15 @@ For deploying Forkana to a server for private preview, see the [Deployment Guide
 
 Moderation is off by default: its pages answer 404 and no Moderation menu entry or Report action shows. To turn it on:
 
-1. Set `ENABLED = true` in the `[moderation]` section of `app.ini` (or `GITEA__moderation__ENABLED=true` in the container's environment) and restart Forkana. The other settings of the section are documented in [`custom/conf/app.example.ini`](custom/conf/app.example.ini).
+1. Set `ENABLED = true` in the `[moderation]` section of `app.ini` (or `GITEA__moderation__ENABLED=true` in the container's environment) and restart Forkana. The other settings of the section are documented in [`custom/conf/app.example.ini`](custom/conf/app.example.ini). For example, a moderator can hold 10 open cases at once, and a case they leave untouched goes back to the queue after 48 hours (`GITEA__moderation__ASSIGNMENT_TIMEOUT` in the environment); these are the defaults:
+
+   ```ini
+   [moderation]
+   ENABLED = true
+   MAX_ASSIGNED_CASES = 10
+   ASSIGNMENT_TIMEOUT = 48h
+   ```
+
 2. Run `gitea admin moderation setup` (inside the container on a server). It creates the moderation organization, its moderators team, the private cases repository and its labels. It is safe to run again, for example after an upgrade adds labels; `--dry-run` only reports what it would create.
 3. Add moderators to the `moderators` team of the `forkana-moderation` organization. Site administrators are moderators already.
 

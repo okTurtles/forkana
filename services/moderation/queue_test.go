@@ -9,6 +9,7 @@ import (
 	"math"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"code.gitea.io/gitea/models/db"
 	issues_model "code.gitea.io/gitea/models/issues"
@@ -279,6 +280,17 @@ func TestQueue(t *testing.T) {
 		assert.Equal(t, moderation_model.ReasonGroupHarmful, rows["cs1"].ReasonGroup)
 		assert.False(t, rows["cs1"].FlaggedByForkana)
 		assert.Equal(t, fmt.Sprintf("%s/-/moderation/cases/%d", setting.AppSubURL, byName["cs1"].Index), rows["cs1"].Link)
+	})
+
+	t.Run("AssignmentTimeout", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.Moderation.AssignmentTimeout, 2*time.Hour)()
+		view := queue(t, moderator, QueueOptions{})
+		assert.Equal(t, 2, view.Summary.ReturnAfterHours)
+		for _, r := range allRows(t, moderator, QueueOptions{}) {
+			if names([]*QueueRow{r})[0] == "mine1" {
+				assert.Equal(t, timeutil.TimeStamp(2*hour), r.ReturnsAtUnix-r.WaitingSinceUnix, "the setting, not 48 hours")
+			}
+		}
 	})
 
 	t.Run("Escalated", func(t *testing.T) {

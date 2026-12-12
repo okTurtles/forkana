@@ -19,12 +19,6 @@ import (
 	"code.gitea.io/gitea/modules/timeutil"
 )
 
-// AssignmentTimeout is how long a moderator can leave a case untouched before it goes back to
-// the queue (outline 1.5, "the 48-hour rule"). It is the only place the number is written: the
-// queue's rows and copy read it, and so will the return cron (sprint 3), which may make it a
-// setting.
-const AssignmentTimeout = 48 * time.Hour
-
 // Why a case is High, for the queue's tooltip (QueueRow.HighWhy).
 const (
 	HighChildSafety    = "child_safety"
@@ -59,7 +53,7 @@ type QueueSummary struct {
 	moderation_model.QueueCounts
 	Limit            int // [moderation] MAX_ASSIGNED_CASES
 	RoomLeft         int // cases the doer can still take
-	ReturnAfterHours int // AssignmentTimeout, for the copy
+	ReturnAfterHours int // [moderation] ASSIGNMENT_TIMEOUT in hours, for the copy
 }
 
 // QueueTabs counts the cases of each tab under the current filters.
@@ -168,7 +162,7 @@ func Queue(ctx context.Context, doer *user_model.User, opts QueueOptions) (*Queu
 		QueueCounts:      *counts,
 		Limit:            limit,
 		RoomLeft:         max(limit-int(counts.Mine), 0),
-		ReturnAfterHours: int(AssignmentTimeout / time.Hour),
+		ReturnAfterHours: int(setting.Moderation.AssignmentTimeout / time.Hour),
 	}
 
 	tabs, err := moderation_model.CountQueueTabs(ctx, mopts)
@@ -274,7 +268,7 @@ func queueRows(ctx context.Context, doer *user_model.User, issues issues_model.I
 			row.Assignee = issue.Assignees[0]
 			row.IsMine = row.Assignee.ID == doer.ID
 			if !issue.IsClosed && c.AssignedUnix > 0 && !isWaiting(c) {
-				row.ReturnsAtUnix = c.AssignedUnix.AddDuration(AssignmentTimeout)
+				row.ReturnsAtUnix = c.AssignedUnix.AddDuration(setting.Moderation.AssignmentTimeout)
 			}
 		}
 		rows = append(rows, row)
