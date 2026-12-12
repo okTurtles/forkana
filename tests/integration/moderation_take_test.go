@@ -5,6 +5,7 @@ package integration
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"strconv"
 	"testing"
@@ -83,9 +84,7 @@ func TestModerationTake(t *testing.T) {
 	post := func(t *testing.T, s *TestSession, url string, fields map[string]string, status int) *takeAnswer {
 		t.Helper()
 		values := map[string]string{"_csrf": GetUserCSRFToken(t, s)}
-		for k, v := range fields {
-			values[k] = v
-		}
+		maps.Copy(values, fields)
 		resp := s.MakeRequest(t, NewRequestWithValues(t, "POST", url, values), status)
 		answer := new(takeAnswer)
 		if status != http.StatusNotFound {
