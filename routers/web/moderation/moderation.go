@@ -6,15 +6,16 @@
 package moderation
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 
 	issues_model "code.gitea.io/gitea/models/issues"
 	moderation_model "code.gitea.io/gitea/models/moderation"
-	repo_model "code.gitea.io/gitea/models/repo"
 	"code.gitea.io/gitea/modules/setting"
 	"code.gitea.io/gitea/modules/templates"
+	"code.gitea.io/gitea/modules/util"
 	"code.gitea.io/gitea/services/context"
 	moderation_service "code.gitea.io/gitea/services/moderation"
 )
@@ -122,23 +123,9 @@ func Settings(ctx *context.Context)   { section(ctx, "settings", "moderation.set
 // Case renders one case (placeholder). It answers 404 for an index that isn't a case of the
 // cases repository.
 func Case(ctx *context.Context) {
-	repo, err := moderation_service.GetCasesRepo(ctx)
+	issue, c, err := caseIssueByIndex(ctx, ctx.PathParamInt64("index"))
 	if err != nil {
-		ctx.NotFoundOrServerError("GetCasesRepo", repo_model.IsErrRepoNotExist, err)
-		return
-	}
-	issue, err := issues_model.GetIssueByIndex(ctx, repo.ID, ctx.PathParamInt64("index"))
-	if err != nil {
-		ctx.NotFoundOrServerError("GetIssueByIndex", issues_model.IsErrIssueNotExist, err)
-		return
-	}
-	c, err := moderation_model.GetCase(ctx, issue.ID)
-	if err != nil {
-		ctx.ServerError("GetCase", err)
-		return
-	}
-	if c == nil || issue.IsPull { // a reason issue, a conversation or a pull request
-		ctx.NotFound(nil)
+		ctx.NotFoundOrServerError("caseIssueByIndex", func(err error) bool { return errors.Is(err, util.ErrNotExist) }, err)
 		return
 	}
 	ctx.Data["Title"] = ctx.Tr("moderation.case.title", issue.Index)
@@ -153,4 +140,26 @@ func Case(ctx *context.Context) {
 	}
 	ctx.Data["Passage"] = passage
 	ctx.HTML(http.StatusOK, tplCase)
+}
+
+// caseIssueByIndex returns the case issue with the index in the cases repository, and its
+// case. A missing cases repository, a missing issue, and an issue that isn't a case (a reason
+// issue, a conversation or a pull request) are all NotExist.
+func caseIssueByIndex(ctx *context.Context, index int64) (*issues_model.Issue, *moderation_model.Case, error) {
+	repo, err := moderation_service.GetCasesRepo(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	issue, err := issues_model.GetIssueByIndex(ctx, repo.ID, index)
+	if err != nil {
+		return nil, nil, err
+	}
+	c, err := moderation_model.GetCase(ctx, issue.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if c == nil || issue.IsPull {
+		return nil, nil, util.NewNotExistErrorf("issue %d isn't a case", index)
+	}
+	return issue, c, nil
 }
