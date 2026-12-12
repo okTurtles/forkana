@@ -190,11 +190,7 @@ func UnassignMe(ctx context.Context, doer *user_model.User, caseIssueID int64) (
 		return nil, err
 	}
 	// Only the case's lock: giving a case back can't take the doer over their limit.
-	release, err := globallock.Lock(ctx, assignLockKey(caseIssueID))
-	if err != nil {
-		return nil, fmt.Errorf("lock the case: %w", err)
-	}
-	err = db.WithTx(ctx, func(ctx context.Context) error {
+	err := inCaseLock(ctx, caseIssueID, func(ctx context.Context) error {
 		issue, c, err := getCaseIssue(ctx, caseIssueID)
 		if err != nil {
 			return err
@@ -218,7 +214,6 @@ func UnassignMe(ctx context.Context, doer *user_model.User, caseIssueID int64) (
 		}
 		return insertAssignAudit(ctx, doer.ID, actorRole(doer), moderation_model.AuditReturnedToQueue, c, "released")
 	})
-	release()
 	if err != nil {
 		return nil, err
 	}
@@ -230,12 +225,8 @@ func UnassignMe(ctx context.Context, doer *user_model.User, caseIssueID int64) (
 // lock. Everything is checked again inside the transaction: the page the doer saw, or the
 // queue query TakeNext ran, may be out of date.
 func lockAndAssign(ctx context.Context, doer *user_model.User, caseIssueID int64, allowEscalated bool) (*issues_model.Issue, error) {
-	release, err := globallock.Lock(ctx, assignLockKey(caseIssueID))
-	if err != nil {
-		return nil, fmt.Errorf("lock the case: %w", err)
-	}
 	var issue *issues_model.Issue
-	err = db.WithTx(ctx, func(ctx context.Context) error {
+	err := inCaseLock(ctx, caseIssueID, func(ctx context.Context) error {
 		var c *moderation_model.Case
 		var err error
 		if issue, c, err = getCaseIssue(ctx, caseIssueID); err != nil {
@@ -280,12 +271,22 @@ func lockAndAssign(ctx context.Context, doer *user_model.User, caseIssueID int64
 		}
 		return insertAssignAudit(ctx, doer.ID, actorRole(doer), moderation_model.AuditTaken, c, "")
 	})
-	release()
 	if err != nil {
 		return nil, err
 	}
 	issue_indexer.UpdateIssueIndexer(ctx, issue.ID)
 	return issue, nil
+}
+
+// inCaseLock runs fn in a transaction under the case's assign lock, released on every path. The
+// caller updates the issue indexer after it returns, outside the lock.
+func inCaseLock(ctx context.Context, caseIssueID int64, fn func(ctx context.Context) error) error {
+	release, err := globallock.Lock(ctx, assignLockKey(caseIssueID))
+	if err != nil {
+		return fmt.Errorf("lock the case: %w", err)
+	}
+	defer release()
+	return db.WithTx(ctx, fn)
 }
 
 // getCaseIssue returns a case issue and its case. An issue that isn't a case is NotExist.
