@@ -1,4 +1,14 @@
 {{template "moderation/layout_head" (dict "ctxData" . "pageClass" "moderation-queue")}}
 <h1 class="moderation-title">{{ctx.Locale.Tr "moderation.queue"}}</h1>
 <p>{{ctx.Locale.Tr "moderation.queue.placeholder"}}</p>
+{{/* The queue's data (#519): .Queue is a moderation_service.QueueView. Its markup is #542's;
+     until then the page lists the cases in their order, with data only. */}}
+{{if .Queue.Rows}}
+<ol class="moderation-queue-rows">
+	{{range .Queue.Rows}}
+	<li data-index="{{.Index}}" data-reason="{{.Reason}}"{{if .Status}} data-status="{{.Status}}"{{end}}><a href="{{.Link}}">#{{.Index}}</a></li>
+	{{end}}
+</ol>
+{{template "base/paginate" .}}
+{{end}}
 {{template "moderation/layout_footer" .}}
