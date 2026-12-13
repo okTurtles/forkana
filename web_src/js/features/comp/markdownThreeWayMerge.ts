@@ -88,7 +88,10 @@ export function normalizeLine(line: string): string {
   if (RULE_LINE_RE.test(unescaped)) {
     return unescaped.replace(RULE_RUN_RE, (run) => run[0]).replace(SPACE_RUN_RE, ' ').trimEnd();
   }
+  // Leading indentation is dropped: the serializer re-indents list items (two-space nested
+  // items to four, `  * item` to `* item`), which must not make every list line unmatched.
   return unescaped
+    .trimStart()
     .replace(UNORDERED_BULLET_RE, '$1-$2')
     .replace(ORDERED_MARKER_RE, '$1.$2')
     .replace(SPACE_RUN_RE, ' ')
@@ -211,12 +214,15 @@ export type MergeStats = {
   // substituted from the pristine source. Set only when the merge succeeds. Consumers use it
   // to post-process only the lines the serializer actually authored (unescapeTypedMarkdown).
   adoptedLines?: boolean[];
+  // Parallel to the merged result too: the index of the pristine source line each output line
+  // was substituted from, or -1 for an adopted line. Set only when the merge succeeds.
+  sourceLines?: number[];
 };
 
 // pristineLineOf returns the index of the pristine (`ours`) line that the baseline's (`base`)
 // line baseIdx was serialized from, using the merge's own alignment, or null when that line
-// has no counterpart (#158: the citation tools splice their edit into the pristine source
-// instead of committing a Visual-mode serialization).
+// has no counterpart (#562: visualBlockSplice.ts splices an edited line's edit into the
+// pristine line instead of committing the line's serialization).
 export function pristineLineOf(ours: string, base: string, baseIdx: number): number | null {
   const ourLines = ours.split('\n');
   const baseLines = base.split('\n');
@@ -375,5 +381,6 @@ export function mergeVisualEdit(
   stats.preservedLines = preserved;
   stats.totalLines = merged.length;
   stats.adoptedLines = baseOfMerged.map((baseIdx) => baseIdx === -1);
+  stats.sourceLines = baseOfMerged.map((baseIdx) => (baseIdx === -1 ? -1 : ourIndexOfBase.get(baseIdx)));
   return merged.join('\n');
 }

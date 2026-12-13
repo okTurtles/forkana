@@ -36,6 +36,11 @@ describe('normalizeLine', () => {
     expect(normalizeLine('trailing   ')).toBe('trailing');
   });
 
+  test('ignores leading indentation, which the serializer rewrites in lists (#562)', () => {
+    expect(normalizeLine('  * item')).toBe(normalizeLine('* item'));
+    expect(normalizeLine('    * nested')).toBe(normalizeLine('  * nested'));
+  });
+
   test('treats setext underlines and table delimiter rows as length-insensitive', () => {
     expect(normalizeLine('======')).toBe(normalizeLine('==='));
     expect(normalizeLine('| --- | --- |')).toBe(normalizeLine('| - | - |'));

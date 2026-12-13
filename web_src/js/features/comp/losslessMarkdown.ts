@@ -9,11 +9,15 @@
 // This tracker keeps the authoritative source text alongside the editor and guarantees:
 //   - an untouched document round-trips byte-identical, regardless of tab switching;
 //   - edits made purely in Source (markdown) mode keep the rest of the text verbatim;
-//   - a genuine edit in the Visual editor adopts the serialized form only for the lines it
-//     actually touched: the serialization is three-way merged back onto the pristine source
-//     (see markdownThreeWayMerge.ts), so untouched paragraphs keep their original bytes and
-//     their reference links keep rendering. When that merge cannot be done confidently the
-//     whole serialization is used, which is the pre-merge behavior;
+//   - a genuine edit in the Visual editor changes only the blocks it touched (issue #562,
+//     visualBlockSplice.ts): every top-level block of the Visual document is tied to the
+//     source lines it was built from, unchanged blocks and the blank lines between them keep
+//     their bytes, and only the edited blocks are serialized, three-way merged onto their
+//     own source lines (markdownThreeWayMerge.ts) and, in an edited line, only the edit
+//     itself spliced in. When the document cannot be mapped that way (Toast UI internals
+//     not as expected), the line-level merge runs on the whole document instead, and when
+//     that cannot be done confidently the whole serialization is used, which is the
+//     pre-merge behavior;
 //   - markdown typed or pasted into the Visual editor is interpreted as markdown: the
 //     serializer's backslash escapes are removed from the adopted lines (see
 //     unescapeTypedMarkdown.ts), so `# Heading` or a ```mermaid fence typed in Visual mode
@@ -23,7 +27,8 @@
 // pattern as installBase64WidgetPatch, which must be installed first so widget-placeholder
 // stripping is applied uniformly to every comparison).
 
-import {mergeVisualEdit, type MergeStats} from './markdownThreeWayMerge.ts';
+import {lcsMatches, mergeVisualEdit, normalizeLine, type MergeStats} from './markdownThreeWayMerge.ts';
+import {mapSourceBlocks, spliceVisualEdit, type BlockSpliceEditor, type SourceBlocks} from './visualBlockSplice.ts';
 import {unescapeTypedMarkdown} from './unescapeTypedMarkdown.ts';
 
 // Minimal structural surface of Toast UI Editor used by the tracker, so the fast unit tests
@@ -43,7 +48,12 @@ export type LosslessEditor = {
   // Optional: Toast UI's convertor keeps the stored mode-switch caret position that
   // clampStaleMappedPos below keeps valid. The unit-test fakes omit it, and the clamp is
   // skipped when it is absent.
-  convertor?: {getMappedPos?(): unknown, setMappedPos?(pos: unknown): void};
+  convertor?: {getMappedPos?(): unknown, setMappedPos?(pos: unknown): void} & BlockSpliceEditor['convertor'];
+  // Optional: the Visual editor's ProseMirror view and Toast UI's markdown parser, used to
+  // splice Visual edits into the source block by block (visualBlockSplice.ts). The unit-test
+  // fakes omit them, and the line-level merge is used instead.
+  wwEditor?: {view?: {state: {doc: unknown}}};
+  toastMark?: BlockSpliceEditor['toastMark'];
   // Optional: puts the caret at the start of the document, focusing the editor only when
   // asked. The unit-test fakes omit it.
   moveCursorToStart?(focus?: boolean): void;
@@ -78,13 +88,33 @@ function readMarkdownSelection(editor: LosslessEditor): [MarkdownPos, MarkdownPo
   return [positions[0], positions[1]];
 }
 
+// lineMapper maps a 1-based line of `from` to the corresponding line of `to`, by a line
+// alignment that ignores the serializer's escapes and spacing; a line without a counterpart
+// keeps its distance to the nearest aligned line before it. Identity when the alignment is
+// too large.
+function lineMapper(from: string, to: string): (line: number) => number {
+  if (from === to) return (line) => line;
+  const matches = lcsMatches(from.split('\n').map(normalizeLine), to.split('\n').map(normalizeLine));
+  if (!matches) return (line) => line;
+  return (line) => {
+    let mapped = line;
+    for (const [a, b] of matches) {
+      if (a > line - 1) break;
+      mapped = b + 1 + (line - 1 - a);
+    }
+    return mapped;
+  };
+}
+
 // Puts the caret back after the document was replaced, clamped into the new text so the
 // position is always structurally valid (an out-of-range position makes Toast UI throw).
-function restoreMarkdownSelection(editor: LosslessEditor, selection: [MarkdownPos, MarkdownPos] | null, text: string): void {
+// mapLine carries the caret's line over from the replaced text.
+function restoreMarkdownSelection(editor: LosslessEditor, selection: [MarkdownPos, MarkdownPos] | null, text: string, mapLine: (line: number) => number = (line) => line): void {
   if (!selection || !editor.setSelection) return;
   const lines = text.split('\n');
+  const mapped = selection.map(([line, ch]): MarkdownPos => [mapLine(line), ch]);
   try {
-    editor.setSelection(clampMarkdownPos(selection[0], lines), clampMarkdownPos(selection[1], lines));
+    editor.setSelection(clampMarkdownPos(mapped[0], lines), clampMarkdownPos(mapped[1], lines));
   } catch {
     // Leave the caret where setMarkdown(cursorToEnd) put it rather than break the mode switch.
   }
@@ -146,21 +176,6 @@ function resolveSerialization(pristine: string, baseline: string, serialized: st
   return unescapeTypedMarkdown(serialized, adopted);
 }
 
-// The tracker's state, for the tools that must not commit a serialization the writer did not
-// make (#158: the citation tools). Set by installLosslessMarkdownTracker.
-export type VisualSnapshot = {
-  pristine: string, // the source text
-  baseline: string, // the serialization taken when Visual mode was entered
-  serialize: () => string, // Toast UI's own serialization of the Visual document, now
-};
-const snapshots = new WeakMap<object, () => VisualSnapshot | null>();
-
-// visualSnapshot returns the tracker's state while the editor is in Visual mode and the
-// writer has made no Visual edit yet (its serialization is still the baseline), or null.
-export function visualSnapshot(editor: object): VisualSnapshot | null {
-  return snapshots.get(editor)?.() ?? null;
-}
-
 export function installLosslessMarkdownTracker(editor: LosslessEditor, textarea: HTMLTextAreaElement, {focus = true}: {focus?: boolean} = {}): void {
   // Captured after installBase64WidgetPatch: strips $$widget$$ placeholders, so baseline
   // comparisons can never differ on placeholder syntax alone.
@@ -178,15 +193,50 @@ export function installLosslessMarkdownTracker(editor: LosslessEditor, textarea:
   let mdSnapshot = sourceText;
   // Suppresses the change handler during programmatic setMarkdown (initial load, restore).
   let suppressChange = false;
+  // The source's blocks tied to the Visual document's nodes, taken with the baseline; null
+  // when Visual mode is not on or the document could not be mapped (visualBlockSplice.ts).
+  let blockMap: SourceBlocks | null = null;
+
+  const visualDoc = (): unknown => editor.wwEditor?.view?.state.doc;
+
+  // Takes the "no effective Visual edit" snapshots for the Visual document just built from
+  // source.
+  const takeVisualBaseline = (source: string) => {
+    wysiwygBaseline = baseGetMarkdown();
+    blockMap = null;
+    const doc = visualDoc();
+    if (!doc) return;
+    try {
+      blockMap = mapSourceBlocks(editor, source, doc);
+    } catch {
+      blockMap = null; // Toast UI internals not as expected: the line-level merge is used
+    }
+  };
+
+  // The markdown for the Visual document as it is now, from the pristine source: block by
+  // block when the document is mapped, else through the line-level merge of the whole
+  // serialization. `serialized` is the whole serialization when the caller already has it.
+  const resolveVisual = (pristine: string, serialized?: string): string => {
+    const doc = visualDoc();
+    if (blockMap && blockMap.source === pristine && doc) {
+      try {
+        const spliced = spliceVisualEdit(editor, blockMap, doc);
+        if (spliced !== null) return spliced;
+      } catch {
+        // fall back below
+      }
+    }
+    const whole = serialized ?? baseGetMarkdown();
+    if (whole === wysiwygBaseline) return pristine;
+    return resolveSerialization(pristine, wysiwygBaseline, whole);
+  };
 
   const getLosslessMarkdown = (): string => {
     if (editor.isMarkdownMode()) return sourceText;
-    const serialized = baseGetMarkdown();
-    if (serialized === wysiwygBaseline) return sourceText;
-    // The user edited in Visual mode: keep their edit, but only let it overwrite the lines
-    // it actually touched. `sourceText` is still the pristine source here — the change
-    // handler below only reassigns it in markdown mode.
-    return resolveSerialization(sourceText, wysiwygBaseline, serialized);
+    // The user may have edited in Visual mode: keep their edit, but only let it overwrite the
+    // blocks (and in them the lines) it actually touched. `sourceText` is still the pristine
+    // source here — the change handler below only reassigns it in markdown mode.
+    return resolveVisual(sourceText);
   };
 
   const syncTextarea = () => {
@@ -204,7 +254,7 @@ export function installLosslessMarkdownTracker(editor: LosslessEditor, textarea:
     }
     sourceText = markdown;
     mdSnapshot = markdown;
-    if (!editor.isMarkdownMode()) wysiwygBaseline = baseGetMarkdown();
+    if (!editor.isMarkdownMode()) takeVisualBaseline(markdown);
     // The document just changed under the core's stored mode-switch position; keep that
     // position structurally valid for the new text (issue #320).
     clampStaleMappedPos(editor, markdown);
@@ -237,7 +287,7 @@ export function installLosslessMarkdownTracker(editor: LosslessEditor, textarea:
       queueMicrotask(() => {
         // The user may have switched modes again before the microtask ran.
         if (editor.isMarkdownMode()) return;
-        wysiwygBaseline = baseGetMarkdown();
+        takeVisualBaseline(sourceText);
         syncTextarea();
       });
       return;
@@ -250,9 +300,8 @@ export function installLosslessMarkdownTracker(editor: LosslessEditor, textarea:
     // something was (merge it back onto the pristine source, keeping untouched lines). Note
     // `mdSnapshot`, not `sourceText`: the change handler above already clobbered sourceText
     // with the lossy serialization the core just wrote into the markdown document.
-    const resolved = serialized === wysiwygBaseline ?
-      mdSnapshot :
-      resolveSerialization(mdSnapshot, wysiwygBaseline, serialized);
+    const resolved = resolveVisual(mdSnapshot, serialized);
+    blockMap = null;
     sourceText = resolved;
     if (resolved !== serialized) {
       // The editor's markdown document currently holds the lossy serialization, so the
@@ -273,18 +322,19 @@ export function installLosslessMarkdownTracker(editor: LosslessEditor, textarea:
       // On its own that would drop the user at the bottom of the article after every Visual
       // edit, so the caret is captured and re-applied explicitly. By the time this microtask
       // runs the core has already restored the caret itself (it does so synchronously, while
-      // emitting `changeMode`), mapped against the serialized document. The merge emits
-      // exactly one line per serialized line, in order (the safety invariant in
-      // markdownThreeWayMerge.ts), so the line number carries over unchanged; only the column
-      // can shift, because the merged line may be the shorter unescaped spelling. Both are
+      // emitting `changeMode`), mapped against the serialized document. Its line is carried
+      // over to the resolved text by a line alignment (the resolved text keeps the source's
+      // blank-line runs and constructs the serializer rewrites, so line numbers can differ);
+      // the column can shift, because the resolved line may be spelled differently. Both are
       // clamped into the new text, which is what makes the restored position structurally
       // valid where the auto-mapped one was not.
       queueMicrotask(() => {
         // The user may have switched modes again before the microtask ran.
         if (!editor.isMarkdownMode()) return;
         const selection = readMarkdownSelection(editor);
+        const mapLine = lineMapper(serialized, sourceText);
         applyMarkdown(sourceText, true);
-        restoreMarkdownSelection(editor, selection, sourceText);
+        restoreMarkdownSelection(editor, selection, sourceText, mapLine);
       });
     }
     syncTextarea();
@@ -302,16 +352,11 @@ export function installLosslessMarkdownTracker(editor: LosslessEditor, textarea:
   } else if (textarea.value) {
     applyMarkdown(textarea.value);
   } else if (!editor.isMarkdownMode()) {
-    wysiwygBaseline = baseGetMarkdown();
+    takeVisualBaseline(sourceText);
   }
 
   // Every consumer (submit handlers reading getMarkdown(), external code replacing the
   // content via setMarkdown()) now goes through the lossless layer.
   editor.getMarkdown = getLosslessMarkdown;
   editor.setMarkdown = applyMarkdown;
-
-  snapshots.set(editor, () => {
-    if (editor.isMarkdownMode() || baseGetMarkdown() !== wysiwygBaseline) return null;
-    return {pristine: sourceText, baseline: wysiwygBaseline, serialize: baseGetMarkdown};
-  });
 }
