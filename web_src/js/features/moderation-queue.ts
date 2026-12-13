@@ -71,6 +71,14 @@ export function addRecentSearch(list: string[], query: string): string[] {
   return [q, ...list.filter((item) => item !== q)].slice(0, maxRecent);
 }
 
+/* The queue's link with the current filters (`base`, a path with or without a query) and the
+   search `query`. */
+export function recentSearchLink(base: string, query: string): string {
+  const url = new URL(base, 'http://localhost');
+  url.searchParams.set('q', query);
+  return `${url.pathname}${url.search}`;
+}
+
 function readRecent(): string[] {
   try {
     const list = JSON.parse(localStorage.getItem(recentKey) ?? '[]');
@@ -125,7 +133,13 @@ function fillTimes(root: Element) {
   }
 }
 
+// One action at a time on the page: a second one (Take 1, then Take N) would take more than
+// meant, and its toast would replace the first's. Only cleared when the page isn't reloaded.
+let busy = false;
+
 async function runAction(btn: HTMLElement) {
+  if (busy) return;
+  busy = true;
   const url = btn.getAttribute('data-queue-action');
   const data = new URLSearchParams(); // form fields: the handlers don't read JSON
   const count = btn.getAttribute('data-count');
@@ -145,8 +159,18 @@ async function runAction(btn: HTMLElement) {
     window.location.reload();
     return;
   }
+  busy = false;
   btn.removeAttribute('disabled');
+  // a take option failed: close its menu and give the focus back to the button
+  const menu = btn.closest<HTMLDialogElement>('dialog');
+  if (menu?.open) menu.close();
   showErrorToast(outcome.error);
+}
+
+/* Whether a click at (x, y) is outside the rectangle: on a modal dialog's backdrop, whose
+   clicks have the dialog itself as their target, as do clicks on its padding. */
+export function isOutside(rect: {left: number, right: number, top: number, bottom: number}, x: number, y: number): boolean {
+  return x < rect.left || x > rect.right || y < rect.top || y > rect.bottom;
 }
 
 function initTakeMenu(page: Element) {
@@ -156,7 +180,11 @@ function initTakeMenu(page: Element) {
   const close = () => {
     if (menu.open) menu.close();
   };
-  menu.addEventListener('close', () => toggle.setAttribute('aria-expanded', 'false'));
+  // closing gives the focus back to the button when it was in the menu
+  menu.addEventListener('close', () => {
+    toggle.setAttribute('aria-expanded', 'false');
+    if (!document.activeElement || document.activeElement === document.body || menu.contains(document.activeElement)) toggle.focus();
+  });
   toggle.addEventListener('click', () => {
     if (menu.open) {
       close();
@@ -169,13 +197,16 @@ function initTakeMenu(page: Element) {
     menu.querySelector<HTMLElement>('.moderation-take-option')?.focus();
   });
   menu.querySelector('[data-take-menu-close]')?.addEventListener('click', close);
-  // a press on the sheet's backdrop (the dialog itself) or outside the menu closes it
+  // a press on the sheet's backdrop or outside the menu closes it; one on its padding doesn't
   document.addEventListener('click', (e) => {
+    if (!menu.open) return;
     const target = e.target as Node;
-    if (target === menu || (!menu.contains(target) && !toggle.contains(target))) close();
+    const onBackdrop = target === menu && isOutside(menu.getBoundingClientRect(), e.clientX, e.clientY);
+    if (onBackdrop || (!menu.contains(target) && !toggle.contains(target))) close();
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && menu.open) {
+      e.preventDefault(); // a modal dialog would close itself without the focus moving back
       close();
       toggle.focus();
     }
@@ -217,9 +248,7 @@ function initSearch(page: Element) {
   options.replaceChildren(...recent.map((query) => {
     const link = document.createElement('a');
     link.className = 'moderation-menu-option';
-    const params = new URLSearchParams(base.slice(base.indexOf('?') + 1));
-    params.set('q', query);
-    link.href = `${base.split('?')[0]}?${params.toString()}`;
+    link.href = recentSearchLink(base, query);
     link.textContent = query;
     return link;
   }));

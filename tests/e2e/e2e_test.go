@@ -109,13 +109,14 @@ func TestE2e(t *testing.T) {
 		t.Run(testname, func(t *testing.T) {
 			// The moderation specs run with moderation on and set up (#542); a limit of 3 lets
 			// them reach the personal limit with few cases.
-			if strings.HasPrefix(testname, "moderation-") {
+			moderation := strings.HasPrefix(testname, "moderation-")
+			if moderation {
 				defer test.MockVariableValue(&setting.Moderation.Enabled, true)()
 				defer test.MockVariableValue(&setting.Moderation.MaxAssignedCases, 3)()
 			}
 			// Default 2 minute timeout
 			onGiteaRun(t, func(t *testing.T, _ *url.URL) {
-				if strings.HasPrefix(testname, "moderation-") {
+				if moderation {
 					admin := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
 					if _, err := moderation_service.EnsureSetup(t.Context(), moderation_service.SetupOptions{Owner: admin}); err != nil {
 						t.Fatalf("moderation setup: %v", err)

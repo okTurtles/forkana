@@ -135,4 +135,50 @@ func TestModerationQueue(t *testing.T) {
 			})
 		}
 	})
+
+	// The row controls the take contract describes (#542's queue_row.tmpl): Assign to me on an
+	// unassigned case, unavailable at the limit; Unassign me (and "You ▾") on one's own.
+	t.Run("Controls", func(t *testing.T) {
+		page := func(t *testing.T) *HTMLDoc {
+			t.Helper()
+			return NewHTMLParser(t, adminSession.MakeRequest(t, NewRequest(t, "GET", "/-/moderation"), http.StatusOK).Body)
+		}
+		post := func(t *testing.T, url string) {
+			t.Helper()
+			adminSession.MakeRequest(t, NewRequestWithValues(t, "POST", url, map[string]string{"_csrf": GetUserCSRFToken(t, adminSession)}), http.StatusOK)
+		}
+		row := func(doc *HTMLDoc, index string) *goquery.Selection {
+			return doc.Find(`.moderation-row[data-index="` + index + `"]`)
+		}
+
+		doc := page(t)
+		var indexes []string
+		doc.Find(".moderation-row").Each(func(_ int, el *goquery.Selection) {
+			indexes = append(indexes, el.AttrOr("data-index", ""))
+		})
+		require.Len(t, indexes, 2)
+		for _, index := range indexes {
+			assign := row(doc, index).Find(`.moderation-assign-button[data-queue-action$="/cases/` + index + `/assign"]`)
+			assert.Equal(t, 1, assign.Length(), "Assign to me on case %s", index)
+			assert.False(t, assign.Is("[disabled]"))
+			assert.Equal(t, 0, row(doc, index).Find(".moderation-unassign-button").Length())
+		}
+
+		post(t, "/-/moderation/cases/"+indexes[0]+"/assign")
+		defer post(t, "/-/moderation/cases/"+indexes[0]+"/unassign")
+		doc = page(t)
+		mine := row(doc, indexes[0])
+		assert.Equal(t, 0, mine.Find(".moderation-assign-button").Length())
+		assert.Equal(t, 1, mine.Find(`.moderation-unassign-button[data-queue-action$="/cases/`+indexes[0]+`/unassign"]`).Length())
+		assert.Equal(t, 1, mine.Find(".moderation-assignee-menu").Length())
+
+		// at the limit: Assign to me and Take next case are unavailable, the banner shows
+		defer test.MockVariableValue(&setting.Moderation.MaxAssignedCases, 1)()
+		doc = page(t)
+		assign := row(doc, indexes[1]).Find(".moderation-assign-button")
+		assert.True(t, assign.Is("[disabled]"))
+		assert.True(t, assign.HasClass("forkana-btn-unavailable"))
+		assert.True(t, doc.Find(".moderation-take-button").Is("[disabled]"))
+		assert.Equal(t, 1, doc.Find(".moderation-limit-banner").Length())
+	})
 }

@@ -4,7 +4,7 @@
 {{$link := .Link}}
 {{with .Page.Paginater}}
 	{{if gt .TotalPages 1}}
-	<nav class="moderation-pager" aria-label="{{ctx.Locale.Tr "moderation.queue.cases"}}">
+	<nav class="moderation-pager" aria-label="{{ctx.Locale.Tr "moderation.queue.pages"}}">
 		<a class="moderation-pager-direction{{if not .HasPrevious}} disabled{{end}}"{{if .HasPrevious}} href="{{$link}}?page={{.Previous}}{{if $params}}&{{$params}}{{end}}"{{else}} aria-disabled="true"{{end}}>{{svg "octicon-chevron-left"}}{{ctx.Locale.Tr "repo.issues.previous"}}</a>
 		{{range .Pages}}
 			{{if eq .Num -1}}

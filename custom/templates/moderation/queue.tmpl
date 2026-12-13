@@ -22,7 +22,7 @@
 {{/* a reason's name is the report form's: help.report.<key>.name */}}
 {{$reasonKeys := dict "child-safety" "child_safety" "hate-or-harassment" "hate_or_harassment" "doxxing" "doxxing" "graphic-violence" "graphic_violence" "adult-sexual-content" "adult_sexual_content" "illegal-in-region" "illegal_in_region" "no-source" "no_reliable_source" "plagiarism-or-copyright" "plagiarism_or_copyright" "off-topic-or-spam" "off_topic_or_spam" "something-else" "something_else"}}
 {{$doerName := .SignedUser.DisplayName}}
-<div class="moderation-queue-page" data-take-url="{{$queueLink}}/take"
+<div class="moderation-queue-page"
 	data-i18n="{{JsonUtils.EncodeToString (dict
 		"moderation.queue.greeting_morning" (ctx.Locale.Tr "moderation.queue.greeting_morning")
 		"moderation.queue.greeting_afternoon" (ctx.Locale.Tr "moderation.queue.greeting_afternoon")
@@ -50,7 +50,7 @@
 						{{ctx.Locale.Tr "moderation.queue.overview_none"}}
 					{{else}}
 						{{ctx.Locale.TrN $s.Open "moderation.queue.overview_open_1" "moderation.queue.overview_open_n" $s.Open}}
-						· {{if $atLimit}}{{ctx.Locale.Tr "moderation.queue.overview_mine_at_limit" $s.Mine}}{{else}}{{ctx.Locale.Tr "moderation.queue.overview_mine" $s.Mine $s.Limit}}{{end}}
+						· {{if eq (print $s.Mine) (print $s.Limit)}}{{ctx.Locale.Tr "moderation.queue.overview_mine_at_limit" $s.Mine}}{{else}}{{ctx.Locale.Tr "moderation.queue.overview_mine" $s.Mine $s.Limit}}{{end}}
 						· {{ctx.Locale.Tr "moderation.queue.overview_unassigned" $s.Unassigned}}
 					{{end}}
 				</p>
@@ -70,7 +70,7 @@
 					{{svg "octicon-person-add"}}<span>{{ctx.Locale.Tr "moderation.queue.take_next"}}</span>
 				</button>
 			{{else}}
-				<button type="button" class="forkana-btn forkana-btn-primary moderation-take-button" aria-haspopup="true" aria-expanded="false" aria-controls="moderation-take-menu" data-take-menu-toggle>
+				<button type="button" class="forkana-btn forkana-btn-primary moderation-take-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="moderation-take-menu" data-take-menu-toggle>
 					{{svg "octicon-person-add"}}<span>{{ctx.Locale.Tr "moderation.queue.take_next"}}</span>{{svg "octicon-triangle-down"}}
 				</button>
 				<dialog id="moderation-take-menu" class="moderation-take-menu" aria-label="{{ctx.Locale.Tr "moderation.queue.take_menu"}}">
@@ -86,8 +86,8 @@
 						<span class="moderation-take-option-label">{{ctx.Locale.Tr "moderation.queue.take_next_n" $s.RoomLeft}}</span>
 						<span class="moderation-take-option-hint">{{ctx.Locale.Tr "moderation.queue.take_next_n_hint" $s.RoomLeft}}</span>
 					</button>
-					<hr class="moderation-take-menu-divider">
-					<p class="moderation-take-menu-note">{{ctx.Locale.Tr "moderation.queue.take_menu_note" $s.Mine $s.Limit $s.ReturnAfterHours}}</p>
+					<hr class="moderation-menu-divider">
+					<p class="moderation-take-menu-note">{{ctx.Locale.Tr "moderation.queue.take_menu_note" $s.Mine $s.Limit}} {{ctx.Locale.Tr "moderation.queue.return_rule" $s.ReturnAfterHours}}</p>
 				</dialog>
 			{{end}}
 		</div>
@@ -100,7 +100,7 @@
 		<span class="moderation-limit-banner-icon">{{svg "octicon-alert"}}</span>
 		<div class="moderation-limit-banner-content">
 			<p class="moderation-limit-banner-title">{{ctx.Locale.Tr "moderation.queue.limit_title" $s.Limit}}</p>
-			<p class="moderation-limit-banner-body">{{ctx.Locale.Tr "moderation.queue.limit_body" $s.ReturnAfterHours}}</p>
+			<p class="moderation-limit-banner-body">{{ctx.Locale.Tr "moderation.queue.limit_body"}} {{ctx.Locale.Tr "moderation.queue.return_rule" $s.ReturnAfterHours}}</p>
 		</div>
 		{{if ne $assignee "me"}}
 		<div class="moderation-limit-banner-actions">
@@ -183,17 +183,17 @@
 			</details>
 			<span class="moderation-search-rule moderation-wide-only"></span>
 			{{if ne $state "all"}}
-				{{$stateName := ctx.Locale.Tr (print "moderation.queue.status_" $state)}}
+				{{$stateName := ctx.Locale.Tr (print "moderation.queue.status_" $state)}}{{$statusLabel := ctx.Locale.Tr "moderation.queue.filter_status"}}
 				<span class="moderation-token">
-					<span>{{ctx.Locale.Tr "moderation.queue.filter_status"}}</span>
-					<span>{{$stateName}}<a href="{{QueryBuild $base "state" "all"}}" aria-label="{{ctx.Locale.Tr "moderation.queue.remove_filter" (print (ctx.Locale.Tr "moderation.queue.filter_status") ": " $stateName)}}">{{svg "octicon-x" 12}}</a></span>
+					<span>{{$statusLabel}}</span>
+					<span>{{$stateName}}<a href="{{QueryBuild $base "state" "all"}}" aria-label="{{ctx.Locale.Tr "moderation.queue.remove_filter" $statusLabel $stateName}}">{{svg "octicon-x" 12}}</a></span>
 				</span>
 			{{end}}
 			{{if $assignee}}
-				{{$who := Iif (eq $assignee "me") (ctx.Locale.Tr "moderation.queue.filter_you" $doerName) (ctx.Locale.Tr "moderation.queue.filter_nobody")}}
+				{{$moderatorLabel := ctx.Locale.Tr "moderation.queue.filter_moderator"}}{{$who := Iif (eq $assignee "me") (ctx.Locale.Tr "moderation.queue.filter_you" $doerName) (ctx.Locale.Tr "moderation.queue.filter_nobody")}}
 				<span class="moderation-token">
-					<span>{{ctx.Locale.Tr "moderation.queue.filter_moderator"}}</span>
-					<span>{{$who}}<a href="{{QueryBuild $base "assignee" ""}}" aria-label="{{ctx.Locale.Tr "moderation.queue.remove_filter" (print (ctx.Locale.Tr "moderation.queue.filter_moderator") ": " $who)}}">{{svg "octicon-x" 12}}</a></span>
+					<span>{{$moderatorLabel}}</span>
+					<span>{{$who}}<a href="{{QueryBuild $base "assignee" ""}}" aria-label="{{ctx.Locale.Tr "moderation.queue.remove_filter" $moderatorLabel $who}}">{{svg "octicon-x" 12}}</a></span>
 				</span>
 			{{end}}
 			<input class="moderation-search-input" type="search" name="q" value="{{$o.Keywords}}" aria-label="{{ctx.Locale.Tr "moderation.queue.search"}}" data-placeholder-wide="{{ctx.Locale.Tr "moderation.queue.search_placeholder"}}" data-placeholder-phone="{{ctx.Locale.Tr "moderation.queue.search_placeholder_short"}}" placeholder="{{ctx.Locale.Tr "moderation.queue.search_placeholder"}}">
@@ -273,6 +273,11 @@
 			{{else}}
 				{{range $q.Rows}}{{template "moderation/queue_row" (dict "Row" . "Summary" $s "ReasonKeys" $reasonKeys)}}{{end}}
 			{{end}}
+		</div>
+	{{else if $q.Total}}
+		{{/* a page past the last one (the browse contract): lead back to the cases */}}
+		<div class="moderation-empty">
+			<a class="forkana-link" href="{{$base}}">{{ctx.Locale.Tr "moderation.queue.first_page"}}</a>
 		</div>
 	{{end}}
 

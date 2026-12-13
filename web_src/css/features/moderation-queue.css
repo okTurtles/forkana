@@ -7,6 +7,12 @@
 
 /* Main (8703:28236) stacks its parts 20px apart (16px on a phone) */
 .moderation-queue-page {
+  /* the 70% #d1d9e0 rules, the 12% #818b98 tint and the overlay shadows (Overlay, 12px
+     corners: 0 6 18 #25292e 12%, 0 6 12 -3 #25292e 4%, a 1px #d1d9e0 50% ring), through the
+     theme's variables so the dark theme gets its own */
+  --moderation-rule: color-mix(in srgb, var(--color-border-light) 70%, transparent);
+  --moderation-tint: color-mix(in srgb, var(--color-button-text-disabled) 12%, transparent);
+  --moderation-overlay-shadow: 0 6px 18px var(--color-shadow), 0 6px 12px -3px color-mix(in srgb, var(--color-shadow) 30%, transparent), 0 0 0 1px color-mix(in srgb, var(--color-border-light) 50%, transparent);
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -25,7 +31,7 @@
   order: 1;
 }
 
-.moderation-queue-page > :is(.moderation-limit-banner) {
+.moderation-queue-page > .moderation-limit-banner {
   order: 2;
 }
 
@@ -97,7 +103,7 @@
   opacity: 0.8;
 }
 
-.forkana-btn.forkana-btn-primary-unavailable {
+.moderation-take-button:disabled {
   cursor: default;
 }
 
@@ -109,7 +115,6 @@
   position: absolute;
   top: calc(100% + 4px);
   right: 0;
-  left: auto;
   z-index: 20;
   width: 300px;
   margin: 0;
@@ -118,7 +123,7 @@
   border-radius: 12px;
   background: var(--color-surface);
   color: var(--color-text-primary);
-  box-shadow: 0 6px 18px #25292e1f, 0 6px 12px -3px #25292e0a, 0 0 0 1px #d1d9e080;
+  box-shadow: var(--moderation-overlay-shadow);
 }
 
 .moderation-take-menu:not([open]) {
@@ -145,7 +150,12 @@
 .moderation-take-option:hover,
 .moderation-take-option:focus-visible {
   background: var(--color-nav-hover-bg);
-  outline: none;
+}
+
+/* the design system's focus ring (Button focus 30258:5996) on the menus' items */
+:is(.moderation-take-option, .moderation-menu-option, .moderation-take-menu-close, .moderation-menu > summary):focus-visible {
+  outline: 2px solid var(--color-button-focus-ring);
+  outline-offset: -2px;
 }
 
 .moderation-take-option-label {
@@ -158,12 +168,6 @@
   font-size: 12px;
   line-height: 16px;
   color: var(--color-muted-text);
-}
-
-.moderation-take-menu-divider {
-  margin: 6px 0;
-  border: 0;
-  border-top: 1px solid var(--color-border-light);
 }
 
 .moderation-queue-page .moderation-take-menu-note {
@@ -180,7 +184,7 @@
   border: 1px solid var(--color-warning-border);
   border-radius: 6px;
   background: var(--color-warning-bg);
-  box-shadow: 0 1px 0 #0000000a;
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--color-text-primary) 4%, transparent);
   font-size: 14px;
   line-height: 20px;
   color: var(--color-text-primary);
@@ -286,7 +290,7 @@ a.moderation-card:hover {
    in the brand colour */
 .moderation-tabs {
   display: flex;
-  border-bottom: 1px solid color-mix(in srgb, var(--color-border-light) 70%, transparent);
+  border-bottom: 1px solid var(--moderation-rule);
 }
 
 .moderation-tab {
@@ -373,7 +377,7 @@ a.moderation-card:hover {
   flex-shrink: 0;
   width: 1px;
   height: 20px;
-  background: color-mix(in srgb, var(--color-button-text-disabled) 12%, transparent);
+  background: var(--moderation-tint);
 }
 
 /* Token · Status is Open (8703:28269): two parts 1px apart, #818b98 12%, 3px 8px, Inter 600
@@ -396,7 +400,7 @@ a.moderation-card:hover {
   align-items: center;
   gap: 6px;
   padding: 3px 8px;
-  background: color-mix(in srgb, var(--color-button-text-disabled) 12%, transparent);
+  background: var(--moderation-tint);
 }
 
 .moderation-token a {
@@ -404,6 +408,7 @@ a.moderation-card:hover {
   color: var(--color-text-primary);
 }
 
+/* (the doubled class outweighs Gitea's input[type="search"] rules) */
 .moderation-search-input.moderation-search-input {
   flex: 1;
   min-width: 80px;
@@ -452,7 +457,7 @@ a.moderation-card:hover {
   padding: 8px;
   border-radius: 12px;
   background: var(--color-surface);
-  box-shadow: 0 6px 18px #25292e1f, 0 6px 12px -3px #25292e0a, 0 0 0 1px #d1d9e080;
+  box-shadow: var(--moderation-overlay-shadow);
 }
 
 .moderation-recent-options {
@@ -526,8 +531,9 @@ a.moderation-card:hover {
 /* Table (8703:28284): a 1px #d1d9e0 box, 6px corners. The header (8703:28285) 40px, #f6f8fa,
    0 16px, Inter 600 12/18 #59636e; rows (8703:28300) 12px 16px under a 70% rule, #818b98 10%
    on hover. Columns 280, 210, 170, 100, 100 and 150px, 12px apart. */
+/* no overflow: hidden, which would cut the "You ▾" menu: the header and the last row round
+   their own corners inside the 1px border */
 .moderation-table {
-  overflow: hidden;
   border: 1px solid var(--color-border-light);
   border-radius: 6px;
   background: var(--color-surface);
@@ -543,6 +549,7 @@ a.moderation-card:hover {
 
 .moderation-table-header {
   height: 40px;
+  border-radius: 5px 5px 0 0;
   padding: 0 16px;
   background: var(--color-surface-muted);
   font-size: 12px;
@@ -553,7 +560,7 @@ a.moderation-card:hover {
 
 .moderation-table-group {
   padding: 8px 16px;
-  border-top: 1px solid color-mix(in srgb, var(--color-border-light) 70%, transparent);
+  border-top: 1px solid var(--moderation-rule);
   background: var(--color-surface-muted);
   font-size: 12px;
   line-height: 18px;
@@ -565,11 +572,20 @@ a.moderation-card:hover {
   position: relative;
   min-height: 63px;
   padding: 12px 16px;
-  border-top: 1px solid color-mix(in srgb, var(--color-border-light) 70%, transparent);
+  border-top: 1px solid var(--moderation-rule);
+}
+
+.moderation-row:last-child {
+  border-radius: 0 0 5px 5px;
 }
 
 .moderation-row:hover {
   background: var(--color-nav-hover-bg);
+}
+
+/* an open "You ▾" menu above the next rows' controls */
+.moderation-row details[open] {
+  z-index: 2;
 }
 
 .moderation-row > div {
@@ -736,6 +752,12 @@ a.moderation-card:hover {
 
 summary.moderation-assignee {
   cursor: pointer;
+}
+
+/* Assign to me at the limit: the unavailable secondary button (641:65671), with no pointer */
+.moderation-assign-button:disabled {
+  box-shadow: none;
+  cursor: default;
 }
 
 summary.moderation-assignee > .svg {
@@ -965,13 +987,13 @@ a.moderation-pager-direction:hover {
   /* Bottom sheet / Take next (8703:30024): the window's width, 16px top corners, 12px 16px
      24px inside, the "Take cases" header (Inter 600 16/19.36, a 24px close), options 8px 0,
      over the #c8d1da 40% overlay */
-  .moderation-take-menu[open] {
+  .moderation-take-menu:modal {
     position: fixed;
     inset: auto 0 0;
     width: 100%;
     max-width: none;
     max-height: none;
-    padding: 12px 16px 24px;
+    padding: 12px 16px calc(24px + env(safe-area-inset-bottom));
     border-radius: 16px 16px 0 0;
   }
 
@@ -1129,7 +1151,7 @@ a.moderation-pager-direction:hover {
     align-items: start;
   }
 
-  .moderation-row:nth-child(2) {
+  .moderation-table-header + * {
     border-top: 0;
   }
 

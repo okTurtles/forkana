@@ -1,4 +1,4 @@
-import {actionOutcome, addRecentSearch, assignedText, formatDuration, greetingKey, returnText, waitedOver24h} from './moderation-queue.ts';
+import {actionOutcome, addRecentSearch, assignedText, formatDuration, greetingKey, isOutside, recentSearchLink, returnText, waitedOver24h} from './moderation-queue.ts';
 
 const now = 1_765_400_000;
 
@@ -49,6 +49,17 @@ test('actionOutcome reloads after a success and a 409, shows errorMessage', () =
   expect(actionOutcome(500, null, 'Something went wrong.')).toEqual({reload: false, error: 'Something went wrong.'});
   expect(actionOutcome(0, null, 'Something went wrong.')).toEqual({reload: false, error: 'Something went wrong.'});
   expect(actionOutcome(200, null, 'Something went wrong.')).toEqual({reload: false, error: 'Something went wrong.'});
+});
+
+test('recentSearchLink keeps the filters and sets q', () => {
+  expect(recentSearchLink('/-/moderation', 'foo bar')).toBe('/-/moderation?q=foo+bar');
+  expect(recentSearchLink('/sub/-/moderation?tab=forks&q=old', 'new')).toBe('/sub/-/moderation?tab=forks&q=new');
+});
+
+test('isOutside: the backdrop, not the padding', () => {
+  const rect = {left: 0, right: 375, top: 572, bottom: 812};
+  expect(isOutside(rect, 100, 300)).toBe(true);
+  expect(isOutside(rect, 4, 805)).toBe(false);
 });
 
 test('addRecentSearch keeps the five newest, without duplicates', () => {

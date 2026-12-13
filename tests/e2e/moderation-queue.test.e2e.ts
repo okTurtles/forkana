@@ -88,7 +88,7 @@ test('the cards, the tabs and the table', async ({browser}, workerInfo) => {
   await expect(first.locator('.moderation-reason-label')).toHaveText('Child safety');
   await expect(first.locator('.moderation-reason-label')).toHaveCSS('background-color', 'rgb(255, 235, 233)');
   await expect(first.locator('.moderation-cell-priority .moderation-high-label')).toHaveText('High');
-  await expect(first.locator('.moderation-row-part')).toHaveText('The whole article');
+  await expect(first.locator('.moderation-row-part')).toHaveText('The whole article · user2');
   await expect(first.locator('.moderation-cell-source')).toHaveText('1 person');
   await expect(first.locator('.moderation-waiting-text')).toHaveText(/^\d+m$/);
   await expect(first.locator('.moderation-row-link')).toHaveAttribute('href', /\/-\/moderation\/cases\/\d+$/);
@@ -106,7 +106,9 @@ test('No cases match, with Clear filters', async ({browser}, workerInfo) => {
   await expect(page.locator('.moderation-all-clear')).toHaveCount(0);
   // the search is kept as a recent search
   await page.locator('.moderation-recent-menu > summary').click();
-  await expect(page.locator('.moderation-recent-options a').first()).toHaveText('zzzunmatchedword');
+  const recent = page.locator('.moderation-recent-options a').first();
+  await expect(recent).toHaveText('zzzunmatchedword');
+  await expect(recent).toHaveAttribute('href', /\/-\/moderation\?q=zzzunmatchedword$/);
   await page.keyboard.press('Escape');
   await empty.locator('a', {hasText: 'Clear filters'}).click();
   await expect(page).toHaveURL(/\/-\/moderation$/);
@@ -147,8 +149,9 @@ test('Take next N, then the limit banner and View my cases', async ({browser}, w
   await options.nth(1).click();
 
   // at the limit (1.5b 8703:30511)
+  // the info toast lasts 2.5s: checked first
+  await expect(page.locator('.toastify').first()).toContainText('Took 3 cases');
   await expect(page.locator('.moderation-card-mine .moderation-card-count')).toHaveText('3');
-  await expect(page.locator('.moderation-toast-info, .toastify').first()).toContainText('Took 3 cases');
   const banner = page.locator('.moderation-limit-banner');
   await expect(banner.locator('.moderation-limit-banner-title')).toHaveText('You’ve reached your limit of 3 open cases');
   await expect(banner).toHaveCSS('background-color', 'rgb(255, 248, 197)');

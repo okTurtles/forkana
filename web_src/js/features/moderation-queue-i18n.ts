@@ -23,5 +23,4 @@ export const queueMessages = {
 
 export type QueueMessageKey = keyof typeof queueMessages;
 
-const messages = pageMessages<QueueMessageKey>('.moderation-queue-page', queueMessages);
-export const {t, tn, reset: resetQueueMessages} = messages;
+export const {t, tn} = pageMessages<QueueMessageKey>('.moderation-queue-page', queueMessages);
