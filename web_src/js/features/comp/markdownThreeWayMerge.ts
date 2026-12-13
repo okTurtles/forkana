@@ -90,6 +90,11 @@ export function normalizeLine(line: string): string {
   }
   // Leading indentation is dropped: the serializer re-indents list items (two-space nested
   // items to four, `  * item` to `* item`), which must not make every list line unmatched.
+  // Known trade-off (#562): a nested `    * b`, a top-level `* b` and indented code `    b`
+  // now share a key, so with the same item text at several depths the alignment can pair
+  // lines of different depths. The SUBSTITUTION RULE still only puts back a pristine line for
+  // a line the user left byte-identical, and the block splice (visualBlockSplice.ts) checks
+  // each merged region by re-parsing it; only the whole-document fallback has no such check.
   return unescaped
     .trimStart()
     .replace(UNORDERED_BULLET_RE, '$1-$2')
@@ -217,18 +222,24 @@ export type MergeStats = {
   // Parallel to the merged result too: the index of the pristine source line each output line
   // was substituted from, or -1 for an adopted line. Set only when the merge succeeds.
   sourceLines?: number[];
+  // The base<->ours alignment: for each `base` line that has one, the `ours` line it was
+  // serialized from. Set only when the merge succeeds.
+  oursOfBase?: ReadonlyMap<number, number>;
 };
 
-// pristineLineOf returns the index of the pristine (`ours`) line that the baseline's (`base`)
-// line baseIdx was serialized from, using the merge's own alignment, or null when that line
-// has no counterpart (#562: visualBlockSplice.ts splices an edited line's edit into the
-// pristine line instead of committing the line's serialization).
-export function pristineLineOf(ours: string, base: string, baseIdx: number): number | null {
-  const ourLines = ours.split('\n');
-  const baseLines = base.split('\n');
-  const alignment = alignBaseToOurs(ours, base, normalizeAll(base, baseLines), normalizeAll(ours, ourLines));
-  const match = alignment?.find(([b]) => b === baseIdx);
-  return match ? match[1] : null;
+// adoptedByMultiset says which lines of a serialization used wholesale were the user's: those
+// not byte-identical to a still unclaimed baseline line. Untouched serializer output is
+// byte-identical to the baseline (the same positive evidence as the SUBSTITUTION RULE), and
+// the serializer reproduces an author's deliberate Source-mode escapes byte for byte, so
+// those lines must not be unescaped as typed markdown.
+export function adoptedByMultiset(baseline: string, serialized: string): boolean[] {
+  const unclaimed = new Map<string, number>();
+  for (const line of baseline.split('\n')) unclaimed.set(line, (unclaimed.get(line) ?? 0) + 1);
+  return serialized.split('\n').map((line) => {
+    const left = unclaimed.get(line) ?? 0;
+    if (left > 0) unclaimed.set(line, left - 1);
+    return left === 0;
+  });
 }
 
 /**
@@ -381,6 +392,7 @@ export function mergeVisualEdit(
   stats.preservedLines = preserved;
   stats.totalLines = merged.length;
   stats.adoptedLines = baseOfMerged.map((baseIdx) => baseIdx === -1);
+  stats.oursOfBase = ourIndexOfBase;
   stats.sourceLines = baseOfMerged.map((baseIdx) => (baseIdx === -1 ? -1 : ourIndexOfBase.get(baseIdx)));
   return merged.join('\n');
 }

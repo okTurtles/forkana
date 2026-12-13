@@ -34,7 +34,7 @@
 // reports), and any surprise returns null: the caller then falls back to the line-level
 // merge of the whole document, the behavior before this module.
 
-import {lcsMatches, mergeVisualEdit, pristineLineOf, stripEscapes, ASCII_PUNCTUATION_RE, type MergeStats} from './markdownThreeWayMerge.ts';
+import {adoptedByMultiset, lcsMatches, mergeVisualEdit, stripEscapes, ASCII_PUNCTUATION_RE, type MergeStats} from './markdownThreeWayMerge.ts';
 import {unescapeLine, unescapeTypedMarkdown} from './unescapeTypedMarkdown.ts';
 import {stripWidgetPlaceholders} from './base64ImageWidget.ts';
 
@@ -56,13 +56,19 @@ export type BlockSpliceEditor = {
 type Block = {
   from: number, // offset of the first character of the block's first line
   to: number, // offset just after the block's last line (before its line break)
-  nodes: PMNode[], // the top-level nodes of the Visual document the block produced
+  // The top-level nodes of the Visual document the block produced, from index start of doc.
+  // None for a block Toast UI shows nothing for: it is then always kept, byte for byte.
+  nodes: PMNode[],
+  start: number,
 };
 
 export type SourceBlocks = {
   source: string,
   doc: PMNode, // the Visual document when Visual mode was entered
   blocks: Block[],
+  // The serialization of the original nodes of a region, by the blocks around it: it does
+  // not change while the writer types in the region.
+  baseCache?: Map<string, RegionText | null>,
 };
 
 export type SpliceStats = {
@@ -73,6 +79,9 @@ export type SpliceStats = {
 // The DP of alignBlocks is O(blocks x nodes) in its middle part; the same budget as the
 // line-level LCS.
 const ALIGN_CELL_LIMIT = 4_000_000;
+
+// a gap between blocks that holds a blank line
+const BLANK_LINE_RE = /\n[ \t]*\n/;
 
 type ToastMarkCtor = new (text: string, options: unknown) => {getRootNode(): MdNode};
 
@@ -138,7 +147,6 @@ export function mapSourceBlocks(editor: BlockSpliceEditor, source: string, doc: 
 
   const blocks: Block[] = [];
   let nodeIdx = 0;
-  let pendingFrom = -1; // a block that produced no node is kept with the next one
   for (let md = root.firstChild; md; md = md.next) {
     const pos = md.sourcepos;
     if (!pos) return null;
@@ -153,11 +161,6 @@ export function mapSourceBlocks(editor: BlockSpliceEditor, source: string, doc: 
     if (prev && from <= prev.to) return null;
     const converted = withPosSync(editor, () => editor.convertor.toWysiwygModel(md));
     const count: number = converted?.childCount ?? 0;
-    if (count === 0) {
-      if (prev) prev.to = to;
-      else if (pendingFrom < 0) pendingFrom = from;
-      continue;
-    }
     if (nodeIdx + count > doc.childCount) return null;
     const nodes: PMNode[] = [];
     for (let i = 0; i < count; i++) {
@@ -167,11 +170,10 @@ export function mapSourceBlocks(editor: BlockSpliceEditor, source: string, doc: 
       if (node.type.name !== converted.child(i).type.name) return null;
       nodes.push(node);
     }
+    blocks.push({from, to, nodes, start: nodeIdx});
     nodeIdx += count;
-    blocks.push({from: pendingFrom >= 0 ? pendingFrom : from, to, nodes});
-    pendingFrom = -1;
   }
-  if (nodeIdx !== doc.childCount || pendingFrom >= 0) return null;
+  if (nodeIdx !== doc.childCount) return null;
   // Between blocks there may only be blank lines: everything else is in a block.
   let last = 0;
   for (const block of blocks) {
@@ -179,32 +181,91 @@ export function mapSourceBlocks(editor: BlockSpliceEditor, source: string, doc: 
     last = block.to;
   }
   if (source.slice(last).trim()) return null;
-  return {source, doc, blocks};
+  return {source, doc, blocks, baseCache: new Map()};
 }
 
 const sameNode = (a: PMNode, b: PMNode) => a === b || a.eq(b);
 
+type Kept = {block: number, at: number};
+
 // alignBlocks finds the largest set of blocks whose nodes are still in the document, in a
 // row and in order. Returns, increasing in both, each kept block with the index of its first
 // node in nodes; null when the problem is too large.
-function alignBlocks(blocks: Block[], nodes: PMNode[]): Array<{block: number, at: number}> | null {
+//
+// ProseMirror keeps the very node objects of untouched blocks, so blocks are first anchored
+// by identity in O(n) (the longest increasing run of them); the DP below only runs between
+// two anchors, where the edits are, usually on a handful of blocks.
+function alignBlocks(blocks: Block[], nodes: PMNode[]): Kept[] | null {
   const matchAt = (b: number, at: number) => {
     const own = blocks[b].nodes;
     if (at < 0 || at + own.length > nodes.length) return false;
     for (let k = 0; k < own.length; k++) if (!sameNode(own[k], nodes[at + k])) return false;
     return true;
   };
-  const head: Array<{block: number, at: number}> = [];
+  const indexOf = new Map<PMNode, number>();
+  for (let i = nodes.length - 1; i >= 0; i--) indexOf.set(nodes[i], i);
+  const candidates: Kept[] = [];
+  for (let b = 0; b < blocks.length; b++) {
+    if (!blocks[b].nodes.length) continue;
+    const at = indexOf.get(blocks[b].nodes[0]);
+    if (at !== undefined && matchAt(b, at)) candidates.push({block: b, at});
+  }
+  const anchors = longestRun(candidates, blocks);
+
+  const kept: Kept[] = [];
   let b0 = 0;
   let n0 = 0;
-  while (b0 < blocks.length && matchAt(b0, n0)) {
+  for (const anchor of [...anchors, {block: blocks.length, at: nodes.length}]) {
+    const between = alignRange(blocks, matchAt, b0, anchor.block, n0, anchor.at);
+    if (!between) return null;
+    kept.push(...between);
+    if (anchor.block === blocks.length) break;
+    kept.push(anchor);
+    b0 = anchor.block + 1;
+    n0 = anchor.at + blocks[anchor.block].nodes.length;
+  }
+  return kept;
+}
+
+// longestRun picks, among candidate anchors (increasing in block), the longest run that is
+// also increasing in node index without overlapping (patience sorting, O(n log n)).
+function longestRun(candidates: Kept[], blocks: Block[]): Kept[] {
+  const tails: number[] = []; // index in candidates of the smallest tail of each run length
+  const prev = new Array<number>(candidates.length).fill(-1);
+  for (let i = 0; i < candidates.length; i++) {
+    let lo = 0;
+    let hi = tails.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (candidates[tails[mid]].at < candidates[i].at) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo > 0) prev[i] = tails[lo - 1];
+    tails[lo] = i;
+  }
+  const run: Kept[] = [];
+  for (let i = tails.length ? tails[tails.length - 1] : -1; i >= 0; i = prev[i]) run.unshift(candidates[i]);
+  // the same node object twice in a document could make two anchors overlap: drop those
+  const out: Kept[] = [];
+  let end = 0;
+  for (const a of run) {
+    if (a.at < end) continue;
+    out.push(a);
+    end = a.at + blocks[a.block].nodes.length;
+  }
+  return out;
+}
+
+// alignRange aligns blocks [b0, b1) with nodes [n0, n1): common head and tail first, then a
+// DP over the middle; null when that middle is too large.
+function alignRange(blocks: Block[], matchAt: (b: number, at: number) => boolean, b0: number, b1: number, n0: number, n1: number): Kept[] | null {
+  const head: Kept[] = [];
+  while (b0 < b1 && n0 + blocks[b0].nodes.length <= n1 && matchAt(b0, n0)) {
     head.push({block: b0, at: n0});
     n0 += blocks[b0].nodes.length;
     b0++;
   }
-  const tail: Array<{block: number, at: number}> = [];
-  let b1 = blocks.length;
-  let n1 = nodes.length;
+  const tail: Kept[] = [];
   while (b1 > b0 && n1 - blocks[b1 - 1].nodes.length >= n0 && matchAt(b1 - 1, n1 - blocks[b1 - 1].nodes.length)) {
     n1 -= blocks[b1 - 1].nodes.length;
     b1--;
@@ -212,7 +273,7 @@ function alignBlocks(blocks: Block[], nodes: PMNode[]): Array<{block: number, at
   }
   const rows = b1 - b0;
   const cols = n1 - n0;
-  if (rows === 0 || cols === 0) return [...head, ...tail];
+  if (rows === 0) return [...head, ...tail];
   if ((rows + 1) * (cols + 1) > ALIGN_CELL_LIMIT) return null;
   // dp[i][j]: most nodes kept with blocks b0+i.. and nodes n0+j.. (exclusive bounds b1, n1)
   const width = cols + 1;
@@ -220,8 +281,8 @@ function alignBlocks(blocks: Block[], nodes: PMNode[]): Array<{block: number, at
   const take = new Uint8Array((rows + 1) * width);
   for (let i = rows - 1; i >= 0; i--) {
     const size = blocks[b0 + i].nodes.length;
-    for (let j = cols - 1; j >= 0; j--) {
-      let best = Math.max(dp[(i + 1) * width + j], dp[i * width + j + 1]);
+    for (let j = cols; j >= 0; j--) {
+      let best = Math.max(dp[(i + 1) * width + j], j < cols ? dp[i * width + j + 1] : 0);
       if (j + size <= cols && matchAt(b0 + i, n0 + j)) {
         const kept = size + dp[(i + 1) * width + j + size];
         if (kept >= best) {
@@ -232,15 +293,15 @@ function alignBlocks(blocks: Block[], nodes: PMNode[]): Array<{block: number, at
       dp[i * width + j] = best;
     }
   }
-  const middle: Array<{block: number, at: number}> = [];
+  const middle: Kept[] = [];
   let i = 0;
   let j = 0;
-  while (i < rows && j < cols) {
+  while (i < rows) {
     if (take[i * width + j]) {
       middle.push({block: b0 + i, at: n0 + j});
       j += blocks[b0 + i].nodes.length;
       i++;
-    } else if (dp[(i + 1) * width + j] >= dp[i * width + j + 1]) {
+    } else if (j >= cols || dp[(i + 1) * width + j] >= dp[i * width + j + 1]) {
       i++;
     } else {
       j++;
@@ -404,16 +465,15 @@ type RegionLines = {
   spliced: Array<SplicedLine & {index: number, theirs: string}>, // source lines with an edit spliced in
 };
 
-// Lines a wholesale serialization adopts: those not byte-identical to a baseline line (the
-// same rule as the whole-document fallback in losslessMarkdown.ts).
-function adoptedByMultiset(baseline: string, serialized: string): boolean[] {
-  const unclaimed = new Map<string, number>();
-  for (const line of baseline.split('\n')) unclaimed.set(line, (unclaimed.get(line) ?? 0) + 1);
-  return serialized.split('\n').map((line) => {
-    const left = unclaimed.get(line) ?? 0;
-    if (left > 0) unclaimed.set(line, left - 1);
-    return left === 0;
-  });
+// commonIndent is the indentation (up to 3 spaces: more would be code) of the least indented
+// non-blank line.
+function commonIndent(lines: string[]): string {
+  let min = 4;
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    min = Math.min(min, line.length - line.replace(/^ +/, '').length);
+  }
+  return min < 4 ? ' '.repeat(min) : '';
 }
 
 // mergeRegion merges the region's new serialization theirs onto its source lines ours, base
@@ -445,8 +505,8 @@ function mergeRegion(editor: BlockSpliceEditor, ours: string, base: string, thei
         for (let k = 0; k < mb - pb; k++) {
           const t = pt + k;
           if (!adopted[t]) continue;
-          const o = pristineLineOf(ours, base, pb + k);
-          if (o === null || used.has(o)) continue;
+          const o = mergeStats.oursOfBase?.get(pb + k);
+          if (o === undefined || used.has(o)) continue;
           const result = spliceLine(ourLines[o], baseLines[pb + k], theirLines[t]);
           if (!result) continue;
           used.add(o);
@@ -457,6 +517,17 @@ function mergeRegion(editor: BlockSpliceEditor, ours: string, base: string, thei
       }
       pb = mb + 1;
       pt = mt + 1;
+    }
+  }
+
+  // Toast UI writes the region from column 0, the source may indent it (`  * item`): the
+  // lines taken from the serialization get the source's indent too, or a serialized item
+  // next to indented source items would read as their sibling at another depth (or nest the
+  // next one).
+  const indent = commonIndent(ourLines);
+  if (indent) {
+    for (let t = 0; t < lines.length; t++) {
+      if (adopted[t] && lines[t].trim()) lines[t] = indent + lines[t];
     }
   }
 
@@ -476,8 +547,9 @@ function mergeRegion(editor: BlockSpliceEditor, ours: string, base: string, thei
  * by block; null when the document cannot be mapped (the caller then falls back).
  */
 export function spliceVisualEdit(editor: BlockSpliceEditor, map: SourceBlocks, doc: PMNode, stats: SpliceStats = {}): string | null {
-  const {source, blocks} = map;
-  if (doc === map.doc || doc.eq(map.doc)) return source;
+  const {source, blocks, baseCache} = map;
+  const oldDoc = map.doc;
+  if (doc === oldDoc || doc.eq(oldDoc)) return source;
   const schema = doc.type.schema;
   const nodes = childrenOf(doc);
   const kept = alignBlocks(blocks, nodes);
@@ -521,16 +593,29 @@ export function spliceVisualEdit(editor: BlockSpliceEditor, map: SourceBlocks, d
     const nextStart = nextBlock ? nextBlock.from : source.length;
 
     if (!theirs?.core) {
-      // Deleted blocks (or only empty paragraphs added): the text between the neighbors keeps
-      // the line breaks that were before the deleted blocks.
+      // Deleted blocks (or only empty paragraphs added): the neighbors are joined with the
+      // separator Toast UI writes between them, a soft break or a blank line. A blank line
+      // keeps the source's own spelling when one of the gaps around the deleted blocks had
+      // one: "Intro:\n* a\n\nNext" without its list is "Intro:\n\nNext" (an empty
+      // paragraph was left) or "Intro:\nNext" (the paragraphs were joined), never the gap
+      // that only worked before a list.
       if (!removed.length) continue;
-      if (nextBlock) {
-        emit(source.slice(cursor, removed[0].from));
-        cursor = nextStart;
-      } else {
-        emit(source.slice(cursor, prevEnd));
-        cursor = removed.at(-1).to;
+      if (!prevBlock || !nextBlock) {
+        emit(source.slice(cursor, nextBlock ? removed[0].from : prevEnd));
+        cursor = nextBlock ? nextStart : removed.at(-1).to;
+        continue;
       }
+      const joined = theirs ?? regionText(editor, schema, prevNode, [], nextNode);
+      if (!joined) return null;
+      const breaks = added.length ? Math.max(joined.lead + joined.tail, 2) : joined.lead + joined.tail;
+      const gapBefore = source.slice(prevEnd, removed[0].from);
+      const gapAfter = source.slice(removed.at(-1).to, nextStart);
+      let separator = '\n';
+      // (a neighbor Toast UI shows nothing for sits between nodes Toast UI would join: keep the gap)
+      if (breaks > 1 || !prevBlock.nodes.length || !nextBlock.nodes.length) separator = BLANK_LINE_RE.test(gapBefore) ? gapBefore : BLANK_LINE_RE.test(gapAfter) ? gapAfter : '\n\n';
+      emit(source.slice(cursor, prevEnd));
+      emit(separator);
+      cursor = nextStart;
       continue;
     }
 
@@ -540,12 +625,12 @@ export function spliceVisualEdit(editor: BlockSpliceEditor, map: SourceBlocks, d
     const lastRemoved = removed.at(-1);
     let before: string;
     if (!prevBlock) before = firstRemoved ? source.slice(0, firstRemoved.from) : '';
-    else if (theirs.lead <= 1) before = '\n';
+    else if (theirs.lead <= 1 && prevBlock.nodes.length) before = '\n';
     else if (firstRemoved && keepsSeparator(source.slice(prevEnd, firstRemoved.from), firstRemoved.nodes[0], added[0])) before = source.slice(prevEnd, firstRemoved.from);
     else before = '\n\n';
     let after: string;
     if (!nextBlock) after = source.slice(lastRemoved ? lastRemoved.to : prevEnd);
-    else if (theirs.tail <= 1) after = '\n';
+    else if (theirs.tail <= 1 && nextBlock.nodes.length) after = '\n';
     else {
       const gap = source.slice(lastRemoved ? lastRemoved.to : prevEnd, nextStart);
       after = keepsSeparator(gap, lastRemoved?.nodes.at(-1), added.at(-1)) ? gap : '\n\n';
@@ -554,10 +639,17 @@ export function spliceVisualEdit(editor: BlockSpliceEditor, map: SourceBlocks, d
     let region: RegionLines;
     if (removed.length) {
       const ours = source.slice(firstRemoved.from, lastRemoved.to);
-      const removedNodes = removed.flatMap((b) => b.nodes);
-      const prevOld = prevBlock ? prevBlock.nodes.at(-1) : null;
-      const nextOld = nextBlock ? nextBlock.nodes[0] : null;
-      const base = regionText(editor, schema, prevOld, removedNodes, nextOld);
+      const key = `${prevAnchor.block}:${nextAnchor.block}`;
+      let base = baseCache?.get(key);
+      if (base === undefined) {
+        const removedNodes = removed.flatMap((b) => b.nodes);
+        const oldStart = firstRemoved.start;
+        const oldEnd = lastRemoved.start + lastRemoved.nodes.length;
+        const prevOld = oldStart > 0 ? oldDoc.child(oldStart - 1) : null;
+        const nextOld = oldEnd < oldDoc.childCount ? oldDoc.child(oldEnd) : null;
+        base = regionText(editor, schema, prevOld, removedNodes, nextOld);
+        baseCache?.set(key, base);
+      }
       if (!base) return null;
       region = mergeRegion(editor, ours, base.core, theirs.core, added, stats);
     } else {
@@ -583,7 +675,7 @@ export function spliceVisualEdit(editor: BlockSpliceEditor, map: SourceBlocks, d
   // The edit spliced into a source line is the serializer's text: unescape it as an adopted
   // line would be, unless it is code. Whether the line is code is read from the serialized
   // line in place, with the same fence tracking unescapeTypedMarkdown does.
-  const probe = rawLines;
+  const probe = Array.from(rawLines);
   const probeAdopted = Array.from(adopted);
   for (const s of splicedOut) {
     probe[s.lineIndex] = s.theirs;
@@ -606,7 +698,8 @@ export function spliceVisualEdit(editor: BlockSpliceEditor, map: SourceBlocks, d
 // the same kind of block as the source did: "# Title\ntext" may stay as it is, but a
 // paragraph right under a list item would become part of it.
 function keepsSeparator(gap: string, oldNode: PMNode, newNode: PMNode): boolean {
-  if (/\n[ \t]*\n/.test(gap)) return true;
+  if (BLANK_LINE_RE.test(gap)) return true;
   if (!oldNode || !newNode) return false;
-  return oldNode.type === newNode.type;
+  // the markup too: "text\n1. item" is a list after a paragraph, "text\n3. item" is not
+  return oldNode.sameMarkup(newNode);
 }

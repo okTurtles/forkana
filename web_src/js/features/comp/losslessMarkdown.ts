@@ -27,7 +27,7 @@
 // pattern as installBase64WidgetPatch, which must be installed first so widget-placeholder
 // stripping is applied uniformly to every comparison).
 
-import {lcsMatches, mergeVisualEdit, normalizeLine, type MergeStats} from './markdownThreeWayMerge.ts';
+import {adoptedByMultiset, lcsMatches, mergeVisualEdit, normalizeLine, type MergeStats} from './markdownThreeWayMerge.ts';
 import {mapSourceBlocks, spliceVisualEdit, type BlockSpliceEditor, type SourceBlocks} from './visualBlockSplice.ts';
 import {unescapeTypedMarkdown} from './unescapeTypedMarkdown.ts';
 
@@ -91,7 +91,9 @@ function readMarkdownSelection(editor: LosslessEditor): [MarkdownPos, MarkdownPo
 // lineMapper maps a 1-based line of `from` to the corresponding line of `to`, by a line
 // alignment that ignores the serializer's escapes and spacing; a line without a counterpart
 // keeps its distance to the nearest aligned line before it. Identity when the alignment is
-// too large.
+// too large (above the LCS budget, ~2000 x 2000 lines): the caret then keeps its serialized
+// line number, clamped. Exact mapping through the block map is left out: by the time the
+// caret is restored the Visual document is gone, and this only places a caret.
 function lineMapper(from: string, to: string): (line: number) => number {
   if (from === to) return (line) => line;
   const matches = lcsMatches(from.split('\n').map(normalizeLine), to.split('\n').map(normalizeLine));
@@ -161,19 +163,8 @@ function resolveSerialization(pristine: string, baseline: string, serialized: st
   const merged = mergeVisualEdit(pristine, baseline, serialized, stats);
   if (merged !== null) return unescapeTypedMarkdown(merged, stats.adoptedLines);
   // Wholesale fallback: the merge refused, so the serialization is committed as-is — but
-  // only the lines the user actually changed or added may be unescaped. A serialization
-  // line byte-identical to an entry-baseline line is untouched serializer output (the same
-  // positive evidence the merge's SUBSTITUTION RULE uses), and the serializer reproduces an
-  // author's deliberate Source-mode escapes byte-for-byte, so unescaping those lines would
-  // turn a deliberate `\*` into real emphasis.
-  const unclaimed = new Map<string, number>();
-  for (const line of baseline.split('\n')) unclaimed.set(line, (unclaimed.get(line) ?? 0) + 1);
-  const adopted = serialized.split('\n').map((line) => {
-    const left = unclaimed.get(line) ?? 0;
-    if (left > 0) unclaimed.set(line, left - 1);
-    return left === 0;
-  });
-  return unescapeTypedMarkdown(serialized, adopted);
+  // only the lines the user actually changed or added may be unescaped (adoptedByMultiset).
+  return unescapeTypedMarkdown(serialized, adoptedByMultiset(baseline, serialized));
 }
 
 export function installLosslessMarkdownTracker(editor: LosslessEditor, textarea: HTMLTextAreaElement, {focus = true}: {focus?: boolean} = {}): void {
@@ -196,6 +187,14 @@ export function installLosslessMarkdownTracker(editor: LosslessEditor, textarea:
   // The source's blocks tied to the Visual document's nodes, taken with the baseline; null
   // when Visual mode is not on or the document could not be mapped (visualBlockSplice.ts).
   let blockMap: SourceBlocks | null = null;
+  // The block splice falling back is reported once per Visual session (#562): it means the
+  // whole-document merge is used, which is what a Toast UI upgrade could silently cause.
+  let warnedFallback = false;
+  const warnFallback = (what: string, err?: unknown) => {
+    if (warnedFallback) return;
+    warnedFallback = true;
+    console.warn(`losslessMarkdown: ${what}; the Visual edit is merged line by line over the whole document`, err ?? '');
+  };
 
   const visualDoc = (): unknown => editor.wwEditor?.view?.state.doc;
 
@@ -204,12 +203,16 @@ export function installLosslessMarkdownTracker(editor: LosslessEditor, textarea:
   const takeVisualBaseline = (source: string) => {
     wysiwygBaseline = baseGetMarkdown();
     blockMap = null;
+    warnedFallback = false;
     const doc = visualDoc();
     if (!doc) return;
     try {
       blockMap = mapSourceBlocks(editor, source, doc);
-    } catch {
+      // an empty article, or one with \r line breaks, is not mapped by design
+      if (!blockMap && source.trim() && !source.includes('\r')) warnFallback('the article could not be mapped to the Visual document');
+    } catch (err) {
       blockMap = null; // Toast UI internals not as expected: the line-level merge is used
+      warnFallback('mapping the article to the Visual document failed', err);
     }
   };
 
@@ -222,8 +225,9 @@ export function installLosslessMarkdownTracker(editor: LosslessEditor, textarea:
       try {
         const spliced = spliceVisualEdit(editor, blockMap, doc);
         if (spliced !== null) return spliced;
-      } catch {
-        // fall back below
+        warnFallback('the Visual edit could not be spliced block by block');
+      } catch (err) {
+        warnFallback('splicing the Visual edit failed', err); // and fall back below
       }
     }
     const whole = serialized ?? baseGetMarkdown();
