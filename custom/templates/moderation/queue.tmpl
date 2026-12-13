@@ -1,15 +1,291 @@
 {{template "moderation/layout_head" (dict "ctxData" . "pageClass" "moderation-queue")}}
-<h1 class="moderation-title">{{ctx.Locale.Tr "moderation.queue"}}</h1>
-{{if not .Queue.Rows}}<p>{{ctx.Locale.Tr "moderation.queue.placeholder"}}</p>{{end}}
-{{/* The queue's data (#519): .Queue is a moderation_service.QueueView. Its markup is #542's;
-     until then the page lists the cases in their order, with data only. */}}
-{{if .Queue.Rows}}
-<ol class="moderation-queue-rows">
-	{{range .Queue.Rows}}
-	<li data-index="{{.Index}}" data-reason="{{.Reason}}"{{if .Status}} data-status="{{.Status}}"{{end}}><a href="{{.Link}}">#{{.Index}}</a></li>
+{{/* The moderation queue (#542; Figma 1.5 8703:28199, mobile 8703:28875, 1.5a 8703:29345 and
+     8703:30024, 1.5b 8703:30511 and 8703:31197, 1.5b-a 8798:41692, 1.5c 8159:3267). Its data
+     is .Queue, a moderation_service.QueueView, and .QueueOptions, the parsed parameters (the
+     contracts of #519 and #520). Times are filled in by web_src/js/features/moderation-queue.ts
+     from the data-* Unix timestamps, with the server's relative time as the fallback. */}}
+{{$q := .Queue}}
+{{$s := $q.Summary}}
+{{$o := .QueueOptions}}
+{{$atLimit := not $s.RoomLeft}}
+{{/* the current filters as query parameters, defaults left out: links change one of them */}}
+{{$tab := ""}}
+{{if eq (print $o.Kind) "article"}}{{$tab = "articles"}}{{else if eq (print $o.Kind) "fork"}}{{$tab = "forks"}}{{else if eq (print $o.Kind) "user"}}{{$tab = "users"}}{{end}}
+{{$state := print $o.State}}
+{{$stateParam := Iif (eq $state "open") "" $state}}
+{{$sort := print $o.Sort}}
+{{$sortParam := Iif (eq $sort "priority") "" $sort}}
+{{$group := Iif $o.Group "article" ""}}
+{{$assignee := print $o.Assignee}}
+{{$queueLink := print AppSubUrl "/-/moderation"}}
+{{$base := QueryBuild $queueLink "tab" $tab "state" $stateParam "sort" $sortParam "group" $group "assignee" $assignee "q" $o.Keywords}}
+{{/* a reason's name is the report form's: help.report.<key>.name */}}
+{{$reasonKeys := dict "child-safety" "child_safety" "hate-or-harassment" "hate_or_harassment" "doxxing" "doxxing" "graphic-violence" "graphic_violence" "adult-sexual-content" "adult_sexual_content" "illegal-in-region" "illegal_in_region" "no-source" "no_reliable_source" "plagiarism-or-copyright" "plagiarism_or_copyright" "off-topic-or-spam" "off_topic_or_spam" "something-else" "something_else"}}
+{{$doerName := .SignedUser.DisplayName}}
+<div class="moderation-queue-page" data-take-url="{{$queueLink}}/take"
+	data-i18n="{{JsonUtils.EncodeToString (dict
+		"moderation.queue.greeting_morning" (ctx.Locale.Tr "moderation.queue.greeting_morning")
+		"moderation.queue.greeting_afternoon" (ctx.Locale.Tr "moderation.queue.greeting_afternoon")
+		"moderation.queue.greeting_evening" (ctx.Locale.Tr "moderation.queue.greeting_evening")
+		"moderation.queue.duration_minutes" (ctx.Locale.Tr "moderation.queue.duration_minutes")
+		"moderation.queue.duration_hours" (ctx.Locale.Tr "moderation.queue.duration_hours")
+		"moderation.queue.duration_days" (ctx.Locale.Tr "moderation.queue.duration_days")
+		"moderation.queue.assigned_ago" (ctx.Locale.Tr "moderation.queue.assigned_ago")
+		"moderation.queue.back_to_queue_in" (ctx.Locale.Tr "moderation.queue.back_to_queue_in")
+		"moderation.queue.back_to_queue_soon" (ctx.Locale.Tr "moderation.queue.back_to_queue_soon")
+		"moderation.queue.took_1" (ctx.Locale.Tr "moderation.queue.took_1")
+		"moderation.queue.took_n" (ctx.Locale.Tr "moderation.queue.took_n")
+		"moderation.queue.action_failed" (ctx.Locale.Tr "moderation.queue.action_failed")
+	)}}">
+
+	{{/* Title row (8703:28237): the greeting, then Take next case */}}
+	<div class="moderation-queue-title-row">
+		<div class="moderation-queue-greeting">
+			{{/* "Wave" (an image fill in Figma, 58.58px; 54.68px on a phone) */}}
+			<span class="moderation-queue-wave" aria-hidden="true">👋</span>
+			<div>
+				<h1 class="moderation-queue-hello" data-greeting-name="{{$doerName}}">{{ctx.Locale.Tr "moderation.queue.greeting" $doerName}}</h1>
+				<p class="moderation-queue-overview">
+					{{if not $s.Open}}
+						{{ctx.Locale.Tr "moderation.queue.overview_none"}}
+					{{else}}
+						{{ctx.Locale.TrN $s.Open "moderation.queue.overview_open_1" "moderation.queue.overview_open_n" $s.Open}}
+						· {{if $atLimit}}{{ctx.Locale.Tr "moderation.queue.overview_mine_at_limit" $s.Mine}}{{else}}{{ctx.Locale.Tr "moderation.queue.overview_mine" $s.Mine $s.Limit}}{{end}}
+						· {{ctx.Locale.Tr "moderation.queue.overview_unassigned" $s.Unassigned}}
+					{{end}}
+				</p>
+			</div>
+		</div>
+
+		{{/* Take next case (Button 8703:28244): with room for two or more, it opens the menu
+		     (1.5a 8703:29721; a sheet on a phone, 8703:30024); with room for one it takes it;
+		     at the limit it is unavailable (1.5b 8703:30556). */}}
+		<div class="moderation-take">
+			{{if $atLimit}}
+				<button type="button" class="forkana-btn forkana-btn-primary-unavailable moderation-take-button" disabled>
+					{{svg "octicon-person-add"}}<span>{{ctx.Locale.Tr "moderation.queue.take_next"}}</span>{{svg "octicon-triangle-down"}}
+				</button>
+			{{else if eq $s.RoomLeft 1}}
+				<button type="button" class="forkana-btn forkana-btn-primary moderation-take-button" data-queue-action="{{$queueLink}}/take" data-count="1">
+					{{svg "octicon-person-add"}}<span>{{ctx.Locale.Tr "moderation.queue.take_next"}}</span>
+				</button>
+			{{else}}
+				<button type="button" class="forkana-btn forkana-btn-primary moderation-take-button" aria-haspopup="true" aria-expanded="false" aria-controls="moderation-take-menu" data-take-menu-toggle>
+					{{svg "octicon-person-add"}}<span>{{ctx.Locale.Tr "moderation.queue.take_next"}}</span>{{svg "octicon-triangle-down"}}
+				</button>
+				<dialog id="moderation-take-menu" class="moderation-take-menu" aria-label="{{ctx.Locale.Tr "moderation.queue.take_menu"}}">
+					<div class="moderation-take-menu-header">
+						<span>{{ctx.Locale.Tr "moderation.queue.take_menu"}}</span>
+						<button type="button" class="moderation-take-menu-close" data-take-menu-close aria-label="{{ctx.Locale.Tr "moderation.queue.close"}}">{{svg "octicon-x"}}</button>
+					</div>
+					<button type="button" class="moderation-take-option" data-queue-action="{{$queueLink}}/take" data-count="1">
+						<span class="moderation-take-option-label">{{ctx.Locale.Tr "moderation.queue.take_next"}}</span>
+						<span class="moderation-take-option-hint">{{ctx.Locale.Tr "moderation.queue.take_next_hint"}}</span>
+					</button>
+					<button type="button" class="moderation-take-option" data-queue-action="{{$queueLink}}/take" data-count="{{$s.RoomLeft}}">
+						<span class="moderation-take-option-label">{{ctx.Locale.Tr "moderation.queue.take_next_n" $s.RoomLeft}}</span>
+						<span class="moderation-take-option-hint">{{ctx.Locale.Tr "moderation.queue.take_next_n_hint" $s.RoomLeft}}</span>
+					</button>
+					<hr class="moderation-take-menu-divider">
+					<p class="moderation-take-menu-note">{{ctx.Locale.Tr "moderation.queue.take_menu_note" $s.Mine $s.Limit $s.ReturnAfterHours}}</p>
+				</dialog>
+			{{end}}
+		</div>
+	</div>
+
+	{{/* Banner (8703:30596): at the limit. Under the toolbar on a wider screen, under the
+	     greeting on a phone (8703:31197); the stylesheet orders it. */}}
+	{{if $atLimit}}
+	<div class="moderation-limit-banner" role="status">
+		<span class="moderation-limit-banner-icon">{{svg "octicon-alert"}}</span>
+		<div class="moderation-limit-banner-content">
+			<p class="moderation-limit-banner-title">{{ctx.Locale.Tr "moderation.queue.limit_title" $s.Limit}}</p>
+			<p class="moderation-limit-banner-body">{{ctx.Locale.Tr "moderation.queue.limit_body" $s.ReturnAfterHours}}</p>
+		</div>
+		{{if ne $assignee "me"}}
+		<div class="moderation-limit-banner-actions">
+			<a class="forkana-btn forkana-btn-tertiary" href="{{$queueLink}}?assignee=me">{{ctx.Locale.Tr "moderation.queue.view_my_cases"}}</a>
+		</div>
+		{{end}}
+	</div>
 	{{end}}
-</ol>
-{{end}}
-{{/* Whenever cases match, so a page past the last one leads back to them. */}}
-{{if .Queue.Total}}{{template "base/paginate" .}}{{end}}
+
+	{{/* Summary cards (8703:28245). "Assigned to me" is selected with ?assignee=me (8798:41692). */}}
+	<div class="moderation-cards">
+		<a class="moderation-card moderation-card-mine{{if eq $assignee "me"}} selected{{end}}" href="{{$queueLink}}?assignee=me"{{if eq $assignee "me"}} aria-current="true"{{end}}>
+			<span class="moderation-card-count">{{$s.Mine}}</span>
+			<span class="moderation-card-text">
+				<span class="moderation-card-label">{{ctx.Locale.Tr "moderation.queue.card_mine"}}</span>
+				<span class="moderation-card-detail">{{if not $s.Mine}}{{ctx.Locale.Tr "moderation.queue.card_nothing_assigned"}}{{else}}{{ctx.Locale.Tr "moderation.queue.card_waiting" $s.MineOver24h}}{{end}}</span>
+			</span>
+		</a>
+		<a class="moderation-card moderation-card-unassigned{{if eq $assignee "none"}} selected{{end}}" href="{{$queueLink}}?assignee=none"{{if eq $assignee "none"}} aria-current="true"{{end}}>
+			<span class="moderation-card-count">{{$s.Unassigned}}</span>
+			<span class="moderation-card-text">
+				<span class="moderation-card-label"><span class="moderation-wide-only">{{ctx.Locale.Tr "moderation.queue.card_unassigned"}}</span><span class="moderation-phone-only">{{ctx.Locale.Tr "moderation.queue.card_unassigned_short"}}</span></span>
+				<span class="moderation-card-detail{{if $s.UnassignedOver24h}} urgent{{end}}">{{if not $s.Unassigned}}{{ctx.Locale.Tr "moderation.queue.card_nothing_waiting"}}{{else}}{{ctx.Locale.Tr "moderation.queue.card_waiting" $s.UnassignedOver24h}}{{end}}</span>
+			</span>
+		</a>
+		<div class="moderation-card moderation-card-due">
+			<span class="moderation-card-count">{{$s.DueIn7Days}}</span>
+			<span class="moderation-card-text">
+				<span class="moderation-card-label">{{ctx.Locale.Tr "moderation.queue.card_due"}}</span>
+				<span class="moderation-card-detail{{if $s.Overdue}} urgent{{end}}">
+					{{if and (not $s.DueIn7Days) (not $s.Overdue)}}{{ctx.Locale.Tr "moderation.queue.card_no_deadlines"}}
+					{{else if not $s.Overdue}}{{ctx.Locale.Tr "moderation.queue.card_sources_due"}}
+					{{else if not $s.DueIn7Days}}{{ctx.Locale.Tr "moderation.queue.card_overdue" $s.Overdue}}
+					{{else}}{{ctx.Locale.Tr "moderation.queue.card_sources_due"}} · {{ctx.Locale.Tr "moderation.queue.card_overdue" $s.Overdue}}{{end}}
+				</span>
+			</span>
+		</div>
+	</div>
+
+	{{/* UnderlineNav (8703:28261); on a phone the "Show" menu (8703:28875) */}}
+	{{$tabCounts := dict "all" $q.Tabs.All "articles" $q.Tabs.Articles "forks" $q.Tabs.Forks "users" $q.Tabs.Users}}
+	{{$tabKeys := StringUtils.Split "all articles forks users" " "}}
+	{{$currentTab := Iif $tab $tab "all"}}
+	<nav class="moderation-tabs" aria-label="{{ctx.Locale.Tr "moderation.queue.cases"}}">
+		{{range $tabKeys}}
+			<a class="moderation-tab{{if eq . $currentTab}} active{{end}}" href="{{QueryBuild $base "tab" (Iif (eq . "all") "" .)}}"{{if eq . $currentTab}} aria-current="page"{{end}}>
+				{{ctx.Locale.Tr (print "moderation.queue.tab_" .)}}<span class="moderation-counter">{{index $tabCounts .}}</span>
+			</a>
+		{{end}}
+	</nav>
+	<details class="moderation-menu moderation-show-menu">
+		<summary>
+			<span>{{ctx.Locale.Tr "moderation.queue.show" (Iif (eq $currentTab "all") (ctx.Locale.Tr "moderation.queue.show_all") (ctx.Locale.Tr (print "moderation.queue.tab_" $currentTab)))}}</span><span class="moderation-counter">{{index $tabCounts $currentTab}}</span>
+			{{svg "octicon-triangle-down" 12}}
+		</summary>
+		<div class="moderation-menu-options">
+			{{range $tabKeys}}
+				<a class="moderation-menu-option{{if eq . $currentTab}} active{{end}}" href="{{QueryBuild $base "tab" (Iif (eq . "all") "" .)}}"{{if eq . $currentTab}} aria-current="true"{{end}}>
+					<span class="moderation-menu-check">{{if eq . $currentTab}}{{svg "octicon-check"}}{{end}}</span>
+					<span class="moderation-menu-option-text"><span>{{Iif (eq . "all") (ctx.Locale.Tr "moderation.queue.show_all") (ctx.Locale.Tr (print "moderation.queue.tab_" .))}}</span></span>
+					<span class="moderation-counter">{{index $tabCounts .}}</span>
+				</a>
+			{{end}}
+		</div>
+	</details>
+
+	{{/* Toolbar (8703:28266): the filtered search, the Status menu (8159:3357) and Sort */}}
+	<div class="moderation-toolbar">
+		<form class="moderation-search" method="get" action="{{$queueLink}}" role="search">
+			{{if $tab}}<input type="hidden" name="tab" value="{{$tab}}">{{end}}
+			{{if $stateParam}}<input type="hidden" name="state" value="{{$stateParam}}">{{end}}
+			{{if $sortParam}}<input type="hidden" name="sort" value="{{$sortParam}}">{{end}}
+			{{if $group}}<input type="hidden" name="group" value="{{$group}}">{{end}}
+			{{if $assignee}}<input type="hidden" name="assignee" value="{{$assignee}}">{{end}}
+			<details class="moderation-menu moderation-recent-menu">
+				<summary class="moderation-search-chip" aria-label="{{ctx.Locale.Tr "moderation.queue.recent_searches"}}">{{svg "octicon-history"}}<span class="moderation-wide-only">{{svg "octicon-triangle-down" 12}}</span></summary>
+				<div class="moderation-menu-options moderation-recent-options" data-recent-searches data-base="{{QueryBuild $base "q" ""}}">
+					<span class="moderation-menu-empty">{{ctx.Locale.Tr "moderation.queue.no_recent_searches"}}</span>
+				</div>
+			</details>
+			<span class="moderation-search-rule moderation-wide-only"></span>
+			{{if ne $state "all"}}
+				{{$stateName := ctx.Locale.Tr (print "moderation.queue.status_" $state)}}
+				<span class="moderation-token">
+					<span>{{ctx.Locale.Tr "moderation.queue.filter_status"}}</span>
+					<span>{{$stateName}}<a href="{{QueryBuild $base "state" "all"}}" aria-label="{{ctx.Locale.Tr "moderation.queue.remove_filter" (print (ctx.Locale.Tr "moderation.queue.filter_status") ": " $stateName)}}">{{svg "octicon-x" 12}}</a></span>
+				</span>
+			{{end}}
+			{{if $assignee}}
+				{{$who := Iif (eq $assignee "me") (ctx.Locale.Tr "moderation.queue.filter_you" $doerName) (ctx.Locale.Tr "moderation.queue.filter_nobody")}}
+				<span class="moderation-token">
+					<span>{{ctx.Locale.Tr "moderation.queue.filter_moderator"}}</span>
+					<span>{{$who}}<a href="{{QueryBuild $base "assignee" ""}}" aria-label="{{ctx.Locale.Tr "moderation.queue.remove_filter" (print (ctx.Locale.Tr "moderation.queue.filter_moderator") ": " $who)}}">{{svg "octicon-x" 12}}</a></span>
+				</span>
+			{{end}}
+			<input class="moderation-search-input" type="search" name="q" value="{{$o.Keywords}}" aria-label="{{ctx.Locale.Tr "moderation.queue.search"}}" data-placeholder-wide="{{ctx.Locale.Tr "moderation.queue.search_placeholder"}}" data-placeholder-phone="{{ctx.Locale.Tr "moderation.queue.search_placeholder_short"}}" placeholder="{{ctx.Locale.Tr "moderation.queue.search_placeholder"}}">
+			<button class="moderation-search-chip moderation-wide-only" type="submit" aria-label="{{ctx.Locale.Tr "moderation.queue.search"}}">{{svg "octicon-search"}}</button>
+		</form>
+		<div class="moderation-toolbar-menus">
+			<details class="moderation-menu moderation-status-menu">
+				<summary class="forkana-btn forkana-btn-secondary">{{ctx.Locale.Tr "moderation.queue.status_label" (ctx.Locale.Tr (print "moderation.queue.status_" $state))}}{{svg "octicon-triangle-down"}}</summary>
+				<div class="moderation-menu-options">
+					{{range $value := StringUtils.Split "open closed all" " "}}
+						<a class="moderation-menu-option{{if eq $value $state}} active{{end}}" href="{{QueryBuild $base "state" (Iif (eq $value "open") "" $value)}}"{{if eq $value $state}} aria-current="true"{{end}}>
+							<span class="moderation-menu-check">{{if eq $value $state}}{{svg "octicon-check"}}{{end}}</span>
+							<span class="moderation-menu-option-text">
+								<span>{{ctx.Locale.Tr (print "moderation.queue.status_" $value)}}</span>
+								<span class="moderation-menu-option-desc">{{ctx.Locale.Tr (print "moderation.queue.status_" $value "_desc")}}</span>
+							</span>
+						</a>
+					{{end}}
+				</div>
+			</details>
+			<details class="moderation-menu moderation-sort-menu">
+				<summary class="forkana-btn forkana-btn-secondary">{{ctx.Locale.Tr "moderation.queue.sort_label" (ctx.Locale.Tr (print "moderation.queue.sort_" $sort))}}{{svg "octicon-triangle-down"}}</summary>
+				<div class="moderation-menu-options">
+					{{range $value := StringUtils.Split "priority oldest deadline" " "}}
+						<a class="moderation-menu-option{{if eq $value $sort}} active{{end}}" href="{{QueryBuild $base "sort" (Iif (eq $value "priority") "" $value)}}"{{if eq $value $sort}} aria-current="true"{{end}}>
+							<span class="moderation-menu-check">{{if eq $value $sort}}{{svg "octicon-check"}}{{end}}</span>
+							<span class="moderation-menu-option-text"><span>{{ctx.Locale.Tr (Iif (eq $value "priority") "moderation.queue.sort_priority_default" (print "moderation.queue.sort_" $value))}}</span></span>
+						</a>
+					{{end}}
+					<hr class="moderation-menu-divider">
+					<span class="moderation-menu-heading">{{ctx.Locale.Tr "moderation.queue.group_by"}}</span>
+					{{$currentGroup := Iif $group "article" "none"}}
+					{{range $value := StringUtils.Split "none article" " "}}
+						<a class="moderation-menu-option{{if eq $value $currentGroup}} active{{end}}" href="{{QueryBuild $base "group" (Iif (eq $value "none") "" $value)}}"{{if eq $value $currentGroup}} aria-current="true"{{end}}>
+							<span class="moderation-menu-check">{{if eq $value $currentGroup}}{{svg "octicon-check"}}{{end}}</span>
+							<span class="moderation-menu-option-text"><span>{{ctx.Locale.Tr (print "moderation.queue.group_" $value)}}</span></span>
+						</a>
+					{{end}}
+				</div>
+			</details>
+		</div>
+	</div>
+
+	{{if $q.AllClear}}
+		{{/* Empty state / All clear (8159:3267) */}}
+		<div class="moderation-empty moderation-all-clear">
+			<span class="moderation-empty-icon">{{svg "octicon-smiley" 24}}</span>
+			<h2>{{ctx.Locale.Tr "moderation.queue.all_clear"}}</h2>
+			<p>{{ctx.Locale.Tr "moderation.queue.all_clear_body"}}</p>
+			<a class="forkana-link" href="{{$queueLink}}?state=closed">{{ctx.Locale.Tr "moderation.queue.view_closed"}}</a>
+		</div>
+	{{else if $q.NoMatch}}
+		{{/* Not in Figma: the All clear box, with its search icon, for a search or filter
+		     that matches nothing while cases are open */}}
+		<div class="moderation-empty moderation-no-match">
+			<span class="moderation-empty-icon">{{svg "octicon-search" 24}}</span>
+			<h2>{{ctx.Locale.Tr "moderation.queue.no_match"}}</h2>
+			<p>{{ctx.Locale.Tr "moderation.queue.no_match_body"}}</p>
+			<a class="forkana-link" href="{{$queueLink}}">{{ctx.Locale.Tr "moderation.queue.clear_filters"}}</a>
+		</div>
+	{{else if $q.Rows}}
+		{{/* Table (8703:28284); on a phone, Case cards (8703:28875) */}}
+		<div class="moderation-table" role="table" aria-label="{{ctx.Locale.Tr "moderation.queue.cases"}}">
+			<div class="moderation-table-header" role="row">
+				<span role="columnheader">{{ctx.Locale.Tr "moderation.queue.col_case"}}</span>
+				<span role="columnheader">{{ctx.Locale.Tr "moderation.queue.col_reason"}}</span>
+				<span role="columnheader">{{ctx.Locale.Tr "moderation.queue.col_source"}}</span>
+				<span role="columnheader">{{ctx.Locale.Tr "moderation.queue.col_priority"}}</span>
+				<span role="columnheader">{{ctx.Locale.Tr "moderation.queue.col_waiting"}}</span>
+				<span role="columnheader">{{ctx.Locale.Tr "moderation.queue.col_assignee"}}</span>
+			</div>
+			{{if $o.Group}}
+				{{range $q.Groups}}
+					{{if .Article}}<div class="moderation-table-group" role="row"><span role="cell">{{if .Article.Subject}}{{.Article.Subject}}{{else}}{{.Article.Repo.Name}}{{end}} · {{.Article.Owner.Name}}</span></div>{{end}}
+					{{range .Rows}}{{template "moderation/queue_row" (dict "Row" . "Summary" $s "ReasonKeys" $reasonKeys)}}{{end}}
+				{{end}}
+			{{else}}
+				{{range $q.Rows}}{{template "moderation/queue_row" (dict "Row" . "Summary" $s "ReasonKeys" $reasonKeys)}}{{end}}
+			{{end}}
+		</div>
+	{{end}}
+
+	{{/* Footer (8703:28571): what is shown, then the pager */}}
+	{{if $q.Total}}
+	<div class="moderation-queue-footer">
+		<p class="moderation-queue-count">
+			{{if and (eq $assignee "me") (eq $state "open")}}{{ctx.Locale.TrN $q.Total "moderation.queue.showing_mine_1" "moderation.queue.showing_mine_n" $q.Total}}
+			{{else if eq $state "open"}}{{ctx.Locale.TrN $q.Total "moderation.queue.showing_open_1" "moderation.queue.showing_open_n" (len $q.Rows) $q.Total}}
+			{{else}}{{ctx.Locale.TrN $q.Total "moderation.queue.showing_1" "moderation.queue.showing_n" (len $q.Rows) $q.Total}}{{end}}
+		</p>
+		{{template "moderation/queue_pager" .}}
+	</div>
+	{{end}}
+</div>
 {{template "moderation/layout_footer" .}}

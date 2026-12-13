@@ -18,17 +18,21 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"code.gitea.io/gitea/cmd"
 	"code.gitea.io/gitea/models/unittest"
+	user_model "code.gitea.io/gitea/models/user"
 	"code.gitea.io/gitea/modules/graceful"
 	"code.gitea.io/gitea/modules/log"
 	"code.gitea.io/gitea/modules/setting"
+	"code.gitea.io/gitea/modules/test"
 	"code.gitea.io/gitea/modules/testlogger"
 	"code.gitea.io/gitea/modules/util"
 	"code.gitea.io/gitea/modules/web"
 	"code.gitea.io/gitea/routers"
+	moderation_service "code.gitea.io/gitea/services/moderation"
 	"code.gitea.io/gitea/tests"
 )
 
@@ -103,8 +107,20 @@ func TestE2e(t *testing.T) {
 		testname := filename[:len(filename)-len(filepath.Ext(path))]
 
 		t.Run(testname, func(t *testing.T) {
+			// The moderation specs run with moderation on and set up (#542); a limit of 3 lets
+			// them reach the personal limit with few cases.
+			if strings.HasPrefix(testname, "moderation-") {
+				defer test.MockVariableValue(&setting.Moderation.Enabled, true)()
+				defer test.MockVariableValue(&setting.Moderation.MaxAssignedCases, 3)()
+			}
 			// Default 2 minute timeout
-			onGiteaRun(t, func(*testing.T, *url.URL) {
+			onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+				if strings.HasPrefix(testname, "moderation-") {
+					admin := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
+					if _, err := moderation_service.EnsureSetup(t.Context(), moderation_service.SetupOptions{Owner: admin}); err != nil {
+						t.Fatalf("moderation setup: %v", err)
+					}
+				}
 				// Each subtest gets its own Gitea, so it runs its own spec file only: without the
 				// path, every subtest would run the whole suite again.
 				cmd := exec.Command(runArgs[0], slices.Concat(runArgs[1:], []string{path})...)

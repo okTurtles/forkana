@@ -70,7 +70,7 @@ func TestModerationQueue(t *testing.T) {
 		t.Helper()
 		doc := NewHTMLParser(t, adminSession.MakeRequest(t, NewRequest(t, "GET", "/-/moderation"+query), http.StatusOK).Body)
 		var out []string
-		doc.Find(".moderation-queue-rows li").Each(func(_ int, el *goquery.Selection) {
+		doc.Find(".moderation-row").Each(func(_ int, el *goquery.Selection) {
 			out = append(out, el.AttrOr("data-reason", ""))
 		})
 		return out
