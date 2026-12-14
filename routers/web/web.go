@@ -581,8 +581,10 @@ func registerWebRoutes(m *web.Router) {
 		})
 		m.Get("/subjects", explore.Subjects)
 		m.Get("/subjects/suggestions", explore.SubjectSuggestions)
-		m.Get("/subjects/articles", explore.SubjectArticles)
-		m.Get("/subjects/headings", explore.SubjectHeadings)
+		// only the article editor's link tools ask for these, and they read articles' git
+		// data: signed-in users only (Pedro's review of #561, 3)
+		m.Get("/subjects/articles", reqSignIn, explore.SubjectArticles)
+		m.Get("/subjects/headings", reqSignIn, explore.SubjectHeadings)
 		m.Get("/articles/history/{username}/{reponame}", optSignIn, context.RepoAssignment, context.RepoRefByDefaultBranch(), repo.SetEditorconfigIfExists, explore.RepoHistory)
 		m.Get("/subjects/sitemap-{idx}.xml", sitemapEnabled, explore.Subjects)
 		// Crawlers that indexed the removed article listing's sitemaps keep requesting the old

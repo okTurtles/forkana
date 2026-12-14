@@ -31,11 +31,12 @@ const (
 )
 
 // readArticleReadme returns the README of the owner's article in the subject, if the doer may
-// read it; ok is false when there is no such article to show.
-func readArticleReadme(ctx *context.Context, subjectName, owner string) (repo *repo_model.Repository, content string, ok bool, err error) {
-	repo, err = repo_model.GetRepositoryByOwnerAndSubject(ctx, owner, subjectName)
+// read it; ok is false when there is no such article to show. The subject is the one the
+// caller loaded: a list of its articles doesn't look it up again for each (Pedro's review, 3).
+func readArticleReadme(ctx *context.Context, subject *repo_model.Subject, owner string) (repo *repo_model.Repository, content string, ok bool, err error) {
+	repo, err = repo_model.GetArticleByOwnerAndSubject(ctx, owner, subject)
 	if err != nil {
-		if repo_model.IsErrRepoNotExist(err) || repo_model.IsErrSubjectNotExist(err) {
+		if repo_model.IsErrRepoNotExist(err) {
 			return nil, "", false, nil
 		}
 		return nil, "", false, err
@@ -64,11 +65,17 @@ func readArticleReadme(ctx *context.Context, subjectName, owner string) (repo *r
 		}
 		return nil, "", false, err
 	}
-	content, err = commit.GetFileContent("README.md", int(setting.UI.MaxDisplayFileSize))
+	// read through the blob: its buffer grows with the content, where commit.GetFileContent sets
+	// the whole size limit aside first (20 MiB by default, for each article; Pedro's review, 1)
+	entry, err := commit.GetTreeEntryByPath("README.md")
 	if err != nil {
 		if git.IsErrNotExist(err) {
 			return nil, "", false, nil
 		}
+		return nil, "", false, err
+	}
+	content, err = entry.Blob().GetBlobContent(setting.UI.MaxDisplayFileSize)
+	if err != nil {
 		return nil, "", false, err
 	}
 	return repo, content, true, nil
@@ -204,7 +211,16 @@ func SubjectHeadings(ctx *context.Context) {
 		ctx.JSON(http.StatusOK, empty)
 		return
 	}
-	repo, content, ok, err := readArticleReadme(ctx, subjectName, owner)
+	subject, err := repo_model.GetSubjectByName(ctx, subjectName)
+	if err != nil {
+		if repo_model.IsErrSubjectNotExist(err) {
+			ctx.JSON(http.StatusOK, empty)
+			return
+		}
+		ctx.ServerError("GetSubjectByName", err)
+		return
+	}
+	repo, content, ok, err := readArticleReadme(ctx, subject, owner)
 	if err != nil {
 		ctx.ServerError("readArticleReadme", err)
 		return

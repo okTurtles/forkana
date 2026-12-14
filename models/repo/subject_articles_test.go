@@ -15,6 +15,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// ownersOf keeps the owners of FindReadableArticles' result, in its order.
+func ownersOf(articles []repo_model.ReadableArticle, err error) ([]string, error) {
+	owners := make([]string, 0, len(articles))
+	for _, a := range articles {
+		owners = append(owners, a.OwnerName)
+	}
+	return owners, err
+}
+
 func TestReadableArticlesBySubject(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	ctx := t.Context()
@@ -62,12 +71,12 @@ func TestReadableArticlesBySubject(t *testing.T) {
 	_, has := counts[9999]
 	assert.False(t, has)
 
-	owners, err := repo_model.FindReadableArticleOwners(ctx, subject.ID, nil)
+	owners, err := ownersOf(repo_model.FindReadableArticles(ctx, subject.ID, nil))
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"user2", "user5"}, owners)
 
 	// signed in as user2: the limited org too, and user2 once although it has two articles
-	owners, err = repo_model.FindReadableArticleOwners(ctx, subject.ID, user2)
+	owners, err = ownersOf(repo_model.FindReadableArticles(ctx, subject.ID, user2))
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"user2", "user5", "limited_org", "user33"}, owners)
 
@@ -83,7 +92,7 @@ func TestReadableArticlesBySubject(t *testing.T) {
 	setUpdated(4, 350) // user5
 	setUpdated(38, 100)
 	setUpdated(17, 100)
-	owners, err = repo_model.FindReadableArticleOwnersWithLimit(ctx, subject.ID, user2, 2)
+	owners, err = ownersOf(repo_model.FindReadableArticlesWithLimit(ctx, subject.ID, user2, 2))
 	require.NoError(t, err)
 	assert.Equal(t, []string{"user2", "user5"}, owners)
 
@@ -92,7 +101,7 @@ func TestReadableArticlesBySubject(t *testing.T) {
 	repo4.IsArchived = true
 	repo4.UpdatedUnix = 500
 	require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(ctx, repo4, "is_archived", "updated_unix"))
-	owners, err = repo_model.FindReadableArticleOwners(ctx, subject.ID, user2)
+	owners, err = ownersOf(repo_model.FindReadableArticles(ctx, subject.ID, user2))
 	require.NoError(t, err)
 	require.Len(t, owners, 4)
 	assert.Equal(t, "user2", owners[0])
@@ -147,6 +156,21 @@ func TestFindReadableArticlesUpdatedOfActiveArticle(t *testing.T) {
 		assert.Equal(t, "user2", articles[0].OwnerName)
 		assert.EqualValues(t, 100, articles[0].UpdatedUnix)
 	}
+
+	// the order follows the time shown: user5's active article (150) before user2's (100),
+	// however new user2's archived one is (Pedro's review, point 5)
+	set(4, false, 150) // user5
+	articles, err = repo_model.FindReadableArticles(ctx, subject.ID, user2)
+	require.NoError(t, err)
+	if assert.Len(t, articles, 2) {
+		assert.Equal(t, []string{"user5", "user2"}, []string{articles[0].OwnerName, articles[1].OwnerName})
+		assert.EqualValues(t, 150, articles[0].UpdatedUnix)
+		assert.EqualValues(t, 100, articles[1].UpdatedUnix)
+	}
+	set(4, false, 0)
+	repo4 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 4})
+	repo4.SubjectID = 0
+	require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(ctx, repo4, "subject_id"))
 
 	// with only archived articles left, the newest of them
 	set(1, true, 100)
