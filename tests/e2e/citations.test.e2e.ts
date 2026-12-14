@@ -64,6 +64,7 @@ async function caretAfter(page: Page, text: string): Promise<void> {
       if (at < 0 && i >= 0) at = pos + i + t.length;
       return at < 0;
     });
+    if (at < 0) throw new Error(`text not found: ${t}`);
     view.dispatch(view.state.tr.setSelection(view.state.selection.constructor.create(view.state.doc, at)));
   }, text);
 }
@@ -411,14 +412,16 @@ test.describe('Citations and internal links', () => {
       await expect(page.locator('.toastui-editor-ww-container .ProseMirror')).toBeVisible({timeout: 20000});
       await caretAfter(page, 'Physical science');
       await page.keyboard.type(' at large');
+      const expected = IMPORTED.replace('  * Physical science \\(', '  * Physical science at large \\(');
+      expect(expected).not.toBe(IMPORTED);
+      // what the Visual editor saves, as it is
+      await expect.poll(() => markdownOf(page)).toBe(expected);
       // through the Source editor and back: still only that line
       await page.locator('.toastui-editor-mode-switch .tab-item', {hasText: 'Source editor'}).click();
       await page.locator('.toastui-editor-mode-switch .tab-item', {hasText: 'Visual editor'}).click();
 
       await fill_article_requirements(page);
       await page.locator('#submit-changes-button').click();
-      const expected = IMPORTED.replace('  * Physical science \\(', '  * Physical science at large \\(');
-      expect(expected).not.toBe(IMPORTED);
       await expect.poll(readme, {timeout: 30000}).toBe(expected);
     } finally {
       try {

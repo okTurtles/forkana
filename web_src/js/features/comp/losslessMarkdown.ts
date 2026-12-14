@@ -156,8 +156,8 @@ function clampStaleMappedPos(editor: LosslessEditor, text: string): void {
 // deliberate `\*` escapes the author wrote in Source mode.
 function resolveSerialization(pristine: string, baseline: string, serialized: string): string {
   // No effective Visual edit: nothing came from the user, so nothing may be unescaped.
-  // Both callers below already pre-check this, but a future caller that does not must get
-  // the pristine bytes back, never a full-document unescape.
+  // resolveVisual already pre-checks this, but a future caller that does not must get the
+  // pristine bytes back, never a full-document unescape.
   if (serialized === baseline) return pristine;
   const stats: MergeStats = {};
   const merged = mergeVisualEdit(pristine, baseline, serialized, stats);
@@ -229,6 +229,8 @@ export function installLosslessMarkdownTracker(editor: LosslessEditor, textarea:
       } catch (err) {
         warnFallback('splicing the Visual edit failed', err); // and fall back below
       }
+      // Not retried on the next keystrokes of this Visual session: the line-level merge alone.
+      blockMap = null;
     }
     const whole = serialized ?? baseGetMarkdown();
     if (whole === wysiwygBaseline) return pristine;

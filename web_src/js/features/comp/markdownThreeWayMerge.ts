@@ -59,8 +59,9 @@ const ESCAPED_PUNCTUATION_RE = new RegExp(String.raw`\\(${ASCII_PUNCTUATION_RE.s
 // Removes every serializer backslash escape from a line, with no code-span awareness.
 // Used for comparison/probing, never to emit general content.
 export const stripEscapes = (line: string): string => line.replace(ESCAPED_PUNCTUATION_RE, '$1');
-const UNORDERED_BULLET_RE = /^(\s*)[*+-](\s)/;
-const ORDERED_MARKER_RE = /^(\s*\d{1,9})[.)](\s)/;
+// List markers, at the start of a line whose indentation was already removed.
+const UNORDERED_BULLET_RE = /^[*+-](\s)/;
+const ORDERED_MARKER_RE = /^(\d{1,9})[.)](\s)/;
 const SPACE_RUN_RE = /[ \t]+/g;
 // Setext underlines (`====`) and table delimiter rows (`| --- |`) only have to be *long
 // enough*, so the serializer freely rewrites their length. Detect a line made purely of rule
@@ -86,18 +87,22 @@ const MIN_BASE_COVERAGE = 0.5;
 export function normalizeLine(line: string): string {
   const unescaped = stripEscapes(line);
   if (RULE_LINE_RE.test(unescaped)) {
+    // Rule lines keep their indentation (collapsed): an indented `---` may be code, and the
+    // serializer writes a rule in a list item at the item's indent anyway.
     return unescaped.replace(RULE_RUN_RE, (run) => run[0]).replace(SPACE_RUN_RE, ' ').trimEnd();
   }
-  // Leading indentation is dropped: the serializer re-indents list items (two-space nested
-  // items to four, `  * item` to `* item`), which must not make every list line unmatched.
-  // Known trade-off (#562): a nested `    * b`, a top-level `* b` and indented code `    b`
-  // now share a key, so with the same item text at several depths the alignment can pair
-  // lines of different depths. The SUBSTITUTION RULE still only puts back a pristine line for
-  // a line the user left byte-identical, and the block splice (visualBlockSplice.ts) checks
-  // each merged region by re-parsing it; only the whole-document fallback has no such check.
-  return unescaped
-    .trimStart()
-    .replace(UNORDERED_BULLET_RE, '$1-$2')
+  // A list item's indentation is dropped: the serializer re-indents list items (two-space
+  // nested items to four, `  * item` to `* item`), which must not make every list line
+  // unmatched. Other lines keep theirs (collapsed to one space): an indented code line must
+  // not align with the same text the serializer writes inside a fence (#562 review).
+  // Known trade-off: a nested `    * b`, a top-level `* b`, and indented code that reads
+  // `* b`, share a key. The SUBSTITUTION RULE still only puts back a pristine line for a line
+  // the user left byte-identical, and the block splice (visualBlockSplice.ts) checks each
+  // merged region by re-parsing it; only the whole-document fallback has no such check.
+  const trimmed = unescaped.trimStart();
+  const isItem = UNORDERED_BULLET_RE.test(trimmed) || ORDERED_MARKER_RE.test(trimmed);
+  return (isItem ? trimmed : unescaped)
+    .replace(UNORDERED_BULLET_RE, '-$1')
     .replace(ORDERED_MARKER_RE, '$1.$2')
     .replace(SPACE_RUN_RE, ' ')
     .trimEnd();

@@ -6,7 +6,7 @@ attribution: Wikipedia contributors
 fetched_at: 2025-11-11T13:56:31Z
 ---
 
-<!-- Excerpt for a test: the article trimmed to its first sections (up to Chemistry) and its last ones (from General natural science concepts). -->
+<!-- Excerpt for a test: the article trimmed to its first sections (through Physics) and its last ones (from General natural science concepts). -->
 
 Overview of and topical guide to natural science
 

@@ -8,7 +8,8 @@ import {readFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {installLosslessMarkdownTracker} from './losslessMarkdown.ts';
-import {installBase64WidgetPatch} from './base64ImageWidget.ts';
+import {createBase64WidgetRule, installBase64WidgetPatch} from './base64ImageWidget.ts';
+import {installRawHtmlGuard, rawInlineHtmlWidgetRule} from './rawHtmlGuard.ts';
 import {articleEditorMarkdownOptions} from './toastEditorOptions.ts';
 import {lcsMatches} from './markdownThreeWayMerge.ts';
 import {mapSourceBlocks, spliceLine, spliceVisualEdit, type SpliceStats} from './visualBlockSplice.ts';
@@ -23,49 +24,50 @@ import {installInternalLinkView} from '../citations/internal-link-view.ts';
 // blank lines, a table, numbered references and abbreviation lines.
 const OUTLINE = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'testdata/outline-of-natural-science.md'), 'utf8');
 
-// The fixture of #561 (citations.editor.test.ts): what Toast UI's serializer rewrites.
-const IMPORTED = [
-  'The following [outline](./Outline_\\(list\\) "Outline \\(list\\)") is provided as an overview:',
-  '',
-  '**[Natural science](./Natural_science "Natural science")** – a branch of science. Each of these are natural sciences.',
-  '',
-  '  * Branch of [science](./Outline_of_science "Outline of science").[\\[1\\]](./Outline#cite_note-1)',
-  '  * Physical science \\(organic chemistry, for example\\).',
-  '',
-  '',
-  '',
-  '#### Astronomy',
-  '',
-  '  *     * [Astronomy](./Outline_of_astronomy "Outline of astronomy") – the universe \\(such as galaxies\\). ',
-  '      * [Astrobiology](./Astrobiology "Astrobiology") – life in the universe',
-  '',
-  '',
-  '',
-  '#### Physics',
-  '',
-  'Last paragraph.',
-  '',
-].join('\n');
+// The fixture of #561, shared with citations.editor.test.ts: what Toast UI's serializer
+// rewrites.
+const IMPORTED = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'testdata/outline-excerpt.md'), 'utf8');
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+// The article editor's construction order (toast-editor.ts): widget rules, raw HTML guard,
+// widget placeholder patch, internal link view, then the tracker.
 function createEditor(initialValue: string) {
   const el = document.createElement('div');
   document.body.append(el);
   const textarea = document.createElement('textarea');
   textarea.value = initialValue;
   document.body.append(textarea);
-  const editor = new Editor({el, initialEditType: 'wysiwyg', usageStatistics: false, ...articleEditorMarkdownOptions});
+  const ref = {current: null as any};
+  const widgetRules: unknown[] = [createBase64WidgetRule(() => ref.current), rawInlineHtmlWidgetRule];
+  const editor = new Editor({el, initialEditType: 'wysiwyg', usageStatistics: false, widgetRules, ...articleEditorMarkdownOptions});
+  ref.current = editor;
+  installRawHtmlGuard(editor, widgetRules);
   installBase64WidgetPatch(editor);
   installInternalLinkView(editor);
   installLosslessMarkdownTracker(editor, textarea);
   return {editor, textarea};
 }
 
+// Every test must go through the block splice: the tracker warns when it falls back to the
+// whole-document merge, which can give the same text on a small document.
+let warn: any;
+beforeEach(() => {
+  warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+afterEach(() => {
+  try {
+    expect(warn).not.toHaveBeenCalled();
+  } finally {
+    warn.mockRestore();
+    document.body.innerHTML = '';
+  }
+});
+
 const view = (editor: any) => editor.wwEditor.view;
 
-// The position in the Visual document just after `needle` (+ offset), in the first text
-// node that is needle, else in the first that contains it.
+// The position in the Visual document after `needle`, or `offset` characters into it, in the
+// first text node that is needle, else in the first that contains it.
 function posOf(editor: any, needle: string, offset = needle.length): number {
   let pos = -1;
   for (const exact of [true, false]) {
@@ -239,11 +241,8 @@ test('escapes, nested markers, indents and blank-line runs survive an edit elsew
   await flush();
   typeAfter(editor, 'Last paragraph', ' indeed');
   const md = editor.getMarkdown();
+  // the whole text: `\\[1\\]`, `\\(…\\)`, `  *     * [Astronomy]` and the blank-line runs included
   expect(md).toBe(IMPORTED.replace('Last paragraph.', 'Last paragraph indeed.'));
-  expect(md).toContain('[\\[1\\]](./Outline#cite_note-1)');
-  expect(md).toContain('\\(organic chemistry, for example\\)');
-  expect(md).toContain('\n  *     * [Astronomy]');
-  expect(md).toContain('example\\).\n\n\n\n#### Astronomy');
 });
 
 test('`[[` link text typed in the Visual editor is saved as typed, the rest byte for byte', async () => {
@@ -322,44 +321,93 @@ describe('mapSourceBlocks and spliceVisualEdit', () => {
     expect(md).toContain('    * [AstXrobiology]');
   });
 
-  test('a document with another node than the source gives is not mapped', async () => {
+  test('a document with one more node than the source is not mapped', async () => {
     const {editor} = createEditor(IMPORTED);
     await flush();
     const {doc, schema} = view(editor).state;
     const longer = doc.copy(doc.content.addToEnd(schema.nodes.paragraph.create(null, schema.text('extra'))));
     expect(mapSourceBlocks(editor, IMPORTED, longer)).toBeNull();
   });
+});
 
-  test('a block Toast UI shows nothing for is kept byte for byte next to an edit', async () => {
-    const source = 'First.\n\n<aside>hidden</aside>\n\nSecond.\n';
-    const {editor} = createEditor(source);
+// Blocks Toast UI shows nothing for (HTML its sanitizer removes: <script>, <style>, ...). The
+// article editor's guard keeps such HTML visible, so a converter that drops `<aside>` blocks
+// stands in for them here.
+describe('a block Toast UI shows nothing for', () => {
+  const SOURCE = 'Alpha.\n\n<aside>hidden</aside>\n\nCharlie.\nDelta.\n\nBravo.\n';
+
+  async function hiddenFixture() {
+    const {editor} = createEditor('x\n');
     await flush();
-    // a converter that makes the HTML block produce no node, like a block sanitized away
     const convertor = Object.create(editor.convertor);
     convertor.toWysiwygModel = (md: any) => {
       const doc = editor.convertor.toWysiwygModel(md);
       return md.type === 'htmlBlock' ? doc.copy(doc.content.cut(0, 0)) : doc;
     };
     const fake = {convertor, toastMark: editor.toastMark};
-    const {doc} = view(editor).state;
-    const withoutHtml = doc.copy(doc.content.cut(0, doc.child(0).nodeSize).append(doc.content.cut(doc.content.size - doc.lastChild.nodeSize)));
-    const map = mapSourceBlocks(fake, source, withoutHtml);
-    expect(map.blocks.map((b) => b.nodes.length)).toEqual([1, 0, 1]);
     const {schema} = view(editor).state;
-    const edited = withoutHtml.copy(withoutHtml.content.replaceChild(0, schema.nodes.paragraph.create(null, schema.text('First, edited.'))));
-    expect(spliceVisualEdit(fake, map, edited)).toBe('First, edited.\n\n<aside>hidden</aside>\n\nSecond.\n');
+    // the Visual document such a converter builds, block by block
+    const nodes: any[] = [];
+    for (let md = new editor.toastMark.constructor(SOURCE, editor.toastMark.parser.options).getRootNode().firstChild; md; md = md.next) {
+      const part = convertor.toWysiwygModel(md);
+      for (let i = 0; i < part.childCount; i++) nodes.push(part.child(i));
+    }
+    const docOf = (list: any[]) => schema.topNodeType.create(null, list);
+    const map = mapSourceBlocks(fake, SOURCE, docOf(nodes));
+    const para = (text: string) => schema.nodes.paragraph.create(null, schema.text(text));
+    const at = (text: string) => nodes.findIndex((n) => n.textContent === text);
+    return {fake, map, nodes, docOf, para, at};
+  }
+
+  test('is glued to the block before it, never aligned on its own', async () => {
+    const {map} = await hiddenFixture();
+    expect(map.blocks.map((b) => b.nodes.length)).toEqual([1, 2, 2]);
+    expect(SOURCE.slice(map.blocks[0].from, map.blocks[0].to)).toBe('Alpha.\n\n<aside>hidden</aside>');
+  });
+
+  test('stays when the block it is glued to is edited', async () => {
+    const {fake, map, nodes, docOf, para, at} = await hiddenFixture();
+    const edited = nodes.with(at('Alpha.'), para('Alpha, edited.'));
+    expect(spliceVisualEdit(fake, map, docOf(edited))).toBe(SOURCE.replace('Alpha.', 'Alpha, edited.'));
+  });
+
+  test('stays in place when the blocks on both sides of it are edited', async () => {
+    const {fake, map, nodes, docOf, para, at} = await hiddenFixture();
+    const edited = nodes.with(at('Alpha.'), para('Alpha, edited.')).with(at('Charlie.'), para('Charlie, edited.'));
+    expect(spliceVisualEdit(fake, map, docOf(edited))).toBe(SOURCE.replace('Alpha.', 'Alpha, edited.').replace('Charlie.', 'Charlie, edited.'));
+  });
+
+  test('stays when the block it is glued to is deleted', async () => {
+    const {fake, map, nodes, docOf, at} = await hiddenFixture();
+    const edited = nodes.filter((_, i) => i !== at('Alpha.'));
+    expect(spliceVisualEdit(fake, map, docOf(edited))).toBe(SOURCE.replace('Alpha.\n\n', ''));
+  });
+
+  test('stays when the block after it is deleted', async () => {
+    const {fake, map, nodes, docOf, at} = await hiddenFixture();
+    // Charlie's block is its two lines
+    const edited = nodes.filter((_, i) => i !== at('Charlie.') && i !== at('Delta.'));
+    expect(spliceVisualEdit(fake, map, docOf(edited))).toBe(SOURCE.replace('Charlie.\nDelta.\n\n', ''));
   });
 });
 
 describe('deleting a block between two others', () => {
   test('a list right after a paragraph, leaving an empty paragraph: a blank line separates them', async () => {
-    const source = 'Intro:\n* a\n* b\n\nNext para.\n';
+    const source = 'Intro:\n* a\n* b\n\nNext para.\n'.replace('* a\n* b', '* ab\n* cd');
     const {editor} = createEditor(source);
     await flush();
-    const list = topLevelOf(editor, 'a');
+    const list = topLevelOf(editor, 'ab');
     expect(list.node.type.name).toBe('bulletList');
     view(editor).dispatch(view(editor).state.tr.replaceWith(list.from, list.to, view(editor).state.schema.nodes.paragraph.create()));
     expect(editor.getMarkdown()).toBe('Intro:\n\nNext para.\n');
+  });
+
+  test('next to a heading after it: the heading keeps its own gap', async () => {
+    const {editor} = createEditor('# A\n\nOne.\n\n## B\n');
+    await flush();
+    const one = topLevelOf(editor, 'One.');
+    view(editor).dispatch(view(editor).state.tr.delete(one.from, one.to));
+    expect(editor.getMarkdown()).toBe('# A\n\n## B\n');
   });
 
   test('a heading right after a paragraph, joining them: Toast UI\'s soft break', async () => {
@@ -428,9 +476,12 @@ describe('structural edits', () => {
     for (const line of removed) expect(lines.indexOf(line)).toBeGreaterThanOrEqual(first);
     for (const line of removed) expect(lines.indexOf(line)).toBeLessThanOrEqual(first + 1);
     expect(md).toContain('You can help by (edited)');
+    // everything before and after the table is byte for byte the source
+    expect(md.startsWith(`${lines.slice(0, first).join('\n')}\n`)).toBe(true);
+    expect(md.endsWith(`\n${lines.slice(first + 2).join('\n')}`)).toBe(true);
   });
 
-  test('undoing an edit gives the source back, byte for byte', async () => {
+  test('removing what was typed gives the source back, byte for byte', async () => {
     const {editor} = createEditor(OUTLINE);
     await flush();
     const pos = posOf(editor, 'Natural science can be described');
@@ -481,14 +532,115 @@ test('a citation in a Visual document already edited adds only its reference and
 });
 
 test('a source with \\r\\n line breaks is not mapped, and still saves the edit', async () => {
-  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const {editor} = createEditor('First line.\r\n\r\nSecond line.\r\n');
   await flush();
   expect(mapSourceBlocks(editor, 'First line.\r\n\r\nSecond line.\r\n', view(editor).state.doc)).toBeNull();
   typeAfter(editor, 'Second', ' and last');
-  expect(editor.getMarkdown()).toContain('Second and last line.');
-  expect(warn).not.toHaveBeenCalled(); // not mapped by design: no warning
-  warn.mockRestore();
+  // the line merge of the whole document (not mapped by design: no warning): \r\n kept on
+  // the untouched lines; the final line break is lost, as before #562
+  expect(editor.getMarkdown()).toBe('First line.\r\n\r\nSecond and last line.');
+});
+
+describe('review of #568 (2)', () => {
+  test('a moved paragraph keeps its source bytes, escapes included', async () => {
+    const source = 'Intro.\n\n1986\\. The year *it* began.\n\nMiddle.\n\nEnd.\n';
+    const {editor} = createEditor(source);
+    await flush();
+    const {doc} = view(editor).state;
+    const nodes = Array.from({length: doc.childCount}, (_, i) => doc.child(i));
+    const year = nodes.findIndex((n: any) => n.textContent.startsWith('1986'));
+    // drag the paragraph (with the empty paragraph before it) to the end
+    const moved = [...nodes.slice(0, year - 1), ...nodes.slice(year + 1), nodes[year - 1], nodes[year]];
+    const tr = view(editor).state.tr.replaceWith(0, doc.content.size, moved);
+    view(editor).dispatch(tr);
+    expect(editor.getMarkdown()).toBe('Intro.\n\nMiddle.\n\nEnd.\n\n1986\\. The year *it* began.\n');
+  });
+
+  test('two identical blocks: one deleted, the other edited', async () => {
+    const {editor} = createEditor('Same.\n\nOther.\n\nSame.\n');
+    await flush();
+    const {doc} = view(editor).state;
+    const nodes = Array.from({length: doc.childCount}, (_, i) => doc.child(i));
+    const {schema} = view(editor).state;
+    // [Same, gap, Other, gap, Same]: the first Same and its following gap go, the last is edited
+    const edited = [nodes[2], nodes[3], schema.nodes.paragraph.create(null, schema.text('Same, edited.'))];
+    view(editor).dispatch(view(editor).state.tr.replaceWith(0, doc.content.size, edited));
+    expect(editor.getMarkdown()).toBe('Other.\n\nSame, edited.\n');
+  });
+
+  test('an article of about 100 KB: one typed word changes one line', async () => {
+    const big = Array.from({length: 4}, () => OUTLINE.replace(/^---[\s\S]*?\n---\n/, '')).join('\n');
+    const {editor} = createEditor(big);
+    await flush();
+    typeAfter(editor, 'Natural science can be described', ' X');
+    expect(lineDiff(big, editor.getMarkdown())).toEqual({
+      removed: ['Natural science can be described as all of the following:'],
+      added: ['Natural science can be described X as all of the following:'],
+    });
+  });
+
+  test('a document rebuilt with new node objects aligns by equality', async () => {
+    const {editor} = createEditor(OUTLINE);
+    await flush();
+    const map = mapSourceBlocks(editor, OUTLINE, view(editor).state.doc);
+    typeAfter(editor, 'Experiment', 'X', 3);
+    const {doc} = view(editor).state;
+    const copy = doc.type.schema.nodeFromJSON(doc.toJSON());
+    expect(copy.child(1)).not.toBe(doc.child(1));
+    expect(spliceVisualEdit(editor, map, copy)).toBe(OUTLINE.replace('[Experiment]', '[ExpXeriment]'));
+  });
+
+  test('a paragraph inserted before the first block and after the last', async () => {
+    const {editor} = createEditor(IMPORTED);
+    await flush();
+    const {schema} = view(editor).state;
+    const para = (text: string) => schema.nodes.paragraph.create(null, schema.text(text));
+    view(editor).dispatch(view(editor).state.tr.insert(0, [para('New first.'), schema.nodes.paragraph.create()]));
+    const end = view(editor).state.doc.content.size;
+    view(editor).dispatch(view(editor).state.tr.insert(end, [schema.nodes.paragraph.create(), para('New last.')]));
+    expect(editor.getMarkdown()).toBe(`New first.\n\n${IMPORTED}\nNew last.\n`);
+  });
+
+  test('a heading made a paragraph: a blank line after the heading before it, a soft break before the paragraph after it', async () => {
+    const {editor} = createEditor('# A\n# Title\n\nNext.\n');
+    await flush();
+    const title = topLevelOf(editor, 'Title');
+    view(editor).dispatch(view(editor).state.tr.setNodeMarkup(title.from, view(editor).state.schema.nodes.paragraph));
+    // "# A\nTitle" would make Title part of nothing else, but Toast UI writes two paragraphs in
+    // a row as lines of one paragraph, and the Visual editor now has two in a row
+    expect(editor.getMarkdown()).toBe('# A\n\nTitle\nNext.\n');
+  });
+
+  test('two adjacent blocks edited one after the other: both edits are saved', async () => {
+    const {editor} = createEditor(OUTLINE);
+    await flush();
+    typeAfter(editor, 'Overview of and topical guide', ' (A)');
+    expect(editor.getMarkdown()).toContain('Overview of and topical guide (A) to natural science');
+    typeAfter(editor, 'The following ', '(B) ');
+    expect(lineDiff(OUTLINE, editor.getMarkdown()).added).toEqual([
+      'Overview of and topical guide (A) to natural science',
+      'The following (B) [outline](./Outline_\\(list\\) "Outline \\(list\\)") is provided as an overview of and topical guide to natural science:',
+    ]);
+  });
+
+  test('typed markdown after an escaped backtick is unescaped', async () => {
+    const {editor} = createEditor('A \\` tick here.\n');
+    await flush();
+    typeAfter(editor, ' tick here', ' **b**');
+    expect(editor.getMarkdown()).toBe('A \\` tick here **b**.\n');
+  });
+
+  test('inline HTML and a base64 image next to an edit keep their bytes, no placeholder', async () => {
+    const image = `![dot](data:image/png;base64,${'A'.repeat(60)})`;
+    const source = `Inline <!-- note --> comment.\n\nSee ${image} here.\n\nOther.\n`;
+    const {editor} = createEditor(source);
+    await flush();
+    typeAfter(editor, ' here.', ' Now', ' here'.length);
+    typeAfter(editor, ' comment.', ' Yes', ' comment'.length);
+    const md = editor.getMarkdown();
+    expect(md).not.toContain('$$widget');
+    expect(md).toBe(`Inline <!-- note --> comment Yes.\n\nSee ${image} here Now.\n\nOther.\n`);
+  });
 });
 
 describe('spliceLine', () => {
@@ -499,6 +651,10 @@ describe('spliceLine', () => {
 
   test('replaces a word, escapes in it included', () => {
     expect(spliceLine('a \\(b\\) c', 'a (b) c', 'a d c')?.line).toBe('a d c');
+  });
+
+  test('does not cut an escape in two', () => {
+    expect(spliceLine('a \\* b', 'a \\* b', 'a \\_ b')?.line).toBe('a \\_ b');
   });
 
   test('finds the place from the text before it', () => {

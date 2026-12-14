@@ -3,6 +3,9 @@
 
 // @ts-expect-error - @toast-ui/editor has type definition issues with package.json exports
 import Editor from '@toast-ui/editor';
+import {readFileSync} from 'node:fs';
+import {dirname, join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {installLosslessMarkdownTracker} from '../comp/losslessMarkdown.ts';
 import {installBase64WidgetPatch} from '../comp/base64ImageWidget.ts';
 import {installInternalLinkView} from './internal-link-view.ts';
@@ -202,28 +205,7 @@ test('insertLink in the Visual editor keeps an address with a parenthesis a link
 // What Toast UI's Visual serializer rewrites (the Wikipedia import of "Outline of natural
 // science", #158): list items whose content is indented code, escaped brackets and
 // parentheses, two-space list indents and runs of blank lines between blocks.
-const IMPORTED = [
-  'The following [outline](./Outline_\\(list\\) "Outline \\(list\\)") is provided as an overview:',
-  '',
-  '**[Natural science](./Natural_science "Natural science")** – a branch of science. Each of these are natural sciences.',
-  '',
-  '  * Branch of [science](./Outline_of_science "Outline of science").[\\[1\\]](./Outline#cite_note-1)',
-  '  * Physical science \\(organic chemistry, for example\\).',
-  '',
-  '',
-  '',
-  '#### Astronomy',
-  '',
-  '  *     * [Astronomy](./Outline_of_astronomy "Outline of astronomy") – the universe \\(such as galaxies\\). ',
-  '      * [Astrobiology](./Astrobiology "Astrobiology") – life in the universe',
-  '',
-  '',
-  '',
-  '#### Physics',
-  '',
-  'Last paragraph.',
-  '',
-].join('\n');
+const IMPORTED = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../comp/testdata/outline-excerpt.md'), 'utf8');
 
 test('a citation in a Visual document the writer has not edited only adds its reference and definition (#158)', async () => {
   const {editor} = createEditor(IMPORTED, 'wysiwyg');
