@@ -34,6 +34,10 @@ test('All clear when no case is open', async ({browser}, workerInfo) => {
   const page = await queuePage(browser, workerInfo);
   await expect(page.locator('.moderation-queue-hello')).toHaveText(/^Good (morning|afternoon|evening), /);
   await expect(page.locator('.moderation-queue-overview')).toHaveText('No open cases right now.');
+  // Wave 8798:41733: the exported image, 58.58px, loaded
+  const wave = page.locator('img.moderation-queue-wave');
+  expect((await wave.boundingBox()).width).toBeCloseTo(58.58, 1);
+  expect(await wave.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(176);
   const empty = page.locator('.moderation-all-clear');
   await expect(empty.locator('h2')).toHaveText('All clear');
   await expect(empty.locator('a')).toHaveAttribute('href', /\/-\/moderation\?state=closed$/);

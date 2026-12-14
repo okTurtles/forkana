@@ -42,7 +42,7 @@
 	<div class="moderation-queue-title-row">
 		<div class="moderation-queue-greeting">
 			{{/* "Wave" (an image fill in Figma, 58.58px; 54.68px on a phone) */}}
-			<span class="moderation-queue-wave" aria-hidden="true">👋</span>
+			<img class="moderation-queue-wave" src="{{AssetUrlPrefix}}/img/moderation/wave@3x.png" alt="" width="59" height="59">
 			<div>
 				<h1 class="moderation-queue-hello" data-greeting-name="{{$doerName}}">{{ctx.Locale.Tr "moderation.queue.greeting" $doerName}}</h1>
 				<p class="moderation-queue-overview">
