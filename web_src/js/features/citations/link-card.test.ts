@@ -13,3 +13,10 @@ test('markdownLinkAt finds the internal link around the caret (#158)', () => {
   expect(markdownLinkAt(line, 2)).toBeNull();
   expect(markdownLinkAt(line, 45)).toBeNull(); // not an internal link
 });
+
+test('markdownLinkAt: "\\\\[" opens a link, "\\[" doesn\'t, an image is no link (review of 2026-12-14, #14)', () => {
+  expect(markdownLinkAt('a \\\\[X](subject/X) b', 5)).toEqual({start: 4, end: 18, label: 'X', url: 'subject/X'});
+  expect(markdownLinkAt('a \\[X](subject/X) b', 5)).toBeNull();
+  expect(markdownLinkAt('a ![X](subject/X) b', 5)).toBeNull();
+  expect(markdownLinkAt('a \\![X](subject/X) b', 6)?.label).toBe('X');
+});

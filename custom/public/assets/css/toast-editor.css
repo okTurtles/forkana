@@ -526,7 +526,7 @@
 }
 
 [data-theme] .toastui-editor-md-list-item-style.toastui-editor-md-list-item-even {
-  color: var(--color-danger-fg);
+  color: var(--color-red);
 }
 
 /* Inline code bg (light pinkish → dark markup-code-inline) */
@@ -766,8 +766,9 @@
 
 /* #158: the evidence agreement under the editor (Frame 758532253 7017:80851, 24px under the
    editor box in Frame 758532257 7017:80808): a 1px #d1d9e0 @70% border, 8px corners, 12px
-   padding; the 16px checkbox 2px down (Checkbox wrapper 2/0) and 8px from the label, Inter
-   400 12/20 #1f2328 with its link Inter 600 #4e40fa. Ticked, the box is #4e40fa with 3px
+   padding (11px here: Figma's 12px includes the 1px inside stroke); the 16px checkbox 2px
+   down (Checkbox wrapper 2/0) and 8px from the label, Inter 400 12/20 #1f2328 with its link
+   Inter 600 #4e40fa. Ticked, the box is #4e40fa with 3px
    corners (_CheckboxInput, modules/checkbox.css). Tried unticked, it turns red (below). */
 .article-evidence-agreement {
   margin-top: 24px;

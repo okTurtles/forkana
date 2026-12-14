@@ -6,6 +6,7 @@
 import {appendFootnoteDefinition, isInFencedCode} from './footnote-markdown.ts';
 import {escapeMarkdownText, markdownDestination} from './citation-format.ts';
 import {stripWidgetPlaceholders} from '../comp/base64ImageWidget.ts';
+import {visualMarkdownOf} from '../comp/losslessMarkdown.ts';
 
 // The part of Toast UI Editor the tools use.
 export type ToolsEditor = {
@@ -162,6 +163,21 @@ export function insertFootnote(editor: ToolsEditor, from: number, to: number, la
   const at = findText(v, reference, occurrence);
   if (at >= 0) setCaret(v, at + reference.length);
   focusEditor(editor);
+}
+
+// sourceOffsetOfVisual finds where the Visual document's position pos is in the article's
+// markdown: the position is marked in a copy of the document, which the lossless tracker
+// splices into the source (#562), so only the mark is added to the text, at its place in the
+// source line (before the backslash of an escaped character it precedes). Null when the
+// tracker cannot tell.
+export function sourceOffsetOfVisual(editor: ToolsEditor, pos: number): {source: string, offset: number} | null {
+  if (editor.isMarkdownMode()) return null;
+  const {state} = currentView(editor);
+  const markdown = visualMarkdownOf(editor, state.tr.insert(pos, state.schema.text(CARET_MARK)).doc);
+  if (markdown === null) return null;
+  const offset = markdown.indexOf(CARET_MARK);
+  if (offset < 0 || markdown.includes(CARET_MARK, offset + 1)) return null;
+  return {source: markdown.slice(0, offset) + markdown.slice(offset + CARET_MARK.length), offset};
 }
 
 // findText returns the document position of the (skip+1)-th occurrence of text in a text

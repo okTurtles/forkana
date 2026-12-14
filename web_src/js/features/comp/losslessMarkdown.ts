@@ -167,6 +167,18 @@ function resolveSerialization(pristine: string, baseline: string, serialized: st
   return unescapeTypedMarkdown(serialized, adoptedByMultiset(baseline, serialized));
 }
 
+// The tracker's block splice, for tools that need a Visual document's markdown without
+// making it the editor's (#158/#562: the citation tools read where a position is in the
+// source). Set by installLosslessMarkdownTracker.
+const visualMarkdownOfs = new WeakMap<object, (doc: unknown) => string | null>();
+
+// visualMarkdownOf returns the article's markdown for the Visual document doc (which may
+// differ from the editor's), spliced block by block into the source, or null when the editor
+// is not in Visual mode or the document cannot be mapped.
+export function visualMarkdownOf(editor: object, doc: unknown): string | null {
+  return visualMarkdownOfs.get(editor)?.(doc) ?? null;
+}
+
 export function installLosslessMarkdownTracker(editor: LosslessEditor, textarea: HTMLTextAreaElement, {focus = true}: {focus?: boolean} = {}): void {
   // Captured after installBase64WidgetPatch: strips $$widget$$ placeholders, so baseline
   // comparisons can never differ on placeholder syntax alone.
@@ -365,4 +377,14 @@ export function installLosslessMarkdownTracker(editor: LosslessEditor, textarea:
   // content via setMarkdown()) now goes through the lossless layer.
   editor.getMarkdown = getLosslessMarkdown;
   editor.setMarkdown = applyMarkdown;
+
+  visualMarkdownOfs.set(editor, (doc: unknown) => {
+    if (editor.isMarkdownMode() || !blockMap || blockMap.source !== sourceText) return null;
+    try {
+      // with stats: not the memoized result of the editor's own document
+      return spliceVisualEdit(editor, blockMap, doc, {});
+    } catch {
+      return null;
+    }
+  });
 }

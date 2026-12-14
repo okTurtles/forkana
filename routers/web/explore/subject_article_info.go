@@ -30,6 +30,20 @@ const (
 	articleSourcesAll   = 10
 )
 
+// requireSignedInJSON answers 401 with a JSON message when the doer isn't signed in, and
+// reports whether the handler may go on. The article lists and sections are for the article
+// editor's link tools, which a signed-out reader can open too (the logged-out Edit tab):
+// reqSignIn's redirect would set the post-login redirect_to cookie to this JSON URL and send
+// the tool the login page, so the tools get a 401 they can show as "sign in" instead
+// (Pedro's review, 3; review of 2026-12-14, #2).
+func requireSignedInJSON(ctx *context.Context) bool {
+	if ctx.IsSigned {
+		return true
+	}
+	ctx.JSON(http.StatusUnauthorized, map[string]any{"message": "sign in to see the articles"})
+	return false
+}
+
 // readArticleReadme returns the README of the owner's article in the subject, if the doer may
 // read it; ok is false when there is no such article to show. The subject is the one the
 // caller loaded: a list of its articles doesn't look it up again for each (Pedro's review, 3).
@@ -66,7 +80,10 @@ func readArticleReadme(ctx *context.Context, subject *repo_model.Subject, owner 
 		return nil, "", false, err
 	}
 	// read through the blob: its buffer grows with the content, where commit.GetFileContent sets
-	// the whole size limit aside first (20 MiB by default, for each article; Pedro's review, 1)
+	// the whole size limit aside first (20 MiB by default, for each article; Pedro's review, 1).
+	// An article longer than MaxDisplayFileSize, which the article page doesn't show in full
+	// either, is read up to that size: its sections and its source count then stop there
+	// (review of 2026-12-14, #15).
 	entry, err := commit.GetTreeEntryByPath("README.md")
 	if err != nil {
 		if git.IsErrNotExist(err) {
@@ -181,6 +198,11 @@ func extractHeadings(rendered string) []articleHeading {
 				if c.Type == html.TextNode {
 					buf.WriteString(c.Data)
 				}
+				// a footnote marker is not the title: "## Crew[^1]" is "Crew", not "Crew1"
+				// (review of 2026-12-14, #13)
+				if c.Type == html.ElementNode && c.Data == "sup" {
+					return
+				}
 				for cc := c.FirstChild; cc != nil; cc = cc.NextSibling {
 					text(cc)
 				}
@@ -205,6 +227,9 @@ func extractHeadings(rendered string) []articleHeading {
 // (subject/Apollo 11/Tom66#crew). The headings are those of the rendered article, with the ids
 // it renders. An article the doer cannot read has no sections.
 func SubjectHeadings(ctx *context.Context) {
+	if !requireSignedInJSON(ctx) {
+		return
+	}
 	subjectName, owner := ctx.FormTrim("subject"), ctx.FormTrim("owner")
 	empty := map[string]any{"subject": "", "owner": "", "headings": []articleHeading{}}
 	if subjectName == "" || owner == "" {

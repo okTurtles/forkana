@@ -5,6 +5,17 @@ import {create_first_article, delete_repo, load_logged_in_context, login_user} f
 // reported", and the agreement under the article editor (Figma 7017:80851).
 // Fixtures: user2 owns repo1, the only article of the subject "example-subject".
 
+// rgbaOf reads a computed colour, "rgb(r, g, b)", "rgba(r, g, b, a)" or "color(srgb r g b / a)",
+// as [r, g, b] in whole 0–255 and a in 0–1 to two decimals.
+function rgbaOf(css: string): number[] {
+  const srgb = /^color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)(?: \/ ([\d.]+))?\)$/.exec(css);
+  const rgb = /^rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)$/.exec(css);
+  const m = srgb ?? rgb;
+  if (!m) throw new Error(`not a colour this test reads: ${css}`);
+  const scale = srgb ? 255 : 1;
+  return [Math.round(Number(m[1]) * scale), Math.round(Number(m[2]) * scale), Math.round(Number(m[3]) * scale), Math.round(Number(m[4] ?? 1) * 100) / 100];
+}
+
 test.describe('Evidence-based policy (#158)', () => {
   test('the contributing guidelines put evidence first and say what counts as evidence', async ({page}) => {
     await page.setViewportSize({width: 1440, height: 900});
@@ -58,13 +69,18 @@ test.describe('Evidence-based policy (#158)', () => {
       expect(editRequests).toBe(0);
       // the unticked state (Frame 758532253 7017:67157): #b3261e @8% inside a 1px #cf222e
       // border; the label keeps its #1f2328 Inter 400 12/20 and its #4e40fa link. It stays.
-      const colors = () => box.evaluate((el) => {
-        const s = getComputedStyle(el);
-        const label = getComputedStyle(el.querySelector('label'));
-        const link = getComputedStyle(el.querySelector('a'));
-        return {bg: s.backgroundColor, border: s.borderTopColor, borderWidth: s.borderTopWidth, text: label.color, size: label.fontSize, weight: label.fontWeight, link: link.color};
-      });
-      const missing = {bg: 'rgba(179, 38, 30, 0.08)', border: 'rgb(207, 34, 46)', borderWidth: '1px', text: 'rgb(31, 35, 40)', size: '12px', weight: '400', link: 'rgb(78, 64, 250)'};
+      // the colours as rounded numbers: each browser writes a computed colour its own way
+      // ("rgb(…)", "color(srgb …)"; review of 2026-12-14, #24)
+      const colors = async () => {
+        const s = await box.evaluate((el) => {
+          const own = getComputedStyle(el);
+          const label = getComputedStyle(el.querySelector('label'));
+          const link = getComputedStyle(el.querySelector('a'));
+          return {bg: own.backgroundColor, border: own.borderTopColor, borderWidth: own.borderTopWidth, text: label.color, size: label.fontSize, weight: label.fontWeight, link: link.color};
+        });
+        return {...s, bg: rgbaOf(s.bg), border: rgbaOf(s.border), text: rgbaOf(s.text), link: rgbaOf(s.link)};
+      };
+      const missing = {bg: [179, 38, 30, 0.08], border: [207, 34, 46, 1], borderWidth: '1px', text: [31, 35, 40, 1], size: '12px', weight: '400', link: [78, 64, 250, 1]};
       expect(await colors()).toEqual(missing);
       await page.waitForTimeout(1500); // eslint-disable-line playwright/no-wait-for-timeout -- a state, not a flash: still there later
       expect(await colors()).toEqual(missing);
@@ -72,7 +88,7 @@ test.describe('Evidence-based policy (#158)', () => {
       // ticked, it is back to its 1px #d1d9e0 @70% border on no fill
       await box.locator('input[type="checkbox"]').check();
       await expect(box).not.toHaveClass(/is-missing/);
-      expect(await colors()).toMatchObject({bg: 'rgba(0, 0, 0, 0)', border: 'color(srgb 0.819608 0.85098 0.878431 / 0.7)'}); // #d1d9e0 @70%
+      expect(await colors()).toMatchObject({bg: [0, 0, 0, 0], border: [209, 217, 224, 0.7]});
       await page.locator('#submit-changes-button').click();
       await expect.poll(() => editRequests).toBe(1);
       await context.close();

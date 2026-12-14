@@ -9,6 +9,7 @@ import {applyAreYouSure, ignoreAreYouSure} from '../vendor/jquery.are-you-sure.t
 import {fomanticQuery} from '../modules/fomantic/base.ts';
 import {submitFormFetchAction} from './common-fetch-action.ts';
 import {checkEvidenceAgreement} from './article-evidence.ts';
+import {checkArticleSummary} from './article-summary.ts';
 
 function initEditPreviewTab(elForm: HTMLFormElement) {
   const elTabMenu = elForm.querySelector('.repo-editor-menu');
@@ -193,9 +194,9 @@ export function initRepoEditor() {
       // A modal which asks if an empty file should be committed
       if (!editArea.value) {
         e.preventDefault();
-        // #158: that commit is submitted by script, past the browser's check of the
-        // evidence agreement (a first article)
-        if (!checkEvidenceAgreement()) return;
+        // #158: that commit is submitted by script, past the browser's checks of the Summary and
+        // the evidence agreement (a first article; review of 2026-12-14, #23)
+        if (!checkArticleSummary() || !checkEvidenceAgreement()) return;
         if (await confirmModal({
           header: elForm.getAttribute('data-text-empty-confirm-header'),
           content: elForm.getAttribute('data-text-empty-confirm-content'),

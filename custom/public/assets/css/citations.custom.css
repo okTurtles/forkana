@@ -33,6 +33,8 @@
   /* citation modal 7036:62858; the rings are the (themed) border at 50%, review #13 */
   --shadow-citation-dialog: 0 40px 80px rgba(37, 41, 46, 0.24), 0 0 0 1px color-mix(in srgb, var(--color-citation-border) 50%, transparent);
   --shadow-citation-button: 0 1px 0 rgba(31, 35, 40, 0.04); /* Button 36:1619 */
+  --shadow-citation-input: inset 0 1px 0 rgba(31, 35, 40, 0.04); /* TextInput 40000774:82680 */
+  --color-citation-danger: var(--color-citation-missing); /* Remove 40000774:82905: #d1242f */
   --color-citation-button-primary-border: rgba(31, 35, 40, 0.15);
 }
 

@@ -149,8 +149,14 @@ export function replaceFootnoteDefinition(markdown: string, label: string, text:
   return out.join('\n');
 }
 
+// a line that starts a block of its own, so no lazy continuation of a paragraph: a definition,
+// a heading, a quote, a list item, a fence or a thematic break
+const BLOCK_START_RE = /^ {0,3}(?:\[\^[^\]\s]+\]:|#{1,6}(?:\s|$)|>|[-*+]\s|\d{1,9}[.)]\s|`{3,}|~{3,}|(?:[-*_][ \t]*){3,}$)/;
+
 // definitionBlock finds the lines of label's first definition: its own line and the lines that
-// continue it, indented by 4 spaces or a tab, maybe after blank lines (review #6).
+// continue it: indented by 4 spaces or a tab, maybe after blank lines (review #6), or, right
+// after it, any line that doesn't start a block of its own, which Markdown also reads as the
+// same paragraph (a lazy continuation, review of 2026-12-14, #9).
 function definitionBlock(lines: Line[], label: string): {start: number, end: number} | null {
   const start = lines.findIndex((line) => {
     const m = line.inCode ? null : DEFINITION_RE.exec(line.text);
@@ -158,11 +164,15 @@ function definitionBlock(lines: Line[], label: string): {start: number, end: num
   });
   if (start < 0) return null;
   let end = start + 1;
+  let sawBlank = false;
   for (let j = start + 1; j < lines.length; j++) {
     const t = lines[j].text;
-    if (/^(?: {4}|\t)/.test(t) && t.trim() !== '') {
+    if (t.trim() === '') {
+      sawBlank = true;
+    } else if (/^(?: {4}|\t)/.test(t) || (!sawBlank && !BLOCK_START_RE.test(t))) {
       end = j + 1;
-    } else if (t.trim() !== '') {
+      sawBlank = false;
+    } else {
       break;
     }
   }
@@ -199,7 +209,14 @@ export function removeFootnoteReference(markdown: string, label: string, index: 
   let n = 0;
   let left = 0;
   for (const [li, line] of lines.entries()) {
-    if (line.inCode || DEFINITION_RE.test(line.text)) continue;
+    if (line.inCode) continue;
+    const def = DEFINITION_RE.exec(line.text);
+    if (def) {
+      // another source's definition citing this one ("[^2]: See also [^1].") keeps it, though
+      // its uses there are not the body's uses the index counts (review of 2026-12-14, #8)
+      if (def[1] !== label) left += referenceMatches(def[2]).filter((m) => m.label === label).length;
+      continue;
+    }
     for (const m of referenceMatches(line.text)) {
       if (m.label !== label) continue;
       if (n === index) {
@@ -211,11 +228,14 @@ export function removeFootnoteReference(markdown: string, label: string, index: 
     }
   }
   if (left > 0) return out.join('\n');
-  // the last use is gone: drop the definition with its continuation lines, and a blank line it
-  // leaves at the end
+  // the last use is gone: drop the definition with its continuation lines and, when it ended
+  // the document, the blank lines it leaves there (only then: review of 2026-12-14, #10)
   const block = definitionBlock(lines, label);
-  if (block) out.splice(block.start, block.end - block.start);
-  return out.join('\n').replace(/\n{3,}$/, '\n\n').replace(/\n\n$/, '\n');
+  if (!block) return out.join('\n');
+  const atEnd = lines.slice(block.end).every((l) => l.text.trim() === '');
+  out.splice(block.start, block.end - block.start);
+  const result = out.join('\n');
+  return atEnd ? result.replace(/\n{2,}$/, '\n') : result;
 }
 
 // referenceAt finds the "[^label]" of a line that covers offset: a use, so not on a definition

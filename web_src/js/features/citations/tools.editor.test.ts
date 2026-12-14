@@ -158,13 +158,24 @@ test('the editor loses its combobox state when the list closes from outside (rev
   expect(view.dom.hasAttribute('aria-controls')).toBe(false);
 });
 
+// putCaret puts the caret at pos (Toast UI bundles its own TextSelection: reached through the
+// current selection's constructor)
+function putCaret(view: any, pos: number) {
+  view.dispatch(view.state.tr.setSelection(view.state.selection.constructor.create(view.state.doc, pos)));
+}
+
 // typeAtEnd types text at the end of the document, the caret after it, as the writer would
 function typeAtEnd(editor: any, text: string) {
   const view = currentView(editor);
   const end = view.state.doc.content.size - 1;
-  const tr = view.state.tr.insertText(text, end);
-  view.dispatch(tr.setSelection(view.state.selection.constructor.create(tr.doc, end + text.length)));
+  view.dispatch(view.state.tr.insertText(text, end));
+  putCaret(view, end + text.length);
   view.dom.dispatchEvent(new Event('input', {bubbles: true}));
+}
+
+// the names of the subject search's rows, as shown
+function rowNames(): string[] {
+  return Array.from(document.querySelectorAll('.citation-subject-search .citation-subject-row .citation-subject-name'), (r) => r.textContent);
 }
 
 test('"[[Subject/Owner#" lists the sections and links to one (#158)', async () => {
@@ -172,7 +183,7 @@ test('"[[Subject/Owner#" lists the sections and links to one (#158)', async () =
   await wait(0);
   typeAtEnd(editor, '[[Apollo 11/tom66#cr');
   await wait(300);
-  const rows = Array.from(document.querySelectorAll('.citation-subject-search .citation-subject-row .citation-subject-name'), (r) => r.textContent);
+  const rows = rowNames();
   expect(rows).toEqual(['Crew']);
   expect(document.querySelector('.citation-subject-heading').textContent).toBe('sections_in Apollo 11 tom66');
   currentView(editor).dom.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
@@ -184,7 +195,7 @@ test('"[[Subject/" lists the whole subject and its articles (#158)', async () =>
   await wait(0);
   typeAtEnd(editor, '[[Apollo 11/');
   await wait(300);
-  const rows = Array.from(document.querySelectorAll('.citation-subject-search .citation-subject-row .citation-subject-name'), (r) => r.textContent);
+  const rows = rowNames();
   expect(rows).toEqual(['Apollo 11', 'by_author tom66', 'by_author slow']);
   currentView(editor).dom.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true}));
   currentView(editor).dom.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
@@ -235,10 +246,6 @@ test('Insert [n] stays disabled until the link is there; a DOI pasted as a link 
   expect(document.querySelector<HTMLInputElement>('.citation-field[data-key="url"] input').value).toBe('10.1126/science.167.3918.449');
 });
 
-function putCaret(view: any, pos: number) {
-  view.dispatch(view.state.tr.setSelection(view.state.selection.constructor.create(view.state.doc, pos)));
-}
-
 test('a click strictly inside "[^n]" opens Edit citation; before or after it, it does not (review #9)', async () => {
   const editor = createEditor('Claim.[^1] more.\n\n[^1]: Text.\n');
   await wait(0);
@@ -274,7 +281,7 @@ test('"[[TCP/IP": a title with "/" is searched and can be linked (review #10)', 
   await wait(0);
   typeAtEnd(editor, '[[TCP/IP');
   await wait(300);
-  const rows = Array.from(document.querySelectorAll('.citation-subject-search .citation-subject-row .citation-subject-name'), (r) => r.textContent);
+  const rows = rowNames();
   expect(rows).toEqual(['new_subject TCP/IP']);
   currentView(editor).dom.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
   expect(editor.getMarkdown()).toBe('Network: [TCP/IP](subject/TCP%2FIP)');
@@ -285,7 +292,7 @@ test('"[[AC/DC" with both "AC" (and its author dc-fan) and "AC/DC": both are off
   await wait(0);
   typeAtEnd(editor, '[[AC/DC');
   await wait(300);
-  const rows = Array.from(document.querySelectorAll('.citation-subject-search .citation-subject-row .citation-subject-name'), (r) => r.textContent);
+  const rows = rowNames();
   expect(rows).toEqual(['AC', 'by_author dc-fan', 'AC/DC']);
   const view = currentView(editor);
   view.dom.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true}));
@@ -304,7 +311,7 @@ test('a wrong-case subject is not remembered as missing (CI review #7)', async (
   view.dom.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
   typeAtEnd(editor, '[[Apollo 11/');
   await wait(300);
-  const rows = Array.from(document.querySelectorAll('.citation-subject-search .citation-subject-row .citation-subject-name'), (r) => r.textContent);
+  const rows = rowNames();
   expect(rows).toEqual(['Apollo 11', 'by_author tom66', 'by_author slow']);
 });
 
@@ -321,6 +328,8 @@ test('a new search closes the articles beside the list; Enter acts on the main l
   typeAtEnd(editor, ' 1');
   await wait(300);
   expect(document.querySelector('.citation-subject-side')).toBeNull();
+  // the focus is the main list's: its row is the highlighted one
+  expect(document.querySelector('.citation-subject-search .citation-subject-row.is-active .citation-subject-name').textContent).toBe('new_subject Apollo 1');
   view.dom.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
   expect(editor.getMarkdown()).toBe('See [Apollo 1](subject/Apollo 1)');
 });
@@ -397,6 +406,8 @@ test('Remove in the Visual editor drops the clicked use, past a "[^1]" in inline
   openCiteTool(editor, {from: use.from, to: use.to, edit: {label: use.label, index: use.index}});
   document.querySelector<HTMLButtonElement>('.citation-dialog [data-action="remove"]').click();
   expect(editor.getMarkdown()).toMatch(/^`\[\^1\]` A\. B\.\[\^1\]/);
+  // the source still has a use: its definition stays
+  expect(editor.getMarkdown()).toMatch(/\n\[\^1\]: One\.\n?$/);
 });
 
 test('Change keeps a Source label\'s Markdown as it is, not escaped twice (CI review #4)', async () => {

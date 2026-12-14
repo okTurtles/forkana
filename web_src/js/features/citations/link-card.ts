@@ -40,17 +40,26 @@ export function parseSubjectURL(url: string): {subject: string, owner: string} |
 // the destination may hold balanced parentheses ("Mercury (planet)"). A label holding brackets
 // ("[Apollo [11]](…)") is not found: its card is not shown.
 export function markdownLinkAt(line: string, offset: number): {start: number, end: number, label: string, url: string} | null {
+  // a character is escaped by an odd run of backslashes before it ("\\[" is a real "[")
+  const escaped = (j: number) => {
+    let n = 0;
+    for (let b = j - 1; b >= 0 && line[b] === '\\'; b--) n++;
+    return n % 2 === 1;
+  };
   for (let i = line.indexOf('](subject/'); i >= 0; i = line.indexOf('](subject/', i + 1)) {
+    if (escaped(i)) continue;
     // the label's "[": the closest one before, not escaped
     let open = -1;
     for (let j = i - 1; j >= 0; j--) {
-      if (line[j] === '[' && line[j - 1] !== '\\') {
+      if (line[j] === '[' && !escaped(j)) {
         open = j;
         break;
       }
-      if (line[j] === ']' && line[j - 1] !== '\\') break;
+      if (line[j] === ']' && !escaped(j)) break;
     }
-    if (open < 0) continue;
+    // an image ("![alt](subject/X)") is no link: Remove link would leave "!alt" (review of
+    // 2026-12-14, #14)
+    if (open < 0 || (line[open - 1] === '!' && !escaped(open - 1))) continue;
     let depth = 1;
     let k = i + 2;
     for (; k < line.length && depth > 0; k++) {
@@ -162,7 +171,10 @@ async function showCard(editor: ToolsEditor, found: InternalLink): Promise<void>
 
   // "forkana.org/subject/Apollo 11/Tom66", as written
   const shown = `${window.location.host}${window.config.appSubUrl}/${decode(link.url)}`;
-  const el = createElementFromHTML(exists ? html`
+  // only a subject the server says is missing gets the missing card: when it could not say
+  // (signed out, a failed request), the link card, without "Create subject" (review of
+  // 2026-12-14, #6)
+  const el = createElementFromHTML(exists !== false ? html`
     <div class="citation-link-card" data-role="link-card" aria-label="${link.label}">
       <div class="citation-link-card-url">${htmlRaw(svg('forkana-atom', 16))}<span>${shown}</span></div>
       <div class="citation-link-card-actions">

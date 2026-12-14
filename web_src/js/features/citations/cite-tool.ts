@@ -44,7 +44,7 @@ import {
   removeFootnoteReference,
   replaceFootnoteDefinition,
 } from './footnote-markdown.ts';
-import {currentView, findText, focusEditor, insertFootnote, isInCode, setCaret, textBefore, type ToolsEditor} from './editor-ops.ts';
+import {currentView, findText, focusEditor, insertFootnote, isInCode, setCaret, sourceOffsetOfVisual, textBefore, type ToolsEditor} from './editor-ops.ts';
 import {showErrorToast} from '../../modules/toast.ts';
 import {closePopover} from './popover.ts';
 import {POST} from '../../modules/fetch.ts';
@@ -195,12 +195,23 @@ async function lookup(query: string): Promise<LookupSource | null> {
 }
 
 // setMarkdownKeepingUse rebuilds the document from the Markdown and puts the caret after the
-// index-th use of "[^label]" or, without a label (or that use), at fallback.
+// index-th use of "[^label]" or, without a label (or that use), at fallback. The index counts
+// uses as the Markdown does (not in code, not escaped); the document's text counts every
+// "[^label]". When the two counts disagree, the n-th text occurrence may be another use: the
+// caret goes to fallback instead (review of 2026-12-14, #11).
 function setMarkdownKeepingUse(editor: ToolsEditor, markdown: string, label: string | null, index: number, fallback: number): void {
   editor.setMarkdown(markdown, false);
   const view = currentView(editor);
   const ref = label ? `[^${label}]` : '';
-  const at = ref ? findText(view, ref, index) : -1;
+  let at = -1;
+  if (ref) {
+    const uses = countReferencesBefore(markdown, label) + (footnoteDefinitions(markdown).has(label) ? 1 : 0);
+    let occurrences = 0;
+    view.state.doc.descendants((node: any) => {
+      if (node.isText) occurrences += node.text.split(ref).length - 1;
+    });
+    if (occurrences === uses) at = findText(view, ref, index);
+  }
   setCaret(view, at >= 0 ? at + ref.length : fallback);
   focusEditor(editor);
 }
@@ -403,7 +414,12 @@ function openCiteDialog(editor: ToolsEditor, opts: CiteOptions): void {
     }
   }
 
+  // the value last looked up, while its lookup runs or once it succeeded: a paste then a blur
+  // ("change") would otherwise look the same value up twice (review of 2026-12-14, #12)
+  let lastLookup = '';
   async function runLookup(q: string) {
+    if (q === lastLookup) return;
+    lastLookup = q;
     const seq = ++lookupSeq;
     status.hidden = false;
     status.className = 'citation-lookup-status is-loading';
@@ -411,6 +427,7 @@ function openCiteDialog(editor: ToolsEditor, opts: CiteOptions): void {
     const src = await lookup(q);
     if (seq !== lookupSeq || !dialog.isConnected) return;
     if (!src) {
+      lastLookup = ''; // a failure may be retried
       status.className = 'citation-lookup-status is-failed';
       status.textContent = citationText('lookup_failed');
       return;
@@ -548,6 +565,7 @@ function openCiteDialog(editor: ToolsEditor, opts: CiteOptions): void {
     const {undo} = state.notice;
     state.notice = null;
     lookupSeq++; // a pending lookup is for the switched type
+    lastLookup = '';
     status.hidden = true;
     state.values[undo.type] = undo.values;
     state.type = undo.type;
@@ -640,9 +658,23 @@ export function citationUseAt(editor: ToolsEditor, pos: number): {label: string,
   const ref = referenceAt(line, $pos.parentOffset);
   if (!ref) return null;
   const from = pos - $pos.parentOffset + ref.start;
-  // the use's index among the label's uses, counted as the Markdown counts them (CI review #2)
-  const index = editor.isMarkdownMode() ? countReferencesBefore(textBefore(view, from), ref.label) : countVisualReferencesBefore(view, from, ref.label);
-  return {label: ref.label, index, from, to: from + (ref.end - ref.start)};
+  const to = from + (ref.end - ref.start);
+  if (editor.isMarkdownMode()) {
+    // the use's index among the label's uses, counted as the Markdown counts them (CI review #2)
+    return {label: ref.label, index: countReferencesBefore(textBefore(view, from), ref.label), from, to};
+  }
+  // The Visual text has no backslashes: "\[^1]" shows as "[^1]". The use is found in the
+  // article's markdown (the lossless tracker's, #562), where an escaped one is no use (review
+  // of 2026-12-14, #7); when the tracker cannot tell, the Visual document's own count.
+  const spliced = sourceOffsetOfVisual(editor, from);
+  if (spliced) {
+    const {source, offset} = spliced;
+    let backslashes = 0;
+    for (let i = offset - 1; i >= 0 && source[i] === '\\'; i--) backslashes++;
+    if (source[offset] !== '[' || backslashes % 2 === 1) return null;
+    return {label: ref.label, index: countReferencesBefore(source.slice(0, offset), ref.label), from, to};
+  }
+  return {label: ref.label, index: countVisualReferencesBefore(view, from, ref.label), from, to};
 }
 
 // installCitationEditing opens "Edit citation [n]" when the writer clicks a "[^n]" of a source

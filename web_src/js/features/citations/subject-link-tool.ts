@@ -48,6 +48,7 @@ type Side = {
   active: number,
   all: boolean, // every article, not only the first ones
   loading: boolean, // its rows are being fetched
+  signedOut: boolean, // the server answers these lists to signed-in writers only
   el: HTMLElement,
 };
 
@@ -133,11 +134,17 @@ export function internalSubjectOfURL(raw: string): {subject: string, owner: stri
 // ---------- the subjects linked recently (Heading "Recently linked", 7017:81407) ----------
 
 const RECENT_KEY = 'forkana-recent-subject-links';
+// how many the list shows and keeps: three rows (7017:81407)
+const RECENT_SHOWN = 3;
 
+// The names only: an article count kept from the day the subject was linked would go stale,
+// "no articles yet" blocking → on a subject that has some now (review of 2026-12-14, #19).
+// The rows show no count; → asks the server.
 function recentSubjects(): SubjectResult[] {
   try {
     const list = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]');
-    return Array.isArray(list) ? list.filter((r) => typeof r?.name === 'string').slice(0, ARTICLES_SHOWN) : [];
+    if (!Array.isArray(list)) return [];
+    return list.filter((r) => typeof r?.name === 'string').slice(0, RECENT_SHOWN).map((r): SubjectResult => ({name: r.name, articles: null}));
   } catch {
     return [];
   }
@@ -145,8 +152,8 @@ function recentSubjects(): SubjectResult[] {
 
 function rememberSubject(subject: SubjectResult): void {
   try {
-    const list = [subject, ...recentSubjects().filter((r) => r.name !== subject.name)].slice(0, 5);
-    localStorage.setItem(RECENT_KEY, JSON.stringify(list));
+    const names = [subject.name, ...recentSubjects().map((r) => r.name).filter((n) => n !== subject.name)].slice(0, RECENT_SHOWN);
+    localStorage.setItem(RECENT_KEY, JSON.stringify(names.map((name) => ({name}))));
   } catch {
     // no storage: nothing to remember
   }
@@ -154,8 +161,29 @@ function rememberSubject(subject: SubjectResult): void {
 
 // ---------- what the server says about a subject's articles ----------
 
-const articlesCache = new Map<string, Promise<{subject: string, articles: ArticleInfo[]}>>();
-const headingsCache = new Map<string, Promise<Heading[]>>();
+// How an answer about a subject's articles came: 'ok' (the subject may still be unknown, with
+// subject ""), 'signed-out' (the server answers these to signed-in writers only, with a 401: a
+// signed-out reader can open the logged-out Edit tab), or 'failed' (network, server error).
+// Only 'ok' says something about the subject: a failure is not "this subject doesn't exist"
+// (review of 2026-12-14, #2 and #6).
+type FetchStatus = 'ok' | 'signed-out' | 'failed';
+type ArticlesAnswer = {subject: string, articles: ArticleInfo[], status: FetchStatus};
+type HeadingsAnswer = {headings: Heading[], status: FetchStatus};
+
+const articlesCache = new Map<string, Promise<ArticlesAnswer>>();
+const headingsCache = new Map<string, Promise<HeadingsAnswer>>();
+
+// getJSON fetches an endpoint of the link tools and tells a 401 and a failure apart.
+async function getJSON(url: string): Promise<{data: any, status: FetchStatus}> {
+  try {
+    const resp = await GET(url);
+    if (resp.status === 401) return {data: null, status: 'signed-out'};
+    if (!resp.ok) return {data: null, status: 'failed'};
+    return {data: await resp.json(), status: 'ok'};
+  } catch {
+    return {data: null, status: 'failed'};
+  }
+}
 
 // How many source counts a list of articles asks for: none, those of the first articles shown
 // ("detail=1"), or those "See all" shows ("detail=all", up to the server's limit). They are git
@@ -163,47 +191,39 @@ const headingsCache = new Map<string, Promise<Heading[]>>();
 type ArticlesDetail = '' | 'some' | 'all';
 
 // fetchArticles lists a subject's articles. The cache key keeps the name's case (the server
-// looks it up exactly), and a subject not found is not kept: it may be created meanwhile, or
-// be found under its own case (CI review #7).
-function fetchArticles(subject: string, detail: ArticlesDetail = 'some'): Promise<{subject: string, articles: ArticleInfo[]}> {
+// looks it up exactly), and only a found subject is kept: a missing one may be created
+// meanwhile, or be found under its own case (CI review #7), and a failure may not happen again.
+function fetchArticles(subject: string, detail: ArticlesDetail = 'some'): Promise<ArticlesAnswer> {
   const key = JSON.stringify([detail, subject]);
   if (!articlesCache.has(key)) {
     articlesCache.set(key, (async () => {
-      try {
-        const param = detail === 'all' ? 'detail=all&' : detail ? 'detail=1&' : '';
-        const resp = await GET(`${window.config.appSubUrl}/explore/subjects/articles?${param}subject=${encodeURIComponent(subject)}`);
-        const data = await resp.json();
-        const result = {subject: data.subject ?? '', articles: data.articles ?? []};
-        if (!result.subject) articlesCache.delete(key);
-        return result;
-      } catch {
-        articlesCache.delete(key);
-        return {subject: '', articles: []};
-      }
+      const param = detail === 'all' ? 'detail=all&' : detail ? 'detail=1&' : '';
+      const {data, status} = await getJSON(`${window.config.appSubUrl}/explore/subjects/articles?${param}subject=${encodeURIComponent(subject)}`);
+      const result: ArticlesAnswer = {subject: data?.subject ?? '', articles: data?.articles ?? [], status};
+      if (!result.subject) articlesCache.delete(key);
+      return result;
     })());
   }
   return articlesCache.get(key);
 }
 
-function fetchHeadings(subject: string, owner: string): Promise<Heading[]> {
-  const key = `${subject.toLowerCase()}/${owner.toLowerCase()}`;
+function fetchHeadings(subject: string, owner: string): Promise<HeadingsAnswer> {
+  const key = JSON.stringify([subject, owner]);
   if (!headingsCache.has(key)) {
     headingsCache.set(key, (async () => {
-      try {
-        const resp = await GET(`${window.config.appSubUrl}/explore/subjects/headings?subject=${encodeURIComponent(subject)}&owner=${encodeURIComponent(owner)}`);
-        return (await resp.json()).headings ?? [];
-      } catch {
-        headingsCache.delete(key);
-        return [];
-      }
+      const {data, status} = await getJSON(`${window.config.appSubUrl}/explore/subjects/headings?subject=${encodeURIComponent(subject)}&owner=${encodeURIComponent(owner)}`);
+      if (status !== 'ok') headingsCache.delete(key);
+      return {headings: data?.headings ?? [], status};
     })());
   }
   return headingsCache.get(key);
 }
 
-// subjectExists reports whether a subject has been created (the link card, #158).
-export async function subjectExists(subject: string): Promise<boolean> {
-  return (await fetchArticles(subject, '')).subject !== '';
+// subjectExists reports whether a subject has been created (the link card, #158), or null
+// when the server could not say: signed out, or the request failed (review of 2026-12-14, #6).
+export async function subjectExists(subject: string): Promise<boolean | null> {
+  const answer = await fetchArticles(subject, '');
+  return answer.status === 'ok' ? answer.subject !== '' : null;
 }
 
 // ---------- texts ----------
@@ -324,7 +344,7 @@ function rowElement(s: Session, row: Row, where: 'main' | 'side'): HTMLElement {
         <div class="citation-subject-row" role="option">
           ${htmlRaw(atom)}
           <span class="citation-subject-text"><span class="citation-subject-name">${row.subject.name}</span><span class="citation-subject-meta">${articlesText(row.subject.articles)}</span></span>
-          ${htmlRaw(row.subject.articles ? html`<span class="citation-subject-chevron" data-action="articles">${htmlRaw(svg('octicon-chevron-right', 16))}</span>` : '')}
+          ${htmlRaw(row.subject.articles !== 0 ? html`<span class="citation-subject-chevron" data-action="articles">${htmlRaw(svg('octicon-chevron-right', 16))}</span>` : '')}
         </div>
       `);
       // "Hover the arrow or press →": the subject's articles open beside the list
@@ -429,6 +449,7 @@ function renderRows(s: Session): void {
   const headingEl = el.querySelector<HTMLElement>('.citation-subject-heading');
   headingEl.textContent = s.heading;
   headingEl.hidden = !s.heading;
+  headingEl.classList.toggle('is-context', s.hints === 'sections');
   el.querySelector('.citation-subject-hints').innerHTML = hintsHTML(s.hints);
   renderList(s, el.querySelector('.citation-subject-results'), s.rows, s.active, 'main', citationText('search_subjects'));
   if (s.side) renderSide(s);
@@ -438,10 +459,13 @@ function renderRows(s: Session): void {
 function renderSide(s: Session): void {
   const side = s.side;
   const header = side.el.querySelector<HTMLElement>('.citation-subject-heading');
-  header.textContent = side.kind === 'sections' ? `${side.subject} · ${citationText('by_author', side.owner)}` : '';
+  // "Apollo 11 · by Tom66" (7017:81589), word order and separator from the locale
+  header.textContent = side.kind === 'sections' ? citationText('subject_by_author', side.subject, side.owner) : '';
   header.hidden = side.kind !== 'sections';
+  header.classList.add('is-context');
   // "Loading…" while the rows are fetched, then what an empty answer means (CI review #18)
-  const empty = side.loading ? citationText('loading') : side.kind === 'sections' ? citationText('no_sections') : citationText('no_articles');
+  const empty = side.loading ? citationText('loading') : side.signedOut ? citationText('sign_in_to_link') :
+    side.kind === 'sections' ? citationText('no_sections') : citationText('no_articles');
   renderList(s, side.el.querySelector('.citation-subject-results'), side.rows, side.active, 'side', empty);
   setComboboxState(s, true);
 }
@@ -466,7 +490,7 @@ function openSide(s: Session, kind: Side['kind'], subject: string, owner: string
   el.querySelector('.citation-side-back')?.addEventListener('click', () => closeSide(s));
   if (isPhoneLayout()) el.classList.add('citation-popover-sheet');
   document.body.append(el);
-  const side: Side = {kind, subject, owner, rows: [], active: 0, all: false, loading: true, el};
+  const side: Side = {kind, subject, owner, rows: [], active: 0, all: false, loading: true, signedOut: false, el};
   s.side = side;
   s.focus = 'side';
   positionSide(s);
@@ -505,6 +529,13 @@ async function showArticlesSide(s: Session, subject: string, all: boolean): Prom
   const data = await fetchArticles(subject, all ? 'all' : 'some');
   if (session !== s || s.side !== side) return;
   side.loading = false;
+  if (data.status === 'signed-out') {
+    // the list says to sign in, rather than that the subject has no articles
+    side.signedOut = true;
+    side.rows = [];
+    renderSide(s);
+    return;
+  }
   const name = data.subject || subject;
   const shown = all ? data.articles : data.articles.slice(0, ARTICLES_SHOWN);
   side.rows = [{kind: 'whole', subject: name}, ...shown.map((article): Row => ({kind: 'author', subject: name, article}))];
@@ -517,9 +548,10 @@ async function showArticlesSide(s: Session, subject: string, all: boolean): Prom
 async function showSectionsSide(s: Session, subject: string, owner: string): Promise<void> {
   const side = openSide(s, 'sections', subject, owner);
   renderSide(s);
-  const headings = await fetchHeadings(subject, owner);
+  const {headings, status} = await fetchHeadings(subject, owner);
   if (session !== s || s.side !== side) return;
   side.loading = false;
+  side.signedOut = status === 'signed-out';
   // no headings: the list says so (the whole article is linked from its articles' list)
   side.rows = headings.length ? sectionRows(subject, owner, headings, '') : [];
   renderSide(s);
@@ -669,7 +701,7 @@ async function search(s: Session): Promise<void> {
       // "[[Apollo 11/Tom66#": its sections
       const headings = await fetchHeadings(name, exact.owner);
       if (session !== s || seq !== s.searchSeq) return;
-      s.rows = sectionRows(name, exact.owner, headings, section);
+      s.rows = sectionRows(name, exact.owner, headings.headings, section);
       s.heading = citationText('sections_in', name, exact.owner);
       s.hints = 'sections';
     } else {
@@ -738,7 +770,7 @@ function openSession(s: Session): void {
       clearTimeout(searchTimer);
       session = null;
     }
-  });
+  }, {keepOpenWithin: '.citation-subject-side'}); // the list beside the search is the search's
   el.querySelector('.citation-popover-close')?.addEventListener('click', () => endSession());
   const field = el.querySelector<HTMLInputElement>('input[type="search"]');
   if (field) {
@@ -783,6 +815,11 @@ function handleKey(s: Session, e: KeyboardEvent): boolean {
   const rows = side ? side.rows : s.rows;
   const active = side ? side.active : s.active;
   const row = rows[active];
+  // In the search field, → opens the articles only at the end of the text: elsewhere it moves
+  // the cursor (review of 2026-12-14, #3). A "[[" session's caret is always at the end of its
+  // query.
+  const field = e.target instanceof HTMLInputElement ? e.target : null;
+  const atEnd = !field || (field.selectionStart === field.value.length && field.selectionEnd === field.value.length);
   switch (e.key) {
     case 'ArrowDown':
     case 'ArrowUp':
@@ -813,12 +850,11 @@ function handleKey(s: Session, e: KeyboardEvent): boolean {
         closeSide(s);
         break;
       }
+      if (e.key === 'ArrowRight' && !atEnd) return false;
       // → opens the subject's articles beside the list, or an article's sections
       if (!side && row?.kind === 'subject' && row.subject.articles !== 0) {
         showArticlesSide(s, row.subject.name, false);
-      } else if (side && row?.kind === 'author') {
-        showSectionsSide(s, row.subject, row.article.owner);
-      } else if (!side && row?.kind === 'author') {
+      } else if (row?.kind === 'author') {
         showSectionsSide(s, row.subject, row.article.owner);
       } else {
         return false;
@@ -826,6 +862,8 @@ function handleKey(s: Session, e: KeyboardEvent): boolean {
       break;
     }
     case 'ArrowLeft':
+      // with the list beside open, the keys are that list's ("← close" in its hints); with it
+      // closed, ← is the text's
       if (!s.side) return false;
       if (s.side.kind === 'sections' && s.rows[s.active]?.kind === 'subject') {
         showArticlesSide(s, s.side.subject, false);
