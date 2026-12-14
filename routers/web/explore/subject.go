@@ -107,7 +107,8 @@ type subjectSuggestionDetail struct {
 
 // subjectArticle is an article listed by SubjectArticles: its owner, when it was last updated
 // (unix seconds; of the article the link and the count are of, CI review #13) and, for the
-// first articles with "detail=1" (3) or "detail=all" (10), how many sources it cites (#158, Figma "Subject article submenu" 7017:81035: "14 sources · updated 3 days ago").
+// first articles with "detail=1" (3) or "detail=all" (10), how many sources it cites (#158,
+// Figma "Subject article submenu" 7017:81035: "14 sources · updated 3 days ago").
 type subjectArticle struct {
 	Owner   string `json:"owner"`
 	Updated int64  `json:"updated"`
@@ -119,6 +120,9 @@ type subjectArticle struct {
 // lists them to link to one author's version of the subject (issue #399). The response has
 // the same shape for an unknown subject, with "subject" empty.
 func SubjectArticles(ctx *context.Context) {
+	if !requireSignedInJSON(ctx) {
+		return
+	}
 	name := ctx.FormTrim("subject")
 	if name == "" {
 		// GetSubjectByName("") has no condition and would return any subject

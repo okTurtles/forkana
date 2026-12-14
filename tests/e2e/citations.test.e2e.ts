@@ -20,10 +20,11 @@ async function setMarkdown(page: Page, markdown: string): Promise<void> {
   await page.locator('#toast-editor-container').evaluate((el, m) => (el as ToastEditorContainer)._giteaToastEditor.setMarkdown(m), markdown);
 }
 
-// clicks inside the first "[^n]" marker of the Source editor, between "^" and the number: a
-// click right before or after a marker only places the caret (review #9)
+// clicks inside the first "[^n]" marker of the Source editor, on the left edge of its first
+// digit, so the caret lands between "^" and the number: a click right before or after a marker
+// only places the caret (review #9). It waits for the marker, and says which one it missed.
 async function clickInsideMarker(page: Page, marker: string): Promise<void> {
-  const point = await page.locator('.toastui-editor-md-container .ProseMirror').evaluate((root, m) => {
+  const find = () => page.locator('.toastui-editor-md-container .ProseMirror').evaluate((root, m) => {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const i = node.textContent.indexOf(m);
@@ -36,6 +37,8 @@ async function clickInsideMarker(page: Page, marker: string): Promise<void> {
     }
     return null;
   }, marker);
+  await expect.poll(find, {message: `the marker ${marker} is not in the Source editor`}).not.toBeNull();
+  const point = await find();
   await page.mouse.click(point.x, point.y);
 }
 

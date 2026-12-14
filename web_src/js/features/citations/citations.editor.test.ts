@@ -8,7 +8,7 @@ import {installBase64WidgetPatch} from '../comp/base64ImageWidget.ts';
 import {installInternalLinkView} from './internal-link-view.ts';
 import {currentView, findText, insertFootnote, insertLink, isInCode} from './editor-ops.ts';
 import {subjectLinkURL} from './subject-link-tool.ts';
-import {openCiteTool} from './cite-tool.ts';
+import {citationUseAt, openCiteTool} from './cite-tool.ts';
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -246,4 +246,26 @@ test('a citation in a Visual document the writer has not edited only adds its re
   openCiteTool(editor, {from: again, to: again + 4, edit: {label: '1', index: 0}});
   document.querySelector<HTMLButtonElement>('.citation-dialog [data-action="remove"]').click();
   expect(editor.getMarkdown()).toBe(IMPORTED);
+});
+
+test('a citation goes before an escaped character, not inside its escape (review of 2026-12-14, #1)', async () => {
+  const md = 'Price is \\$5 today, and \\*so\\* on.\n';
+  const {editor} = createEditor(md, 'wysiwyg');
+  await flush();
+  const view = currentView(editor);
+  const at = findText(view, '$5');
+  insertFootnote(editor, at, at, '1', 'A source.');
+  expect(editor.getMarkdown()).toBe('Price is [^1]\\$5 today, and \\*so\\* on.\n\n[^1]: A source.\n');
+});
+
+test('in the Visual editor, an escaped "\\[^1]" is no use of the source (review of 2026-12-14, #7)', async () => {
+  const md = 'a \\[^1] b [^1] c [^1]\n\n[^1]: X.\n';
+  const {editor} = createEditor(md, 'wysiwyg');
+  await flush();
+  const view = currentView(editor);
+  // the escaped one: the Visual text shows it without its backslash
+  expect(citationUseAt(editor, findText(view, '[^1]', 0) + 2)).toBeNull();
+  // the first real use is use 0, the second use 1
+  expect(citationUseAt(editor, findText(view, '[^1]', 1) + 2)).toMatchObject({label: '1', index: 0});
+  expect(citationUseAt(editor, findText(view, '[^1]', 2) + 2)).toMatchObject({label: '1', index: 1});
 });

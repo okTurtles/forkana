@@ -185,14 +185,17 @@ export function insertFootnote(editor: ToolsEditor, from: number, to: number, la
 }
 
 // strippedWithMap removes backslash escapes from a line, as the comparison of the lossless
-// tracker does, keeping for each kept character its index in the line.
+// tracker does, keeping for each kept character where it starts in the line (its backslash,
+// for an escaped one: review of 2026-12-14, #1).
 function strippedWithMap(line: string): {text: string, index: number[]} {
   let text = '';
   const index: number[] = [];
   for (let i = 0; i < line.length; i++) {
+    // an escaped character maps to its backslash: what goes before it goes before the escape
+    const start = i;
     if (line[i] === '\\' && i + 1 < line.length && ASCII_PUNCTUATION_RE.test(line[i + 1])) i++;
     text += line[i];
-    index.push(i);
+    index.push(start);
   }
   index.push(line.length);
   return {text, index};

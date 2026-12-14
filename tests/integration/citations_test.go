@@ -26,9 +26,15 @@ func TestCitationEditorEndpoints(t *testing.T) {
 	reader := loginUser(t, "user8")
 
 	t.Run("SignInRequired", func(t *testing.T) {
+		// a 401 the editor's tools can show, not a redirect to the login page that would set the
+		// post-login redirect_to cookie to this JSON URL (review of 2026-12-14, #2)
 		for _, path := range []string{"/explore/subjects/articles?detail=all&subject=example-subject", "/explore/subjects/headings?subject=example-subject&owner=user2"} {
-			resp := MakeRequest(t, NewRequest(t, "GET", path), http.StatusSeeOther)
-			assert.Contains(t, resp.Header().Get("Location"), "/user/login", path)
+			resp := MakeRequest(t, NewRequest(t, "GET", path), http.StatusUnauthorized)
+			assert.Contains(t, resp.Body.String(), `"message"`, path)
+			assert.NotContains(t, resp.Body.String(), "example-subject", path)
+			for _, c := range resp.Result().Cookies() {
+				assert.NotEqual(t, "redirect_to", c.Name, path)
+			}
 		}
 	})
 
@@ -150,6 +156,16 @@ func TestCitationEditorEndpoints(t *testing.T) {
 		assert.JSONEq(t, `{"subject":"Private org subject","articles":[]}`, resp.Body.String())
 		resp = MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/suggestions?detail=1&q=Private+org+subject"), http.StatusOK)
 		assert.Contains(t, resp.Body.String(), `{"name":"Private org subject","articles":0}`)
+
+		// nor are its sections (review of 2026-12-14, #4)…
+		const headings = "/explore/subjects/headings?subject=Private+org+subject&owner=privated_org"
+		resp = reader.MakeRequest(t, NewRequest(t, "GET", headings), http.StatusOK)
+		assert.JSONEq(t, `{"subject":"","owner":"","headings":[]}`, resp.Body.String())
+		// …while a member of the organization gets them: the empty answer above is the
+		// permission check, not a failure to read the article
+		member := loginUser(t, "user5")
+		resp = member.MakeRequest(t, NewRequest(t, "GET", headings), http.StatusOK)
+		assert.JSONEq(t, `{"subject":"Private org subject","owner":"privated_org","headings":[{"level":1,"text":"repo40","anchor":"repo40"}]}`, resp.Body.String())
 	})
 
 	t.Run("LookupIsASignedInPost", func(t *testing.T) {

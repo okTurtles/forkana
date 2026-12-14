@@ -137,24 +137,26 @@ func backLink(ctx *context.Context) string {
 	return setting.AppSubURL + "/"
 }
 
+// renderHelpPage renders a help page: Back, the sidebar (help/nav.tmpl) with the page's entry
+// marked, and the page's title.
+func renderHelpPage(ctx *context.Context, slug, titleKey string, tpl templates.TplName) {
+	ctx.Data["BackLink"] = backLink(ctx)
+	ctx.Data["Title"] = ctx.Locale.TrString(titleKey)
+	ctx.Data["HelpNavGroups"] = navGroups
+	ctx.Data["HelpActive"] = slug
+	ctx.HTML(http.StatusOK, tpl)
+}
+
 // WhatCanBeReported renders the guidance page linked from the report form (#541).
 func WhatCanBeReported(ctx *context.Context) {
-	ctx.Data["BackLink"] = backLink(ctx)
-	ctx.Data["Title"] = ctx.Locale.TrString("help.what_can_be_reported")
-	ctx.Data["HelpNavGroups"] = navGroups
-	ctx.Data["HelpActive"] = "what-can-be-reported"
 	ctx.Data["ReasonGroups"] = reasonGroups()
-	ctx.HTML(http.StatusOK, tplWhatCanBeReported)
+	renderHelpPage(ctx, "what-can-be-reported", "help.what_can_be_reported", tplWhatCanBeReported)
 }
 
 // ContributingGuidelines renders Forkana's sourcing rules (#158): evidence-based content is its
 // first policy, evidence means primary-source material, and articles making big claims without
-// it can be deleted; repeat violations lead to a ban. The article editor's agreement checkbox, its
-// contribution tip and "What can be reported" link here.
+// it can be deleted; repeat violations lead to a ban. The article editor's agreement checkbox,
+// its contribution tip and "What can be reported" link here.
 func ContributingGuidelines(ctx *context.Context) {
-	ctx.Data["BackLink"] = backLink(ctx)
-	ctx.Data["Title"] = ctx.Locale.TrString("help.contributing_guidelines")
-	ctx.Data["HelpNavGroups"] = navGroups
-	ctx.Data["HelpActive"] = "contributing-guidelines"
-	ctx.HTML(http.StatusOK, tplContributingGuidelines)
+	renderHelpPage(ctx, "contributing-guidelines", "help.contributing_guidelines", tplContributingGuidelines)
 }

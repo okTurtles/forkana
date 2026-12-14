@@ -115,3 +115,19 @@ test('a reference followed by ":" in running text is a use; a definition line is
   expect(referenceAt('See[^1]: details.', 5)).toEqual({label: '1', start: 3, end: 7});
   expect(referenceAt('[^1]: definition', 2)).toBeNull();
 });
+
+test('Remove keeps a source another footnote cites (review of 2026-12-14, #8)', () => {
+  const md = 'A.[^1] B.[^2]\n\n[^1]: One.\n[^2]: See also [^1].\n';
+  expect(removeFootnoteReference(md, '1', 0)).toBe('A. B.[^2]\n\n[^1]: One.\n[^2]: See also [^1].\n');
+});
+
+test('a definition continued on an unindented line is the whole definition (review of 2026-12-14, #9)', () => {
+  const md = 'A.[^1]\n\n[^1]: Smith, John.\n*A Book*. 2001.\n- a list item\n';
+  expect(footnoteDefinitionText(md, '1')).toBe('Smith, John. *A Book*. 2001.');
+  expect(replaceFootnoteDefinition(md, '1', 'New.')).toBe('A.[^1]\n\n[^1]: New.\n- a list item\n');
+});
+
+test('Remove trims the trailing blank lines only when the definition ended the document (review of 2026-12-14, #10)', () => {
+  expect(removeFootnoteReference('A.[^1]\n\n[^1]: One.\n\nMore text.\n\n\n', '1', 0)).toBe('A.\n\n\nMore text.\n\n\n');
+  expect(removeFootnoteReference('A.[^1]\n\n[^1]: One.\n\n', '1', 0)).toBe('A.\n');
+});
