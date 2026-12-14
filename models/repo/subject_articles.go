@@ -77,36 +77,20 @@ func CountReadableArticlesBySubjectIDs(ctx context.Context, subjectIDs []int64, 
 // maxArticleOwners bounds the authors listed for a subject.
 const maxArticleOwners = 50
 
-// FindReadableArticleOwners returns the owners of the articles the doer can open in the
-// subject (see readableArticleCond), the most recently updated first, each once. Owners whose
-// articles there are all archived come last. The grouping is done by the database, so the
-// limit counts owners, not articles: an owner with many articles on the subject cannot push
-// the others out.
-func FindReadableArticleOwners(ctx context.Context, subjectID int64, doer *user_model.User) ([]string, error) {
-	return findReadableArticleOwners(ctx, subjectID, doer, maxArticleOwners)
-}
-
-func findReadableArticleOwners(ctx context.Context, subjectID int64, doer *user_model.User, limit int) ([]string, error) {
-	articles, err := findReadableArticles(ctx, subjectID, doer, limit)
-	if err != nil {
-		return nil, err
-	}
-	owners := make([]string, 0, len(articles))
-	for _, a := range articles {
-		owners = append(owners, a.OwnerName)
-	}
-	return owners, nil
-}
-
 // ReadableArticle is an author's article in a subject, as FindReadableArticles lists it.
 type ReadableArticle struct {
 	OwnerName string
-	// UpdatedUnix is the latest update of the owner's articles the doer can open in the subject.
+	// UpdatedUnix is when the owner's article the subject's link opens was last updated: the
+	// newest of their active articles there, or of their archived ones when none is active.
 	UpdatedUnix timeutil.TimeStamp
 }
 
-// FindReadableArticles is FindReadableArticleOwners with when each owner's article was last
-// updated (#158: the subject search of the article editor shows it).
+// FindReadableArticles returns the authors of the articles the doer can open in the subject
+// (see readableArticleCond), each once, with when their article was last updated (#158: the
+// subject search of the article editor shows it), the most recently updated first. Owners
+// whose articles there are all archived come last. The grouping is done by the database, so
+// the limit counts owners, not articles: an owner with many articles on the subject cannot
+// push the others out.
 func FindReadableArticles(ctx context.Context, subjectID int64, doer *user_model.User) ([]ReadableArticle, error) {
 	return findReadableArticles(ctx, subjectID, doer, maxArticleOwners)
 }
@@ -121,9 +105,11 @@ func findReadableArticles(ctx context.Context, subjectID int64, doer *user_model
 		Select("`repository`.owner_id, `repository`.owner_name, MAX(`repository`.updated_unix) AS updated").
 		Where(builder.Eq{"`repository`.subject_id": subjectID}.And(readableArticleCond(doer))).
 		GroupBy("`repository`.owner_id, `repository`.owner_name").
-		// MIN over a CASE rather than over is_archived: PostgreSQL has no MIN(boolean)
+		// MIN over a CASE rather than over is_archived: PostgreSQL has no MIN(boolean). The
+		// order is by the time shown: the newest active article's, else the newest archived one's.
 		OrderBy("MIN(CASE WHEN `repository`.is_archived = ? THEN 1 ELSE 0 END) ASC, "+
-			"MAX(`repository`.updated_unix) DESC, `repository`.owner_id DESC", true).
+			"COALESCE(MAX(CASE WHEN `repository`.is_archived = ? THEN `repository`.updated_unix END), MAX(`repository`.updated_unix)) DESC, "+
+			"`repository`.owner_id DESC", true, false).
 		Limit(limit).
 		Find(&rows)
 	if err != nil {
@@ -131,8 +117,9 @@ func findReadableArticles(ctx context.Context, subjectID int64, doer *user_model
 	}
 	// The owner's article that the link opens (GetRepositoryByOwnerAndSubject) is an active one
 	// when there is one: its update time is the newest of the active articles, not of an
-	// archived sibling (CI review #13). One more query, rather than a CASE in the SELECT, which
-	// would need a dialect-specific boolean literal.
+	// archived sibling (CI review #13). The ORDER BY above computes it with a bound
+	// "is_archived = ?", but xorm's Select takes no arguments, and a boolean literal in the
+	// SELECT would be dialect-specific: one more query reads it.
 	ownerIDs := make([]int64, 0, len(rows))
 	for _, r := range rows {
 		ownerIDs = append(ownerIDs, r.OwnerID)

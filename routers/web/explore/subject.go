@@ -152,7 +152,7 @@ func SubjectArticles(ctx *context.Context) {
 		if i < sourcesLimit {
 			// the count is an extra: an article that can't be read (a repository missing on disk)
 			// leaves it out rather than failing the list (review #3)
-			_, content, ok, err := readArticleReadme(ctx, subject.Name, a.OwnerName)
+			_, content, ok, err := readArticleReadme(ctx, subject, a.OwnerName)
 			if err != nil {
 				log.Warn("SubjectArticles: sources of %s/%s: %v", subject.Name, a.OwnerName, err)
 			} else if ok {

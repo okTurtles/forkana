@@ -1129,6 +1129,21 @@ func GetRepositoryByOwnerAndSubject(ctx context.Context, ownerName, subjectName 
 	return GetRepositoryByOwnerSubjectAndIndex(ctx, ownerName, subjectName, 1)
 }
 
+// GetArticleByOwnerAndSubject is GetRepositoryByOwnerAndSubject for a subject already loaded:
+// the owner's article the subject's link opens, without looking the subject up again (#158:
+// the subject search reads several articles of one subject).
+func GetArticleByOwnerAndSubject(ctx context.Context, ownerName string, subject *Subject) (*Repository, error) {
+	repos, err := findArticlesByOwnerAndSubjectID(ctx, ownerName, subject.ID)
+	if err != nil {
+		return nil, err
+	}
+	if len(repos) == 0 {
+		return nil, ErrRepoNotExist{ID: 0, UID: 0, OwnerName: ownerName, Name: subject.Name}
+	}
+	repos[0].SubjectRelation = subject
+	return repos[0], nil
+}
+
 // GetRepositoryByOwnerSubjectAndIndex returns the index-th (1-based) repository the owner
 // holds for the subject. Index 1 is what GetRepositoryByOwnerAndSubject returns, so
 // higher indexes address the owner's remaining, normally archived, articles.

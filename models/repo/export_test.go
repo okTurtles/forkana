@@ -3,5 +3,5 @@
 
 package repo
 
-// FindReadableArticleOwnersWithLimit lets the tests lower the cap of FindReadableArticleOwners.
-var FindReadableArticleOwnersWithLimit = findReadableArticleOwners
+// FindReadableArticlesWithLimit lets the tests lower the cap of FindReadableArticles.
+var FindReadableArticlesWithLimit = findReadableArticles

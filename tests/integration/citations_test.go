@@ -21,6 +21,16 @@ import (
 // Fixtures: user2's repo1 is the only article of the subject "example-subject".
 func TestCitationEditorEndpoints(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
+	// the article lists and sections are the article editor's: signed-in users only (Pedro's
+	// review of #561, point 3); user8 is a reader with no part in the fixture articles or orgs
+	reader := loginUser(t, "user8")
+
+	t.Run("SignInRequired", func(t *testing.T) {
+		for _, path := range []string{"/explore/subjects/articles?detail=all&subject=example-subject", "/explore/subjects/headings?subject=example-subject&owner=user2"} {
+			resp := MakeRequest(t, NewRequest(t, "GET", path), http.StatusSeeOther)
+			assert.Contains(t, resp.Header().Get("Location"), "/user/login", path)
+		}
+	})
 
 	t.Run("SuggestionDetails", func(t *testing.T) {
 		resp := MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/suggestions?detail=1&q=example-subject"), http.StatusOK)
@@ -40,7 +50,7 @@ func TestCitationEditorEndpoints(t *testing.T) {
 	})
 
 	t.Run("SubjectArticles", func(t *testing.T) {
-		resp := MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/articles?subject=example-subject"), http.StatusOK)
+		resp := reader.MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/articles?subject=example-subject"), http.StatusOK)
 		var parsed struct {
 			Subject  string `json:"subject"`
 			Articles []struct {
@@ -53,16 +63,16 @@ func TestCitationEditorEndpoints(t *testing.T) {
 			assert.Equal(t, "user2", parsed.Articles[0].Owner)
 		}
 
-		resp = MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/articles?subject=no-such-subject"), http.StatusOK)
+		resp = reader.MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/articles?subject=no-such-subject"), http.StatusOK)
 		assert.JSONEq(t, `{"subject":"","articles":[]}`, resp.Body.String())
 		// an empty name is no subject (not the first subject of the table)
-		resp = MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/articles?subject="), http.StatusOK)
+		resp = reader.MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/articles?subject="), http.StatusOK)
 		assert.JSONEq(t, `{"subject":"","articles":[]}`, resp.Body.String())
 	})
 
 	t.Run("SubjectArticleDetails", func(t *testing.T) {
 		// #158: when each article was updated and, with detail=1, how many sources it cites
-		resp := MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/articles?detail=1&subject=example-subject"), http.StatusOK)
+		resp := reader.MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/articles?detail=1&subject=example-subject"), http.StatusOK)
 		var parsed struct {
 			Articles []struct {
 				Owner   string `json:"owner"`
@@ -78,13 +88,14 @@ func TestCitationEditorEndpoints(t *testing.T) {
 			}
 		}
 		// "See all" asks with detail=all, and gets the counts too (CI review #14)
-		resp = MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/articles?detail=all&subject=example-subject"), http.StatusOK)
+		resp = reader.MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/articles?detail=all&subject=example-subject"), http.StatusOK)
+		parsed.Articles = nil // the JSON decoder reuses list items: a stale count could pass
 		DecodeJSON(t, resp, &parsed)
 		if assert.Len(t, parsed.Articles, 1) {
 			assert.NotNil(t, parsed.Articles[0].Sources)
 		}
 		// without detail, no git read and no count
-		resp = MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/articles?subject=example-subject"), http.StatusOK)
+		resp = reader.MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/articles?subject=example-subject"), http.StatusOK)
 		parsed.Articles = nil
 		DecodeJSON(t, resp, &parsed)
 		if assert.Len(t, parsed.Articles, 1) {
@@ -101,7 +112,7 @@ func TestCitationEditorEndpoints(t *testing.T) {
 		repo.SubjectID = subject.ID
 		require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), repo, "subject_id"))
 
-		resp := MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/articles?detail=1&subject=Missing+on+disk"), http.StatusOK)
+		resp := reader.MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/articles?detail=1&subject=Missing+on+disk"), http.StatusOK)
 		var parsed struct {
 			Subject  string `json:"subject"`
 			Articles []struct {
@@ -119,10 +130,10 @@ func TestCitationEditorEndpoints(t *testing.T) {
 
 	t.Run("SubjectHeadings", func(t *testing.T) {
 		// #158: the sections of an article, for "[[Subject/Owner#"
-		resp := MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/headings?subject=example-subject&owner=user2"), http.StatusOK)
+		resp := reader.MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/headings?subject=example-subject&owner=user2"), http.StatusOK)
 		assert.JSONEq(t, `{"subject":"example-subject","owner":"user2","headings":[{"level":1,"text":"repo1","anchor":"repo1"}]}`, resp.Body.String())
 		for _, q := range []string{"subject=example-subject&owner=user5", "subject=no-such-subject&owner=user2", "subject=example-subject"} {
-			resp = MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/headings?"+q), http.StatusOK)
+			resp = reader.MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/headings?"+q), http.StatusOK)
 			assert.JSONEq(t, `{"subject":"","owner":"","headings":[]}`, resp.Body.String(), q)
 		}
 	})
@@ -135,7 +146,7 @@ func TestCitationEditorEndpoints(t *testing.T) {
 		repo.SubjectID = subject.ID
 		require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), repo, "subject_id"))
 
-		resp := MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/articles?subject=Private+org+subject"), http.StatusOK)
+		resp := reader.MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/articles?subject=Private+org+subject"), http.StatusOK)
 		assert.JSONEq(t, `{"subject":"Private org subject","articles":[]}`, resp.Body.String())
 		resp = MakeRequest(t, NewRequest(t, "GET", "/explore/subjects/suggestions?detail=1&q=Private+org+subject"), http.StatusOK)
 		assert.Contains(t, resp.Body.String(), `{"name":"Private org subject","articles":0}`)
