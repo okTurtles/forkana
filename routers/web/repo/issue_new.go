@@ -394,6 +394,8 @@ func NewIssuePost(ctx *context.Context) {
 			ctx.HTTPError(http.StatusBadRequest, "UserDoesNotHaveAccessToRepo", err.Error())
 		} else if errors.Is(err, user_model.ErrBlockedUser) {
 			ctx.JSONError(ctx.Tr("repo.issues.new.blocked_user"))
+		} else if errors.Is(err, issue_service.ErrModerationAssigneeFixed) {
+			ctx.JSONForbidden(err.Error())
 		} else {
 			ctx.ServerError("NewIssue", err)
 		}
