@@ -1,0 +1,87 @@
+{{/* One case of the queue (#542): a Row of the Table (8703:28300) on a wider screen, a Case
+     card (8703:28875) on a phone. Takes .Row (a moderation_service.QueueRow), .Summary and
+     .ReasonKeys (reason -> its help.report.<key>). The whole row opens the case: its title
+     link covers the row, and the controls sit above it. */}}
+{{$r := .Row}}
+{{$s := .Summary}}
+{{$title := ""}}
+{{if $r.Article}}{{$title = Iif $r.Article.Subject $r.Article.Subject $r.Article.Repo.Name}}{{else}}{{$title = ctx.Locale.Tr "moderation.queue.case_number" $r.Index}}{{end}}
+{{$part := ""}}
+{{if $r.Article}}{{if $r.Part.IsWhole}}{{$part = ctx.Locale.Tr "moderation.queue.whole_article"}}{{else if $r.Part.IsIntro}}{{$part = ctx.Locale.Tr "moderation.queue.introduction"}}{{else}}{{$part = $r.Part.SectionTitle}}{{end}}{{else if eq (print $r.Kind) "user"}}{{$part = ctx.Locale.Tr "moderation.queue.kind_user"}}{{else}}{{$part = ctx.Locale.Tr "moderation.queue.kind_subject"}}{{end}}
+<div class="moderation-row{{if $r.IsMine}} mine{{end}}{{if $r.IsClosed}} closed{{end}}" role="row" data-index="{{$r.Index}}" data-reason="{{$r.Reason}}"{{if $r.Status}} data-status="{{$r.Status}}"{{end}}>
+	{{/* Subject (8703:28301): the subject in the brand colour, then the section with its
+	     Bubble; a long title is cut, the tooltip has it whole (8703:28577). The tooltip is on
+	     the title's text, not on the link, whose cover spans the row. Not in Figma: the
+	     article's owner after the section, as one subject's articles would look the same. */}}
+	<div class="moderation-cell-case" role="cell">
+		<a class="moderation-row-link" href="{{$r.Link}}"><span data-tooltip-content="{{$title}}{{if $r.Article}} · {{$r.Article.Owner.Name}}{{end}}{{if $r.Part.SectionTitle}} — {{ctx.Locale.Tr "moderation.queue.section" $r.Part.SectionTitle}}{{end}}">{{$title}}</span></a>
+		<span class="moderation-row-part">{{if $r.Article}}{{svg "forkana-bubble-16"}}{{end}}<span>{{$part}}{{if $r.Article}} · {{$r.Article.Owner.Name}}{{end}}</span></span>
+		{{if $r.IsClosed}}
+			<span class="moderation-row-status closed">{{if $r.Decision}}{{ctx.Locale.Tr (print "moderation.queue.decision." $r.Decision)}}{{if $r.DecidedBy}} · {{$r.DecidedBy.GetDisplayName}}{{end}} · {{end}}{{ctx.Locale.Tr "moderation.queue.closed_ago" (DateUtils.TimeSince $r.ClosedUnix)}}</span>
+		{{else if $r.Status}}
+			<span class="moderation-row-status status-{{$r.Status}}">{{ctx.Locale.Tr (print "moderation.queue.status." $r.Status)}}</span>
+		{{end}}
+	</div>
+	{{/* Reason (8703:28306): an IssueLabel; child safety's on the danger tint. A cut name has
+	     it whole in its tooltip. */}}
+	<div class="moderation-cell-reason" role="cell">
+		{{$reasonName := ctx.Locale.Tr (print "help.report." (index .ReasonKeys (print $r.Reason)) ".name")}}
+		<span class="moderation-reason-label{{if eq (print $r.Reason) "child-safety"}} severe{{end}}" data-tooltip-content="{{$reasonName}}">{{$reasonName}}</span>
+		{{if $r.High}}<span class="moderation-high-label moderation-phone-only">{{ctx.Locale.Tr "moderation.queue.high"}}</span>{{end}}
+	</div>
+	{{/* Source (8703:28309): how many reported it, or Flagged by Forkana; nothing when every
+	     report is on hold */}}
+	<div class="moderation-cell-source" role="cell">
+		{{if $r.FlaggedByForkana}}
+			<span class="moderation-flagged">{{ctx.Locale.Tr "moderation.queue.flagged_by_forkana"}}</span>
+		{{else if $r.Reporters}}
+			{{svg "octicon-people"}}<span>{{ctx.Locale.TrN $r.Reporters "moderation.queue.reporters_1" "moderation.queue.reporters_n" $r.Reporters}}</span>
+		{{end}}
+	</div>
+	{{/* Priority (8703:28313): High, outlined in red, with why as its tooltip */}}
+	<div class="moderation-cell-priority moderation-wide-only" role="cell">
+		{{if $r.High}}<span class="moderation-high-label" data-tooltip-content="{{ctx.Locale.Tr (print "moderation.queue.high_why." $r.HighWhy)}}">{{ctx.Locale.Tr "moderation.queue.high"}}</span>{{end}}
+	</div>
+	{{/* Waiting (8703:28316): since the case was opened; red past 24 hours */}}
+	<div class="moderation-cell-waiting" role="cell">
+		<span class="moderation-waiting" data-since="{{$r.WaitingSinceUnix}}">{{svg "octicon-clock"}}<span class="moderation-waiting-text">{{DateUtils.TimeSince $r.WaitingSinceUnix}}</span></span>
+	</div>
+	{{/* Assignee (8703:28319): Assign to me on a case one can take (unavailable at the limit);
+	     "You ▾" with Unassign me on one's own (a button on a phone); otherwise who holds it */}}
+	<div class="moderation-cell-assignee" role="cell">
+		{{if and (not $r.Assignee) $r.CanAct (not $r.IsClosed)}}
+			<span class="moderation-assignee moderation-phone-only"><span class="moderation-avatar-empty"></span>{{ctx.Locale.Tr "moderation.queue.unassigned"}}</span>
+			<button type="button" class="forkana-btn {{if $s.RoomLeft}}forkana-btn-secondary{{else}}forkana-btn-unavailable{{end}} moderation-assign-button" data-queue-action="{{$r.Link}}/assign"{{if not $s.RoomLeft}} disabled{{end}}>{{svg "octicon-person-add"}}<span>{{ctx.Locale.Tr "moderation.queue.assign_to_me"}}</span></button>
+		{{else if $r.IsMine}}
+			<div class="moderation-assignee-block">
+				{{if $r.IsClosed}}
+					<span class="moderation-assignee">{{ctx.AvatarUtils.Avatar $r.Assignee 20}}{{ctx.Locale.Tr "moderation.queue.you"}}</span>
+				{{else}}
+					<details class="moderation-menu moderation-assignee-menu moderation-wide-only">
+						<summary class="moderation-assignee" aria-label="{{ctx.Locale.Tr "moderation.queue.assignee_menu"}}">{{ctx.AvatarUtils.Avatar $r.Assignee 20}}{{ctx.Locale.Tr "moderation.queue.you"}}{{svg "octicon-triangle-down"}}</summary>
+						<div class="moderation-menu-options">
+							<button type="button" class="moderation-menu-option" data-queue-action="{{$r.Link}}/unassign">
+								<span class="moderation-menu-check">{{svg "octicon-person"}}</span>
+								<span class="moderation-menu-option-text"><span>{{ctx.Locale.Tr "moderation.queue.unassign_me"}}</span></span>
+							</button>
+						</div>
+					</details>
+					<span class="moderation-assignee moderation-phone-only">{{ctx.AvatarUtils.Avatar $r.Assignee 20}}{{ctx.Locale.Tr "moderation.queue.you"}}</span>
+					{{if or $r.TakenUnix $r.ReturnsAtUnix}}
+					<span class="moderation-assignee-times">
+						{{if $r.TakenUnix}}<span data-taken="{{$r.TakenUnix}}"></span>{{end}}
+						{{if $r.ReturnsAtUnix}}<span data-returns="{{$r.ReturnsAtUnix}}"></span>{{end}}
+					</span>
+					{{end}}
+				{{end}}
+			</div>
+			{{if not $r.IsClosed}}
+				<button type="button" class="forkana-btn forkana-btn-secondary moderation-unassign-button moderation-phone-only" data-queue-action="{{$r.Link}}/unassign">{{svg "octicon-person"}}<span>{{ctx.Locale.Tr "moderation.queue.unassign_me"}}</span></button>
+			{{end}}
+		{{else if $r.Assignee}}
+			<span class="moderation-assignee">{{ctx.AvatarUtils.Avatar $r.Assignee 20}}<span class="moderation-assignee-name">{{$r.Assignee.GetDisplayName}}</span></span>
+		{{else}}
+			<span class="moderation-assignee"><span class="moderation-avatar-empty"></span>{{ctx.Locale.Tr "moderation.queue.unassigned"}}</span>
+		{{end}}
+	</div>
+</div>

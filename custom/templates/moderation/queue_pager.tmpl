@@ -1,0 +1,22 @@
+{{/* The queue's pager (Pagination 8703:28574): Previous, the pages, Next. Shown with more
+     than one page; it keeps the other query parameters (.Page.GetParams). On a page past the
+     last one (no rows), every page stays a link: the paginator marks the last as current. */}}
+{{$params := .Page.GetParams}}
+{{$link := .Link}}
+{{with .Page.Paginater}}
+	{{if gt .TotalPages 1}}
+	<nav class="moderation-pager" aria-label="{{ctx.Locale.Tr "moderation.queue.pages"}}">
+		<a class="moderation-pager-direction{{if not .HasPrevious}} disabled{{end}}"{{if .HasPrevious}} href="{{$link}}?page={{.Previous}}{{if $params}}&{{$params}}{{end}}"{{else}} aria-disabled="true"{{end}}>{{svg "octicon-chevron-left"}}{{ctx.Locale.Tr "repo.issues.previous"}}</a>
+		{{range .Pages}}
+			{{if eq .Num -1}}
+				<span class="moderation-pager-page gap">…</span>
+			{{else if and .IsCurrent $.Queue.Rows}}
+				<span class="moderation-pager-page current" aria-current="page">{{.Num}}</span>
+			{{else}}
+				<a class="moderation-pager-page" href="{{$link}}?page={{.Num}}{{if $params}}&{{$params}}{{end}}">{{.Num}}</a>
+			{{end}}
+		{{end}}
+		<a class="moderation-pager-direction{{if not .HasNext}} disabled{{end}}"{{if .HasNext}} href="{{$link}}?page={{.Next}}{{if $params}}&{{$params}}{{end}}"{{else}} aria-disabled="true"{{end}}>{{ctx.Locale.Tr "repo.issues.next"}}{{svg "octicon-chevron-right"}}</a>
+	</nav>
+	{{end}}
+{{end}}

@@ -40,7 +40,8 @@ var testE2eWebRoutes *web.Router
 // moderationSpecs are the spec files that need moderation, which is off by default
 // ([moderation] ENABLED): their Gitea runs with it on and its cases repository set up.
 var moderationSpecs = map[string]bool{
-	"article-report.test.e2e": true,
+	"article-report.test.e2e":   true,
+	"moderation-queue.test.e2e": true, // #542
 }
 
 func TestMain(m *testing.M) {
@@ -112,6 +113,10 @@ func TestE2e(t *testing.T) {
 		testname := filename[:len(filename)-len(filepath.Ext(path))]
 
 		t.Run(testname, func(t *testing.T) {
+			// The queue spec (#542) reaches the personal limit with few cases.
+			if testname == "moderation-queue.test.e2e" {
+				defer test.MockVariableValue(&setting.Moderation.MaxAssignedCases, 3)()
+			}
 			// Default 2 minute timeout
 			onGiteaRun(t, func(t *testing.T, _ *url.URL) {
 				if moderationSpecs[testname] {

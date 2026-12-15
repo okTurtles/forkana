@@ -1,0 +1,1278 @@
+/* #542: the moderation Queue (custom/templates/moderation/queue.tmpl). Values from Figma 1.5
+   8703:28199 and 1.5 mobile 8703:28875 (and 1.5a 8703:29345 / 8703:30024, 1.5b 8703:30511 /
+   8703:31197, 1.5b-a 8798:41692, 1.5c 8159:3267), cached copy of 2026-12-13. Colours are the
+   design system's tokens: #dafbe1 --color-success-bg, #fff8c5 --color-warning-bg, #ffebe9
+   --color-danger-bg, #d1242f --color-danger-fg, #8250df --color-purple, #818b98 at 10%
+   --color-nav-hover-bg, the #d4a72c 40% border --color-warning-border. */
+
+/* Main (8703:28236) stacks its parts 20px apart (16px on a phone) */
+.moderation-queue-page {
+  /* the 70% #d1d9e0 rules, the 12% #818b98 tint and the overlay shadows (Overlay, 12px
+     corners: 0 6 18 #25292e 12%, 0 6 12 -3 #25292e 4%, a 1px #d1d9e0 50% ring), through the
+     theme's variables so the dark theme gets its own */
+  --moderation-rule: color-mix(in srgb, var(--color-border-light) 70%, transparent);
+  --moderation-tint: color-mix(in srgb, var(--color-button-text-disabled) 12%, transparent);
+  --moderation-overlay-shadow: 0 6px 18px var(--color-shadow), 0 6px 12px -3px color-mix(in srgb, var(--color-shadow) 30%, transparent), 0 0 0 1px color-mix(in srgb, var(--color-border-light) 50%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.moderation-queue-page p {
+  margin: 0;
+}
+
+.moderation-queue-page .moderation-phone-only {
+  display: none;
+}
+
+/* Title row (8703:28237): the greeting (12px gap: the 58.58px wave, then the Inter 700 20/32
+   hello and the Inter 400 14/20 #59636e overview, 2px apart), Take next case at the end */
+.moderation-queue-title-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.moderation-queue-greeting {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.moderation-queue-greeting > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* Wave 8798:41733: the 3x export of the layer, already cropped as in Figma, 58.58px square
+   (54.68px on a phone, 8798:42092), 12px before the text and centred with it */
+.moderation-queue-wave {
+  display: block;
+  flex-shrink: 0;
+  width: 58.58px;
+  height: 58.58px;
+}
+
+.moderation-queue-hello {
+  margin: 0;
+  font-size: 20px;
+  line-height: 32px;
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text-primary);
+}
+
+.moderation-queue-overview {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-muted-text);
+}
+
+/* Take next case (Button 8703:28244): primary, the 16px person-add, the label and the
+   triangle (white 80%), 8px apart; unavailable at the limit (8703:30556: #dad5ff, a white
+   80% label) */
+.moderation-take {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.moderation-take-button > .svg {
+  flex-shrink: 0;
+}
+
+.moderation-take-button > .svg.octicon-triangle-down {
+  opacity: 0.8;
+}
+
+.moderation-take-button:disabled {
+  cursor: default;
+}
+
+/* ActionMenu / Take next (8703:29721): 300px, 8px 0 inside, 12px corners and the overlay
+   shadows; options 8px 16px (Inter 400 14/20 and an Inter 400 12/16 #59636e hint), a rule
+   6px above and below, then the 48-hour note (4px 16px, Inter 400 12/16 #59636e). 4px under
+   the button, right-aligned with it. */
+.moderation-take-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  left: auto; /* the dialog's user-agent left: 0 would win over right: 0 */
+  z-index: 20;
+  width: 300px;
+  margin: 0;
+  padding: 8px 0;
+  border: 0;
+  border-radius: 12px;
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  box-shadow: var(--moderation-overlay-shadow);
+}
+
+.moderation-take-menu:not([open]) {
+  display: none;
+}
+
+.moderation-take-menu-header {
+  display: none;
+}
+
+.moderation-take-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  padding: 8px 16px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+
+.moderation-take-option:hover,
+.moderation-take-option:focus-visible {
+  background: var(--color-nav-hover-bg);
+}
+
+/* the design system's focus ring (Button focus 30258:5996) on the menus' items */
+:is(.moderation-take-option, .moderation-menu-option, .moderation-take-menu-close, .moderation-menu > summary, .moderation-card, .moderation-tab, .moderation-pager-page, .moderation-pager-direction, .moderation-search-chip, .moderation-token a, .moderation-empty a, .moderation-row-link):focus-visible {
+  outline: 2px solid var(--color-button-focus-ring);
+  outline-offset: -2px;
+}
+
+.moderation-take-option-label {
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.moderation-take-option-hint,
+.moderation-queue-page .moderation-take-menu-note {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted-text);
+}
+
+.moderation-queue-page .moderation-take-menu-note {
+  padding: 4px 16px;
+}
+
+/* Banner (8703:30596): warning fill, the #d4a72c 40% border, 6px corners, 8px inside, the
+   16px alert in a 32px column, the Inter 600 title and Inter 400 body (14/20) 4px apart,
+   View my cases (an invisible button) at the end */
+.moderation-limit-banner {
+  display: flex;
+  align-items: flex-start;
+  padding: 7px;
+  border: 1px solid var(--color-warning-border);
+  border-radius: 6px;
+  background: var(--color-warning-bg);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--color-text-primary) 4%, transparent);
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-text-primary);
+}
+
+.moderation-limit-banner-icon {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: center;
+  width: 32px;
+  padding: 8px 0;
+  color: var(--color-attention-fg);
+}
+
+.moderation-limit-banner-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 6px 8px 6px 0;
+}
+
+.moderation-limit-banner-title {
+  font-weight: var(--font-weight-semibold);
+}
+
+.moderation-limit-banner-actions {
+  flex-shrink: 0;
+  padding-left: 8px;
+}
+
+/* Summary cards (8703:28245): three, 16px apart, 20px 28px inside, 8px corners, the Inter 700
+   44/44 count 24px before the Inter 400 16/24 label and its Inter 400 14/20 #59636e detail
+   (Inter 600 #d1242f when cases wait). The selected one (8798:41692) has a 2px #1a8038 ring. */
+.moderation-cards {
+  display: flex;
+  gap: 16px;
+}
+
+.moderation-card {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 24px;
+  min-width: 0;
+  padding: 20px 28px;
+  border-radius: 8px;
+  color: var(--color-text-primary);
+}
+
+a.moderation-card:hover {
+  color: var(--color-text-primary);
+  text-decoration: none;
+}
+
+.moderation-card-mine {
+  background: var(--color-success-bg);
+}
+
+.moderation-card-unassigned {
+  background: var(--color-warning-bg);
+}
+
+.moderation-card-due {
+  background: var(--color-danger-bg);
+}
+
+/* the selected card: a 2px ring in a dark shade of its own colour (Pierre's decision). Assigned
+   to me: Figma's #1a8038 (8798:41692), --color-green-dark-1 on the #dafbe1 fill. Unassigned,
+   not drawn in Figma: --color-attention-fg (#9a6700, dark #d29922), Primer's attention
+   foreground, which pairs with the #fff8c5 --color-warning-bg fill as green-dark-1 does with
+   the success fill (--color-warning-border is only 40% #d4a72c, too faint for a ring). Due this
+   week is never selected: it isn't a link. */
+.moderation-card-mine.selected {
+  box-shadow: inset 0 0 0 2px var(--color-green-dark-1);
+}
+
+.moderation-card-unassigned.selected {
+  box-shadow: inset 0 0 0 2px var(--color-attention-fg);
+}
+
+.moderation-card-count {
+  font-size: 44px;
+  line-height: 44px;
+  font-weight: var(--font-weight-bold);
+}
+
+.moderation-card-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.moderation-card-label {
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.moderation-card-detail {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-muted-text);
+}
+
+.moderation-card-detail.urgent {
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-danger-fg);
+}
+
+/* UnderlineNav (8703:28261): a 70% #d1d9e0 rule; items 10px 0, their label 4px 8px (Inter
+   400 14/20, 600 when current) with its counter 8px after; the current one underlined 2px
+   in the brand colour */
+.moderation-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--moderation-rule);
+}
+
+.moderation-tab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: -1px;
+  padding: 14px 8px 12px;
+  border-bottom: 2px solid transparent;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-text-primary);
+}
+
+.moderation-tab:hover {
+  color: var(--color-text-primary);
+  text-decoration: none;
+}
+
+.moderation-tab.active {
+  border-bottom-color: var(--color-primary);
+  font-weight: var(--font-weight-semibold);
+}
+
+.moderation-queue-page .moderation-counter {
+  height: 18px;
+}
+
+/* the phone's "Show" menu (8703:28875) replaces the tabs */
+.moderation-queue-page > .moderation-show-menu {
+  display: none;
+}
+
+/* Toolbar (8703:28266): the filtered search, then Status and Sort, 8px apart */
+.moderation-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.moderation-toolbar-menus {
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+/* Filtered search (8703:28267): 34px, a 1px #d1d9e0 border, 6px corners, 4px inside, 6px
+   gaps: the recent searches (#f6f8fa, 4px corners, 4px 8px), a 1×20 #818b98 12% rule, the
+   tokens, the Inter 400 14px field, the search chip */
+.moderation-search {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 34px;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--color-border-light);
+  border-radius: 6px;
+  background: var(--color-surface);
+}
+
+.moderation-search:focus-within {
+  outline: 2px solid var(--color-button-focus-ring);
+  outline-offset: -2px;
+}
+
+.moderation-search-chip {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--color-surface-muted);
+  color: var(--color-muted-text);
+  cursor: pointer;
+}
+
+.moderation-search-rule {
+  flex-shrink: 0;
+  width: 1px;
+  height: 20px;
+  background: var(--moderation-tint);
+}
+
+/* Token · Status is Open (8703:28269): two parts 1px apart, #818b98 12%, 3px 8px, Inter 600
+   13/15.73, the 12px x 6px after the value, 6px corners */
+.moderation-token {
+  display: flex;
+  flex-shrink: 0;
+  gap: 1px;
+  overflow: hidden;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+  color: var(--color-text-primary);
+}
+
+.moderation-token > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  background: var(--moderation-tint);
+}
+
+.moderation-token a {
+  display: flex;
+  color: var(--color-text-primary);
+}
+
+/* (the doubled class outweighs Gitea's input[type="search"] rules) */
+.moderation-search-input.moderation-search-input {
+  flex: 1;
+  min-width: 80px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font-size: 14px;
+  color: var(--color-text-primary);
+}
+
+.moderation-search-input::placeholder {
+  color: var(--color-muted-text);
+}
+
+/* ActionMenu (Status 8159:3357, Sort 8703:28575): a secondary button with its label in
+   #59636e; an Overlay 8px inside, 12px corners, the overlay shadows; items 6px 8px, 6px
+   corners, the check in a 16px column 8px before the label, a description Inter 400 12/18
+   #59636e */
+.moderation-menu {
+  position: relative;
+}
+
+.moderation-menu > summary {
+  list-style: none;
+}
+
+.moderation-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.moderation-menu > summary.forkana-btn.forkana-btn {
+  gap: 8px;
+  color: var(--color-muted-text);
+}
+
+.moderation-menu-options {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  width: 232px;
+  padding: 8px;
+  border-radius: 12px;
+  background: var(--color-surface);
+  box-shadow: var(--moderation-overlay-shadow);
+}
+
+.moderation-recent-options {
+  right: auto;
+  left: -4px;
+}
+
+.moderation-menu-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: left;
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+
+.moderation-menu-option:hover {
+  background: var(--color-nav-hover-bg);
+  color: var(--color-text-primary);
+  text-decoration: none;
+}
+
+.moderation-menu-check {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  width: 16px;
+  height: 20px;
+}
+
+.moderation-menu-option-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.moderation-menu-option-desc {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--color-muted-text);
+}
+
+.moderation-menu-divider {
+  margin: 6px 0;
+  border: 0;
+  border-top: 1px solid var(--color-border-light);
+}
+
+.moderation-menu-heading,
+.moderation-menu-empty {
+  padding: 6px 8px;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-muted-text);
+}
+
+.moderation-menu-empty {
+  font-weight: var(--font-weight-normal);
+}
+
+/* Table (8703:28284): a 1px #d1d9e0 box, 6px corners. The header (8703:28285) 40px, #f6f8fa,
+   0 16px, Inter 600 12/18 #59636e; rows (8703:28300) 12px 16px under a 70% rule, #818b98 10%
+   on hover. Columns 280, 210, 170, 100, 100 and 150px, 12px apart. */
+/* no overflow: hidden, which would cut the "You ▾" menu: the header and the last row round
+   their own corners inside the 1px border */
+.moderation-table {
+  border: 1px solid var(--color-border-light);
+  border-radius: 6px;
+  background: var(--color-surface);
+}
+
+.moderation-table-header,
+.moderation-row {
+  display: grid;
+  grid-template-columns: minmax(0, 28fr) minmax(0, 21fr) minmax(0, 17fr) minmax(0, 10fr) minmax(0, 10fr) minmax(136px, 15fr);
+  gap: 12px;
+  align-items: center;
+}
+
+.moderation-table-header {
+  height: 40px;
+  border-radius: 5px 5px 0 0;
+  padding: 0 16px;
+  background: var(--color-surface-muted);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-muted-text);
+}
+
+.moderation-table-group {
+  padding: 8px 16px;
+  border-top: 1px solid var(--moderation-rule);
+  background: var(--color-surface-muted);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-muted-text);
+}
+
+.moderation-row {
+  position: relative;
+  min-height: 63px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--moderation-rule);
+}
+
+.moderation-row:last-child {
+  border-radius: 0 0 5px 5px;
+}
+
+.moderation-row:hover {
+  background: var(--color-nav-hover-bg);
+}
+
+/* an open "You ▾" menu above the next rows' controls */
+.moderation-row details[open] {
+  z-index: 2;
+}
+
+.moderation-row > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* Subject (8703:28301): the Inter 600 14/20 brand-colour title, cut with an ellipsis, then
+   the Inter 400 12/16 #59636e section after its 16px Bubble (4px), 2px apart */
+.moderation-row > .moderation-cell-case {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+
+.moderation-row-link {
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: var(--font-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-primary);
+}
+
+/* the whole row opens the case; its controls sit above the link's cover */
+.moderation-row-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.moderation-row-link:hover {
+  color: var(--color-primary);
+}
+
+.moderation-row :is(button, details, .moderation-high-label, .moderation-reason-label, .moderation-row-link > span) {
+  position: relative;
+  z-index: 1;
+}
+
+.moderation-row-part {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted-text);
+}
+
+.moderation-row-part > .svg {
+  flex-shrink: 0;
+}
+
+.moderation-row-part > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* not in Figma: why a case is back, or what it waits for (#542 "Status labels"), Inter 600
+   12/16: needing the moderator in the attention colour, a passed deadline in red, waiting
+   and closed in #59636e */
+.moderation-row-status {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-attention-fg);
+}
+
+.moderation-row-status:is(.status-waiting_admin, .status-waiting_owner, .closed) {
+  color: var(--color-muted-text);
+}
+
+.moderation-row-status.status-deadline_passed {
+  color: var(--color-danger-fg);
+}
+
+/* IssueLabel (8703:28307): 20px, 1px 7px, round, Inter 600 12/18 #1f2328 on #e0dcff (the
+   brand at 18% on white); child safety's (9386:2232) on #ffebe9 */
+.moderation-reason-label {
+  display: inline-block;
+  max-width: 100%;
+  height: 20px;
+  padding: 1px 7px;
+  overflow: hidden;
+  border-radius: 100px;
+  background: color-mix(in srgb, var(--color-primary) 18%, var(--color-surface));
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: var(--font-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text-primary);
+}
+
+.moderation-reason-label.severe {
+  background: var(--color-danger-bg);
+}
+
+/* Source (8703:28309): the 16px people 6px before Inter 400 14/20 #59636e; Flagged by
+   Forkana in #8250df */
+.moderation-row > .moderation-cell-source {
+  gap: 6px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-muted-text);
+}
+
+.moderation-flagged {
+  color: var(--color-purple);
+}
+
+/* Label High (8703:28314): a 1px #cf222e outline, round, 1px 7px, Inter 600 12/18 #d1242f */
+.moderation-high-label {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--color-danger-fg);
+  border-radius: 100px;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-danger-fg);
+}
+
+/* Waiting (8703:28316): the 16px clock 4px before Inter 400 14/20; past 24 hours Inter 600
+   #d1242f, the clock too */
+.moderation-waiting {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-text-primary);
+}
+
+.moderation-waiting > .svg {
+  flex-shrink: 0;
+  color: var(--color-muted-text);
+}
+
+.moderation-waiting.urgent,
+.moderation-waiting.urgent > .svg {
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-danger-fg);
+}
+
+/* Assignee (8703:28319): the 20px avatar 8px before Inter 400 14/20 #59636e, "You ▾" with a
+   16px triangle; nobody is a dashed #59636e circle */
+.moderation-assignee {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-muted-text);
+}
+
+summary.moderation-assignee {
+  cursor: pointer;
+}
+
+/* Assign to me at the limit: the unavailable secondary button (641:65671), with no pointer */
+.moderation-assign-button:disabled {
+  box-shadow: none;
+  cursor: default;
+}
+
+summary.moderation-assignee > .svg {
+  color: var(--color-text-primary);
+}
+
+.moderation-assignee img {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  border-radius: 9999px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-text-primary) 15%, transparent);
+}
+
+.moderation-assignee-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.moderation-avatar-empty {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border: 1px dashed var(--color-muted-text);
+  border-radius: 9999px;
+}
+
+.moderation-assignee-block {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.moderation-assignee-menu .moderation-menu-options {
+  right: auto;
+  left: 0;
+  width: 192px;
+}
+
+/* not in Figma: "assigned 3h ago" and the 48-hour countdown, Inter 400 12/16 #59636e */
+.moderation-assignee-times {
+  display: flex;
+  flex-direction: column;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted-text);
+}
+
+.moderation-assignee-times > span:empty {
+  display: none;
+}
+
+/* Footer (8703:28571): Inter 400 12/16 #59636e, the pager at the end */
+.moderation-queue-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.moderation-queue-count {
+  flex: 1;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted-text);
+}
+
+/* Pagination (8703:28574): 8px apart; Previous and Next 5px 10px, 6px corners, Inter 400
+   14/20 with a 16px chevron 4px away (#59636e when unavailable, the brand colour otherwise);
+   pages 32px, 6px 10px, 6px corners, the current one brand-filled */
+.moderation-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.moderation-pager-direction {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-primary);
+}
+
+.moderation-pager-direction.disabled {
+  color: var(--color-muted-text);
+}
+
+.moderation-pager-page {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-text-primary);
+}
+
+a.moderation-pager-page:hover,
+a.moderation-pager-direction:hover {
+  background: var(--color-nav-hover-bg);
+  text-decoration: none;
+}
+
+.moderation-pager-page.current {
+  background: var(--color-primary);
+  color: var(--color-primary-contrast);
+}
+
+/* Empty state / All clear (8159:3354): a 1px #d1d9e0 box, 6px corners, 32px 16px inside,
+   8px apart, centred: a 56px #dafbe1 circle with the 24px smiley, the Inter 700 20/32
+   title, the Inter 400 14/20 #59636e text (480px), the link */
+.moderation-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 32px 16px;
+  border: 1px solid var(--color-border-light);
+  border-radius: 6px;
+  text-align: center;
+}
+
+.moderation-empty-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 28px;
+  background: var(--color-success-bg);
+  color: var(--color-text-primary);
+}
+
+.moderation-no-match .moderation-empty-icon {
+  background: var(--color-surface-muted);
+}
+
+.moderation-empty h2 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 32px;
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text-primary);
+}
+
+.moderation-queue-page .moderation-empty p {
+  max-width: 480px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-muted-text);
+}
+
+.moderation-empty .forkana-link {
+  font-size: 14px;
+  line-height: 20px;
+}
+
+/* ── Between the phone and a wide screen, with the 240px sidebar: the search on its own
+   row, wrapping, the menus under it at the end; the table's cells as on a phone ──────── */
+@media (max-width: 1099.98px) {
+  .moderation-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .moderation-search {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 34px;
+  }
+
+  .moderation-token {
+    max-width: 100%;
+  }
+
+  .moderation-toolbar-menus {
+    justify-content: flex-end;
+  }
+
+  /* the summary cards stack their count over the label, as on a phone (8703:28875) */
+  .moderation-card {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding: 12px 16px;
+  }
+
+  /* the table's rows become the phone's case cards (8703:28875), with Priority beside the
+     reason; there is no Figma frame between the two widths */
+  .moderation-table-header {
+    display: none;
+  }
+
+  .moderation-table-header + * {
+    border-top: 0;
+    border-radius: 5px 5px 0 0;
+  }
+
+  .moderation-table-header + .moderation-row:last-child {
+    border-radius: 5px;
+  }
+
+  .moderation-row {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "case case" "reason priority" "source waiting" "assignee assignee";
+    gap: 8px;
+    align-items: center;
+  }
+
+  .moderation-row > .moderation-cell-case {
+    grid-area: case;
+  }
+
+  .moderation-row > .moderation-cell-reason {
+    grid-area: reason;
+  }
+
+  .moderation-row > .moderation-cell-priority {
+    grid-area: priority;
+  }
+
+  .moderation-row > .moderation-cell-source {
+    grid-area: source;
+  }
+
+  .moderation-row > .moderation-cell-waiting {
+    grid-area: waiting;
+  }
+
+  .moderation-row > .moderation-cell-assignee {
+    grid-area: assignee;
+    justify-content: space-between;
+  }
+
+  .moderation-assign-button {
+    margin-left: auto;
+  }
+}
+
+/* ── On a phone (1.5 mobile 8703:28875, 1.5a 8703:30024, 1.5b 8703:31197) ─────────────── */
+@media (max-width: 767.98px) {
+  .moderation-queue-page {
+    gap: 16px;
+  }
+
+  .moderation-queue-page .moderation-wide-only {
+    display: none;
+  }
+
+  .moderation-queue-page .moderation-phone-only {
+    display: flex;
+  }
+
+  /* the greeting, the banner, the full-width button, then the rest (8703:31197), in the
+     template's order */
+  .moderation-queue-title-row {
+    display: contents;
+  }
+
+  .moderation-take-button {
+    width: 100%;
+  }
+
+  .moderation-queue-wave {
+    width: 54.68px;
+    height: 54.68px;
+  }
+
+  .moderation-queue-overview {
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  /* Banner (mobile, stacked action) (8703:31197): the action under the text */
+  .moderation-limit-banner {
+    flex-wrap: wrap;
+  }
+
+  .moderation-limit-banner-actions {
+    flex-basis: 100%;
+    padding: 4px 0 0 32px;
+  }
+
+  /* Bottom sheet / Take next (8703:30024): the window's width, 16px top corners, 12px 16px
+     24px inside, the "Take cases" header (Inter 600 16/19.36, a 24px close), options 8px 0,
+     over the #c8d1da 40% overlay */
+  .moderation-take-menu:modal {
+    position: fixed;
+    inset: auto 0 0;
+    width: 100%;
+    max-width: none;
+    max-height: none;
+    padding: 12px 16px calc(24px + env(safe-area-inset-bottom));
+    border-radius: 16px 16px 0 0;
+  }
+
+  .moderation-take-menu::backdrop {
+    background: var(--color-dialog-backdrop);
+  }
+
+  .moderation-take-menu-header {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding-bottom: 8px;
+    font-size: 16px;
+    line-height: 19.36px;
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .moderation-take-menu-header > span {
+    flex: 1;
+    padding-bottom: 8px;
+  }
+
+  .moderation-take-menu-close {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--color-text-primary);
+    cursor: pointer;
+  }
+
+  .moderation-take-option {
+    padding: 8px 0;
+  }
+
+  .moderation-queue-page .moderation-take-menu-note {
+    padding: 4px 0 0;
+  }
+
+  /* Summary cards (8703:28875): 6px apart, 12px 10px inside, 6px corners, 4px apart: the
+     Inter 700 20/32 count, the Inter 600 12/18 label, the Inter 400 12/16 detail */
+  .moderation-cards {
+    gap: 6px;
+  }
+
+  .moderation-card {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding: 12px 10px;
+    border-radius: 6px;
+  }
+
+  .moderation-card-count {
+    font-size: 20px;
+    line-height: 32px;
+  }
+
+  .moderation-card-label {
+    font-size: 12px;
+    line-height: 18px;
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .moderation-card-detail,
+  .moderation-card-detail.urgent {
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: var(--font-weight-normal);
+  }
+
+  /* Show menu (mobile tabs) (8703:28875): 35px, #f6f8fa, a 1px border, 6px corners, 8px
+     12px, Inter 600 14/16.94, the counter (10px corners, 1px 6px), the 12px triangle at the
+     end */
+  .moderation-tabs {
+    display: none;
+  }
+
+  .moderation-queue-page > .moderation-show-menu {
+    display: block;
+  }
+
+  .moderation-show-menu > summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border: 1px solid var(--color-border-light);
+    border-radius: 6px;
+    background: var(--color-surface-muted);
+    font-size: 14px;
+    line-height: 17px;
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-text-primary);
+    cursor: pointer;
+  }
+
+  .moderation-show-menu > summary > .svg {
+    margin-left: auto;
+  }
+
+  .moderation-show-menu .moderation-menu-options {
+    left: 0;
+    width: 100%;
+  }
+
+  /* the search on its own row (36px, 6px inside, the 28×22 recent searches chip), the
+     menus right-aligned under it */
+  .moderation-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 16px;
+  }
+
+  /* the tokens and the field wrap rather than widen the page */
+  .moderation-search {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 36px;
+    padding: 6px;
+  }
+
+  .moderation-token {
+    max-width: 100%;
+  }
+
+  .moderation-token > span {
+    min-width: 0;
+  }
+
+  .moderation-recent-menu .moderation-search-chip {
+    height: 22px;
+    padding: 3px 6px;
+  }
+
+  .moderation-toolbar-menus {
+    justify-content: flex-end;
+  }
+
+  /* Case cards (8703:28875): 12px 16px inside, 8px apart: the title and section (4px), the
+     reason and High (4px), the source and the waiting (Inter 400 12/16, 8px), the assignee
+     (Inter 400 12/20) and its small button at both ends */
+  .moderation-table-header {
+    display: none;
+  }
+
+  .moderation-row {
+    grid-template-columns: auto 1fr;
+    grid-template-areas: "case case" "reason reason" "source waiting" "assignee assignee";
+    gap: 8px;
+    align-items: start;
+  }
+
+  .moderation-table-header + * {
+    border-top: 0;
+    border-radius: 5px 5px 0 0;
+  }
+
+  .moderation-table-header + .moderation-row:last-child {
+    border-radius: 5px;
+  }
+
+  .moderation-row > .moderation-cell-case {
+    grid-area: case;
+    gap: 4px;
+  }
+
+  .moderation-row > .moderation-cell-reason {
+    grid-area: reason;
+    gap: 4px;
+  }
+
+  .moderation-row > .moderation-cell-source {
+    grid-area: source;
+    gap: 4px;
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .moderation-row > .moderation-cell-waiting {
+    grid-area: waiting;
+  }
+
+  .moderation-row > .moderation-cell-assignee {
+    grid-area: assignee;
+    justify-content: space-between;
+  }
+
+  .moderation-waiting {
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .moderation-waiting.urgent {
+    font-weight: var(--font-weight-normal);
+  }
+
+  .moderation-assignee {
+    font-size: 12px;
+    line-height: 20px;
+  }
+
+  .moderation-row .forkana-btn {
+    --btn-height: 26px;
+    --btn-pad-x: 7px;
+    --btn-font: 12px;
+    --btn-line: 18px;
+    --btn-gap: 4px;
+  }
+
+  .moderation-queue-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
