@@ -51,7 +51,7 @@
 	<div class="moderation-cell-assignee" role="cell">
 		{{if and (not $r.Assignee) $r.CanAct (not $r.IsClosed)}}
 			<span class="moderation-assignee moderation-phone-only"><span class="moderation-avatar-empty"></span>{{ctx.Locale.Tr "moderation.queue.unassigned"}}</span>
-			<button type="button" class="forkana-btn {{if $s.RoomLeft}}forkana-btn-secondary{{else}}forkana-btn-unavailable{{end}} moderation-assign-button" data-queue-action="{{AppSubUrl}}/-/moderation/cases/{{$r.Index}}/assign"{{if not $s.RoomLeft}} disabled{{end}}>{{svg "octicon-person-add"}}<span>{{ctx.Locale.Tr "moderation.queue.assign_to_me"}}</span></button>
+			<button type="button" class="forkana-btn {{if $s.RoomLeft}}forkana-btn-secondary{{else}}forkana-btn-unavailable{{end}} moderation-assign-button" data-queue-action="{{$r.Link}}/assign"{{if not $s.RoomLeft}} disabled{{end}}>{{svg "octicon-person-add"}}<span>{{ctx.Locale.Tr "moderation.queue.assign_to_me"}}</span></button>
 		{{else if $r.IsMine}}
 			<div class="moderation-assignee-block">
 				{{if $r.IsClosed}}
@@ -60,7 +60,7 @@
 					<details class="moderation-menu moderation-assignee-menu moderation-wide-only">
 						<summary class="moderation-assignee" aria-label="{{ctx.Locale.Tr "moderation.queue.assignee_menu"}}">{{ctx.AvatarUtils.Avatar $r.Assignee 20}}{{ctx.Locale.Tr "moderation.queue.you"}}{{svg "octicon-triangle-down"}}</summary>
 						<div class="moderation-menu-options">
-							<button type="button" class="moderation-menu-option" data-queue-action="{{AppSubUrl}}/-/moderation/cases/{{$r.Index}}/unassign">
+							<button type="button" class="moderation-menu-option" data-queue-action="{{$r.Link}}/unassign">
 								<span class="moderation-menu-check">{{svg "octicon-person"}}</span>
 								<span class="moderation-menu-option-text"><span>{{ctx.Locale.Tr "moderation.queue.unassign_me"}}</span></span>
 							</button>
@@ -76,7 +76,7 @@
 				{{end}}
 			</div>
 			{{if not $r.IsClosed}}
-				<button type="button" class="forkana-btn forkana-btn-secondary moderation-unassign-button moderation-phone-only" data-queue-action="{{AppSubUrl}}/-/moderation/cases/{{$r.Index}}/unassign">{{svg "octicon-person"}}<span>{{ctx.Locale.Tr "moderation.queue.unassign_me"}}</span></button>
+				<button type="button" class="forkana-btn forkana-btn-secondary moderation-unassign-button moderation-phone-only" data-queue-action="{{$r.Link}}/unassign">{{svg "octicon-person"}}<span>{{ctx.Locale.Tr "moderation.queue.unassign_me"}}</span></button>
 			{{end}}
 		{{else if $r.Assignee}}
 			<span class="moderation-assignee">{{ctx.AvatarUtils.Avatar $r.Assignee 20}}<span class="moderation-assignee-name">{{$r.Assignee.GetDisplayName}}</span></span>

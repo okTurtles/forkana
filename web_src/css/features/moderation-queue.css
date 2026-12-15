@@ -26,19 +26,6 @@
   display: none;
 }
 
-/* the limit banner sits under the toolbar on a wider screen, under the greeting on a phone */
-.moderation-queue-page > * {
-  order: 1;
-}
-
-.moderation-queue-page > .moderation-limit-banner {
-  order: 2;
-}
-
-.moderation-queue-page > :is(.moderation-empty, .moderation-table, .moderation-queue-footer) {
-  order: 3;
-}
-
 /* Title row (8703:28237): the greeting (12px gap: the 58.58px wave, then the Inter 700 20/32
    hello and the Inter 400 14/20 #59636e overview, 2px apart), Take next case at the end */
 .moderation-queue-title-row {
@@ -113,6 +100,7 @@
   position: absolute;
   top: calc(100% + 4px);
   right: 0;
+  left: auto; /* the dialog's user-agent left: 0 would win over right: 0 */
   z-index: 20;
   width: 300px;
   margin: 0;
@@ -151,7 +139,7 @@
 }
 
 /* the design system's focus ring (Button focus 30258:5996) on the menus' items */
-:is(.moderation-take-option, .moderation-menu-option, .moderation-take-menu-close, .moderation-menu > summary):focus-visible {
+:is(.moderation-take-option, .moderation-menu-option, .moderation-take-menu-close, .moderation-menu > summary, .moderation-card, .moderation-tab, .moderation-pager-page, .moderation-pager-direction, .moderation-search-chip, .moderation-token a, .moderation-empty a, .moderation-row-link):focus-visible {
   outline: 2px solid var(--color-button-focus-ring);
   outline-offset: -2px;
 }
@@ -622,7 +610,7 @@ a.moderation-card:hover {
   color: var(--color-primary);
 }
 
-.moderation-row :is(button, details, .moderation-high-label) {
+.moderation-row :is(button, details, .moderation-high-label, .moderation-reason-label, .moderation-row-link > span) {
   position: relative;
   z-index: 1;
 }
@@ -830,6 +818,7 @@ summary.moderation-assignee > .svg {
    pages 32px, 6px 10px, 6px corners, the current one brand-filled */
 .moderation-pager {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -922,6 +911,88 @@ a.moderation-pager-direction:hover {
   line-height: 20px;
 }
 
+/* ── Between the phone and a wide screen, with the 240px sidebar: the search on its own
+   row, wrapping, the menus under it at the end; the table's cells as on a phone ──────── */
+@media (max-width: 1099.98px) {
+  .moderation-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .moderation-search {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 34px;
+  }
+
+  .moderation-token {
+    max-width: 100%;
+  }
+
+  .moderation-toolbar-menus {
+    justify-content: flex-end;
+  }
+
+  /* the summary cards stack their count over the label, as on a phone (8703:28875) */
+  .moderation-card {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding: 12px 16px;
+  }
+
+  /* the table's rows become the phone's case cards (8703:28875), with Priority beside the
+     reason; there is no Figma frame between the two widths */
+  .moderation-table-header {
+    display: none;
+  }
+
+  .moderation-table-header + * {
+    border-top: 0;
+    border-radius: 5px 5px 0 0;
+  }
+
+  .moderation-table-header + .moderation-row:last-child {
+    border-radius: 5px;
+  }
+
+  .moderation-row {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "case case" "reason priority" "source waiting" "assignee assignee";
+    gap: 8px;
+    align-items: center;
+  }
+
+  .moderation-row > .moderation-cell-case {
+    grid-area: case;
+  }
+
+  .moderation-row > .moderation-cell-reason {
+    grid-area: reason;
+  }
+
+  .moderation-row > .moderation-cell-priority {
+    grid-area: priority;
+  }
+
+  .moderation-row > .moderation-cell-source {
+    grid-area: source;
+  }
+
+  .moderation-row > .moderation-cell-waiting {
+    grid-area: waiting;
+  }
+
+  .moderation-row > .moderation-cell-assignee {
+    grid-area: assignee;
+    justify-content: space-between;
+  }
+
+  .moderation-assign-button {
+    margin-left: auto;
+  }
+}
+
 /* ── On a phone (1.5 mobile 8703:28875, 1.5a 8703:30024, 1.5b 8703:31197) ─────────────── */
 @media (max-width: 767.98px) {
   .moderation-queue-page {
@@ -936,25 +1007,10 @@ a.moderation-pager-direction:hover {
     display: flex;
   }
 
-  /* the greeting, the banner, the full-width button, then the rest (8703:31197) */
+  /* the greeting, the banner, the full-width button, then the rest (8703:31197), in the
+     template's order */
   .moderation-queue-title-row {
     display: contents;
-  }
-
-  .moderation-queue-page > .moderation-limit-banner {
-    order: 1;
-  }
-
-  .moderation-queue-title-row > .moderation-take {
-    order: 2;
-  }
-
-  .moderation-queue-page > :is(.moderation-cards, .moderation-tabs, .moderation-show-menu, .moderation-toolbar) {
-    order: 3;
-  }
-
-  .moderation-queue-page > :is(.moderation-empty, .moderation-table, .moderation-queue-footer) {
-    order: 4;
   }
 
   .moderation-take-button {
@@ -1150,6 +1206,11 @@ a.moderation-pager-direction:hover {
 
   .moderation-table-header + * {
     border-top: 0;
+    border-radius: 5px 5px 0 0;
+  }
+
+  .moderation-table-header + .moderation-row:last-child {
+    border-radius: 5px;
   }
 
   .moderation-row > .moderation-cell-case {

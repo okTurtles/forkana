@@ -22,7 +22,7 @@
 {{/* a reason's name is the report form's: help.report.<key>.name */}}
 {{$reasonKeys := dict "child-safety" "child_safety" "hate-or-harassment" "hate_or_harassment" "doxxing" "doxxing" "graphic-violence" "graphic_violence" "adult-sexual-content" "adult_sexual_content" "illegal-in-region" "illegal_in_region" "no-source" "no_reliable_source" "plagiarism-or-copyright" "plagiarism_or_copyright" "off-topic-or-spam" "off_topic_or_spam" "something-else" "something_else"}}
 {{$doerName := .SignedUser.DisplayName}}
-<div class="moderation-queue-page"
+<div class="moderation-queue-page" data-user-id="{{.SignedUser.ID}}"
 	data-i18n="{{JsonUtils.EncodeToString (dict
 		"moderation.queue.greeting_morning" (ctx.Locale.Tr "moderation.queue.greeting_morning")
 		"moderation.queue.greeting_afternoon" (ctx.Locale.Tr "moderation.queue.greeting_afternoon")
@@ -57,6 +57,9 @@
 			</div>
 		</div>
 
+		{{/* the limit banner on a phone: under the greeting, above the button (8703:31197) */}}
+		{{if $atLimit}}{{template "moderation/queue_banner" (dict "Summary" $s "QueueLink" $queueLink "ShowViewMine" (ne $assignee "me") "Class" "moderation-phone-only")}}{{end}}
+
 		{{/* Take next case (Button 8703:28244): with room for two or more, it opens the menu
 		     (1.5a 8703:29721; a sheet on a phone, 8703:30024); with room for one it takes it;
 		     at the limit it is unavailable (1.5b 8703:30556). */}}
@@ -87,28 +90,11 @@
 						<span class="moderation-take-option-hint">{{ctx.Locale.Tr "moderation.queue.take_next_n_hint" $s.RoomLeft}}</span>
 					</button>
 					<hr class="moderation-menu-divider">
-					<p class="moderation-take-menu-note">{{ctx.Locale.Tr "moderation.queue.take_menu_note" $s.Mine $s.Limit}} {{ctx.Locale.Tr "moderation.queue.return_rule" $s.ReturnAfterHours}}</p>
+					<p class="moderation-take-menu-note">{{ctx.Locale.Tr "moderation.queue.take_menu_note" $s.Mine $s.Limit}} {{ctx.Locale.TrN $s.ReturnAfterHours "moderation.queue.return_rule_1" "moderation.queue.return_rule_n" $s.ReturnAfterHours}}</p>
 				</dialog>
 			{{end}}
 		</div>
 	</div>
-
-	{{/* Banner (8703:30596): at the limit. Under the toolbar on a wider screen, under the
-	     greeting on a phone (8703:31197); the stylesheet orders it. */}}
-	{{if $atLimit}}
-	<div class="moderation-limit-banner" role="status">
-		<span class="moderation-limit-banner-icon">{{svg "octicon-alert"}}</span>
-		<div class="moderation-limit-banner-content">
-			<p class="moderation-limit-banner-title">{{ctx.Locale.Tr "moderation.queue.limit_title" $s.Limit}}</p>
-			<p class="moderation-limit-banner-body">{{ctx.Locale.Tr "moderation.queue.limit_body"}} {{ctx.Locale.Tr "moderation.queue.return_rule" $s.ReturnAfterHours}}</p>
-		</div>
-		{{if ne $assignee "me"}}
-		<div class="moderation-limit-banner-actions">
-			<a class="forkana-btn forkana-btn-tertiary" href="{{$queueLink}}?assignee=me">{{ctx.Locale.Tr "moderation.queue.view_my_cases"}}</a>
-		</div>
-		{{end}}
-	</div>
-	{{end}}
 
 	{{/* Summary cards (8703:28245). "Assigned to me" is selected with ?assignee=me (8798:41692). */}}
 	<div class="moderation-cards">
@@ -236,6 +222,9 @@
 			</details>
 		</div>
 	</div>
+
+	{{/* the limit banner on a wider screen: under the toolbar (1.5b 8703:30596) */}}
+	{{if $atLimit}}{{template "moderation/queue_banner" (dict "Summary" $s "QueueLink" $queueLink "ShowViewMine" (ne $assignee "me") "Class" "moderation-wide-only")}}{{end}}
 
 	{{if $q.AllClear}}
 		{{/* Empty state / All clear (8159:3267) */}}

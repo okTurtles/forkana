@@ -1,4 +1,4 @@
-import {actionOutcome, addRecentSearch, assignedText, formatDuration, greetingKey, isOutside, recentSearchLink, returnText, waitedOver24h} from './moderation-queue.ts';
+import {actionOutcome, addRecentSearch, assignedText, formatDuration, greetingKey, isOutside, recentKey, recentSearchLink, returnText, waitedOver24h} from './moderation-queue.ts';
 
 const now = 1_765_400_000;
 
@@ -54,6 +54,11 @@ test('actionOutcome reloads after a success and a 409, shows errorMessage', () =
 test('recentSearchLink keeps the filters and sets q', () => {
   expect(recentSearchLink('/-/moderation', 'foo bar')).toBe('/-/moderation?q=foo+bar');
   expect(recentSearchLink('/sub/-/moderation?tab=forks&q=old', 'new')).toBe('/sub/-/moderation?tab=forks&q=new');
+});
+
+test('recentKey is per sub-URL and per moderator', () => {
+  expect(recentKey('', '1')).not.toBe(recentKey('', '2'));
+  expect(recentKey('/a', '1')).not.toBe(recentKey('/b', '1'));
 });
 
 test('isOutside: the backdrop, not the padding', () => {

@@ -9,7 +9,6 @@ import type {QueueMessageKey} from './moderation-queue-i18n.ts';
 
 // the phone layout of the moderation workspace (web_src/css/features/moderation.css)
 const phoneQuery = '(max-width: 767.98px)';
-const recentKey = 'moderation-queue-recent-searches';
 const toastKey = 'moderation-queue-toast';
 const maxRecent = 5;
 
@@ -79,27 +78,35 @@ export function recentSearchLink(base: string, query: string): string {
   return `${url.pathname}${url.search}`;
 }
 
-function readRecent(): string[] {
+/* The recent searches' storage key: per instance (its sub-URL) and per moderator. They live in
+   sessionStorage, as Explore's do, so they don't outlive the tab or reach another account. */
+export function recentKey(appSubUrl: string, userId: string): string {
+  return `moderation-queue-recent-searches:${appSubUrl}:${userId}`;
+}
+
+function readRecent(key: string): string[] {
   try {
-    const list = JSON.parse(localStorage.getItem(recentKey) ?? '[]');
+    const list = JSON.parse(sessionStorage.getItem(key) ?? '[]');
     return Array.isArray(list) ? list.filter((item) => typeof item === 'string') : [];
   } catch {
     return [];
   }
 }
 
-function writeRecent(list: string[]) {
+function writeRecent(key: string, list: string[]) {
   try {
-    localStorage.setItem(recentKey, JSON.stringify(list));
+    sessionStorage.setItem(key, JSON.stringify(list));
   } catch {}
 }
 
 // A toast to show after the reload: the page is drawn again, so it is kept for the next one.
-function toastAfterReload(kind: 'info' | 'error', text: string) {
+// Returns false when it couldn't be kept (no storage): the caller shows it before reloading.
+function toastAfterReload(kind: 'info' | 'error', text: string): boolean {
   try {
     sessionStorage.setItem(toastKey, JSON.stringify({kind, text}));
+    return true;
   } catch {
-    if (kind === 'error') showErrorToast(text);
+    return false;
   }
 }
 
@@ -122,7 +129,8 @@ function fillTimes(root: Element) {
   for (const el of root.querySelectorAll<HTMLElement>('[data-since]')) {
     const since = Number(el.getAttribute('data-since'));
     if (!since) continue;
-    el.querySelector('.moderation-waiting-text').textContent = formatDuration(Math.max(0, now - since));
+    const text = el.querySelector('.moderation-waiting-text');
+    if (text) text.textContent = formatDuration(Math.max(0, now - since));
     el.classList.toggle('urgent', waitedOver24h(since, now));
   }
   for (const el of root.querySelectorAll<HTMLElement>('[data-taken]')) {
@@ -154,9 +162,16 @@ async function runAction(btn: HTMLElement) {
   } catch {}
   const outcome = actionOutcome(status, body, t('moderation.queue.action_failed'));
   if (outcome.reload) {
-    if (outcome.error) toastAfterReload('error', outcome.error);
-    else if (count && outcome.taken) toastAfterReload('info', tn(outcome.taken, 'moderation.queue.took_1', 'moderation.queue.took_n', outcome.taken));
-    window.location.reload();
+    let kept = true;
+    if (outcome.error) kept = toastAfterReload('error', outcome.error);
+    else if (count && outcome.taken) kept = toastAfterReload('info', tn(outcome.taken, 'moderation.queue.took_1', 'moderation.queue.took_n', outcome.taken));
+    if (kept) {
+      window.location.reload();
+    } else {
+      // without storage the toast can't survive the reload: show it, and reload once it's read
+      if (outcome.error) showErrorToast(outcome.error);
+      setTimeout(() => window.location.reload(), 3000);
+    }
     return;
   }
   busy = false;
@@ -239,10 +254,11 @@ function initSearch(page: Element) {
   };
   placeholder();
   phone.addEventListener('change', placeholder);
-  form.addEventListener('submit', () => writeRecent(addRecentSearch(readRecent(), input.value)));
+  const key = recentKey(window.config.appSubUrl, page.getAttribute('data-user-id') ?? '');
+  form.addEventListener('submit', () => writeRecent(key, addRecentSearch(readRecent(key), input.value)));
 
   const options = page.querySelector<HTMLElement>('[data-recent-searches]');
-  const recent = readRecent();
+  const recent = readRecent(key);
   if (!options || !recent.length) return;
   const base = options.getAttribute('data-base') ?? '';
   options.replaceChildren(...recent.map((query) => {

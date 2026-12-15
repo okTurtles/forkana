@@ -11,7 +11,8 @@ import type {Browser, WorkerInfo} from '@playwright/test';
 
 // The browsers run in parallel against the same server: the cases are shared state, so the
 // spec runs in Chromium only (the phone test sets a phone viewport itself).
-test.describe.configure({mode: 'serial'});
+// No retries: a retried run would start from the cases the failed one left behind.
+test.describe.configure({mode: 'serial', retries: 0});
 // eslint-disable-next-line playwright/no-skipped-test
 test.skip(({browserName, isMobile}) => browserName !== 'chromium' || isMobile, 'shared moderation state: Chromium desktop only');
 
@@ -137,6 +138,24 @@ test('Assign to me, then Unassign me', async ({browser}, workerInfo) => {
   await expect(page.locator(`.moderation-row[data-index="${index}"] .moderation-assign-button`)).toBeVisible();
 });
 
+test('a stale Assign to me: the 409 message after the reload', async ({browser}, workerInfo) => {
+  const page = await queuePage(browser, workerInfo);
+  const row = page.locator('.moderation-row').first();
+  const index = await row.getAttribute('data-index');
+  // someone takes the case after the page was drawn
+  const csrf = await page.evaluate(() => window.config.csrfToken);
+  const taken = await page.request.post(`/-/moderation/cases/${index}/assign`, {headers: {'X-Csrf-Token': csrf}});
+  expect(taken.status()).toBe(200);
+
+  await row.locator('.moderation-assign-button').click();
+  // the page reloads, then shows errorMessage, kept across the reload
+  await expect(page.locator('.toastify').first()).toContainText('This case is already assigned.');
+  await expect(page.locator(`.moderation-row[data-index="${index}"] .moderation-assignee-menu`)).toBeVisible();
+
+  const freed = await page.request.post(`/-/moderation/cases/${index}/unassign`, {headers: {'X-Csrf-Token': csrf}});
+  expect(freed.status()).toBe(200);
+});
+
 test('Take next N, then the limit banner and View my cases', async ({browser}, workerInfo) => {
   const page = await queuePage(browser, workerInfo);
   await page.locator('[data-take-menu-toggle]').click();
@@ -156,7 +175,7 @@ test('Take next N, then the limit banner and View my cases', async ({browser}, w
   // the info toast lasts 2.5s: checked first
   await expect(page.locator('.toastify').first()).toContainText('Took 3 cases');
   await expect(page.locator('.moderation-card-mine .moderation-card-count')).toHaveText('3');
-  const banner = page.locator('.moderation-limit-banner');
+  const banner = page.locator('.moderation-limit-banner.moderation-wide-only');
   await expect(banner.locator('.moderation-limit-banner-title')).toHaveText('You’ve reached your limit of 3 open cases');
   await expect(banner).toHaveCSS('background-color', 'rgb(255, 248, 197)');
   await expect(page.locator('.moderation-take-button')).toBeDisabled();
@@ -171,7 +190,7 @@ test('Take next N, then the limit banner and View my cases', async ({browser}, w
   await expect(page.locator('.moderation-token').nth(1)).toContainText('Moderator');
   await expect(page.locator('.moderation-token').nth(1)).toContainText('(you)');
   await expect(page.locator('.moderation-row')).toHaveCount(3);
-  await expect(page.locator('.moderation-limit-banner a')).toHaveCount(0);
+  await expect(page.locator('.moderation-limit-banner a')).toHaveCount(0); // neither copy
   await expect(page.locator('.moderation-queue-count')).toHaveText('Showing your 3 open cases');
 });
 
@@ -184,7 +203,8 @@ test('on a phone: stacked cards, the Show menu and Unassign me', async ({browser
   await expect(page.locator('.moderation-card-unassigned .moderation-card-label .moderation-wide-only')).toBeHidden();
   await expect(page.locator('.moderation-table-header')).toBeHidden();
   // the banner comes before the take button on a phone (8703:31197)
-  const bannerBox = await page.locator('.moderation-limit-banner').boundingBox();
+  await expect(page.locator('.moderation-limit-banner.moderation-wide-only')).toBeHidden();
+  const bannerBox = await page.locator('.moderation-limit-banner.moderation-phone-only').boundingBox();
   const takeBox = await page.locator('.moderation-take-button').boundingBox();
   expect(bannerBox.y).toBeLessThan(takeBox.y);
   expect(takeBox.width).toBeGreaterThan(300);

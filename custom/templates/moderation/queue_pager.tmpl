@@ -1,5 +1,6 @@
 {{/* The queue's pager (Pagination 8703:28574): Previous, the pages, Next. Shown with more
-     than one page; it keeps the other query parameters (.Page.GetParams). */}}
+     than one page; it keeps the other query parameters (.Page.GetParams). On a page past the
+     last one (no rows), every page stays a link: the paginator marks the last as current. */}}
 {{$params := .Page.GetParams}}
 {{$link := .Link}}
 {{with .Page.Paginater}}
@@ -9,7 +10,7 @@
 		{{range .Pages}}
 			{{if eq .Num -1}}
 				<span class="moderation-pager-page gap">…</span>
-			{{else if .IsCurrent}}
+			{{else if and .IsCurrent $.Queue.Rows}}
 				<span class="moderation-pager-page current" aria-current="page">{{.Num}}</span>
 			{{else}}
 				<a class="moderation-pager-page" href="{{$link}}?page={{.Num}}{{if $params}}&{{$params}}{{end}}">{{.Num}}</a>

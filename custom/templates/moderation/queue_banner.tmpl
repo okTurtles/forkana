@@ -1,0 +1,18 @@
+{{/* The limit banner (#542, Banner 8703:30596; mobile 8703:31197). queue.tmpl draws it twice,
+     where it shows: under the toolbar on a wider screen (.Class "moderation-wide-only"), under
+     the greeting on a phone ("moderation-phone-only"), so the reading and focus order follow
+     what is seen. The hidden copy is display: none, out of the accessibility tree.
+     Takes .Summary, .QueueLink, .ShowViewMine and .Class. */}}
+{{$s := .Summary}}
+<div class="moderation-limit-banner {{.Class}}" role="status">
+	<span class="moderation-limit-banner-icon">{{svg "octicon-alert"}}</span>
+	<div class="moderation-limit-banner-content">
+		<p class="moderation-limit-banner-title">{{ctx.Locale.TrN $s.Limit "moderation.queue.limit_title_1" "moderation.queue.limit_title_n" $s.Limit}}</p>
+		<p class="moderation-limit-banner-body">{{ctx.Locale.Tr "moderation.queue.limit_body"}} {{ctx.Locale.TrN $s.ReturnAfterHours "moderation.queue.return_rule_1" "moderation.queue.return_rule_n" $s.ReturnAfterHours}}</p>
+	</div>
+	{{if .ShowViewMine}}
+	<div class="moderation-limit-banner-actions">
+		<a class="forkana-btn forkana-btn-tertiary" href="{{.QueueLink}}?assignee=me">{{ctx.Locale.Tr "moderation.queue.view_my_cases"}}</a>
+	</div>
+	{{end}}
+</div>

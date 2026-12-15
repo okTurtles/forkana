@@ -179,6 +179,18 @@ func TestModerationQueue(t *testing.T) {
 		assert.True(t, assign.Is("[disabled]"))
 		assert.True(t, assign.HasClass("forkana-btn-unavailable"))
 		assert.True(t, doc.Find(".moderation-take-button").Is("[disabled]"))
-		assert.Equal(t, 1, doc.Find(".moderation-limit-banner").Length())
+		// two copies (wider screen and phone); the copy reads the settings, never "10" or "48"
+		banner := doc.Find(".moderation-limit-banner.moderation-wide-only")
+		assert.Equal(t, 1, banner.Length())
+		assert.Equal(t, 1, doc.Find(".moderation-limit-banner.moderation-phone-only").Length())
+		assert.Equal(t, "You’ve reached your limit of 1 open case", strings.TrimSpace(banner.Find(".moderation-limit-banner-title").Text()))
+		assert.Contains(t, banner.Find(".moderation-limit-banner-body").Text(), "for 48 hours")
+
+		defer test.MockVariableValue(&setting.Moderation.AssignmentTimeout, 12*time.Hour)()
+		banner = page(t).Find(".moderation-limit-banner.moderation-wide-only")
+		assert.Contains(t, banner.Find(".moderation-limit-banner-body").Text(), "for 12 hours")
+		defer test.MockVariableValue(&setting.Moderation.AssignmentTimeout, time.Hour)()
+		banner = page(t).Find(".moderation-limit-banner.moderation-wide-only")
+		assert.Contains(t, banner.Find(".moderation-limit-banner-body").Text(), "for 1 hour are")
 	})
 }
