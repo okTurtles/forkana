@@ -11,8 +11,7 @@ test('partLabel names the introduction and the whole article, and a section by i
 });
 
 test('reasonMessage maps a reason key to the form text', () => {
-  expect(reasonMessage('no-source', 'caption')).toBe('A factual claim with no source, or with a source nobody can check.');
-  expect(reasonMessage('no-source', 'caption_short')).toBe('A claim nobody else could check.');
+  expect(reasonMessage('no-source', 'caption')).toBe('A factual claim with no source, or a source nobody can check.');
   expect(reasonMessage('plagiarism-or-copyright', 'placeholder')).toBe('What was copied, and from where?');
   expect(reasonMessage('not-a-reason', 'caption')).toBe('');
 });

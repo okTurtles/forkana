@@ -48,7 +48,7 @@ test.describe('Report an article (#539)', () => {
     await expect(dialog.locator('.article-report-group')).toHaveText(['Harmful or unsafe', 'Accuracy and quality']);
     const noSource = dialog.locator('.article-report-reason[data-reason="no-source"]');
     await expect(noSource.locator('.article-report-reason-name')).toHaveText('No source');
-    await expect(noSource.locator('.article-report-reason-caption')).toHaveText('A factual claim with no source, or with a source nobody can check.');
+    await expect(noSource.locator('.article-report-reason-caption')).toHaveText('A factual claim with no source, or a source nobody can check.');
 
     // the form starts on its first field
     await expect(dialog.locator('[data-role="article-report-select"]')).toBeFocused();
@@ -134,13 +134,11 @@ test.describe('Report an article (#539)', () => {
     expect(box.width).toBe(375);
     expect(box.y).toBe(72);
     expect(box.y + box.height).toBe(812);
-    // the short captions, and the hint until a reason is ticked (8159:766)
-    await expect(dialog.locator('.article-report-reason[data-reason="child-safety"] .article-report-reason-caption-short')).toHaveText('Endangers minors. Reviewed first.');
-    await expect(dialog.locator('.article-report-note-tick')).toBeVisible();
-    await expect(dialog.locator('.article-report-note-limit')).toBeHidden();
+    // the same captions as on a wider screen, and the hint until a reason is ticked (8159:766)
+    await expect(dialog.locator('.article-report-reason[data-reason="child-safety"] .article-report-reason-caption')).toHaveText('Sexualises or endangers minors. Reviewed first.');
+    await expect(dialog.locator('.article-report-note')).toHaveText('Tick at least one reason to report.');
     await dialog.locator('.article-report-reason[data-reason="doxxing"] .article-report-checkbox').check();
-    await expect(dialog.locator('.article-report-note-tick')).toBeHidden();
-    await expect(dialog.locator('.article-report-note-limit')).toBeVisible();
+    await expect(dialog.locator('.article-report-note')).toBeHidden();
 
     // the list replaces the form, with Back (8705:29325)
     await dialog.locator('[data-role="article-report-select"]').click();
