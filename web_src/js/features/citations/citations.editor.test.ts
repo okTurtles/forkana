@@ -3,6 +3,9 @@
 
 // @ts-expect-error - @toast-ui/editor has type definition issues with package.json exports
 import Editor from '@toast-ui/editor';
+import {readFileSync} from 'node:fs';
+import {dirname, join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {installLosslessMarkdownTracker} from '../comp/losslessMarkdown.ts';
 import {installBase64WidgetPatch} from '../comp/base64ImageWidget.ts';
 import {installInternalLinkView} from './internal-link-view.ts';
@@ -202,28 +205,7 @@ test('insertLink in the Visual editor keeps an address with a parenthesis a link
 // What Toast UI's Visual serializer rewrites (the Wikipedia import of "Outline of natural
 // science", #158): list items whose content is indented code, escaped brackets and
 // parentheses, two-space list indents and runs of blank lines between blocks.
-const IMPORTED = [
-  'The following [outline](./Outline_\\(list\\) "Outline \\(list\\)") is provided as an overview:',
-  '',
-  '**[Natural science](./Natural_science "Natural science")** – a branch of science. Each of these are natural sciences.',
-  '',
-  '  * Branch of [science](./Outline_of_science "Outline of science").[\\[1\\]](./Outline#cite_note-1)',
-  '  * Physical science \\(organic chemistry, for example\\).',
-  '',
-  '',
-  '',
-  '#### Astronomy',
-  '',
-  '  *     * [Astronomy](./Outline_of_astronomy "Outline of astronomy") – the universe \\(such as galaxies\\). ',
-  '      * [Astrobiology](./Astrobiology "Astrobiology") – life in the universe',
-  '',
-  '',
-  '',
-  '#### Physics',
-  '',
-  'Last paragraph.',
-  '',
-].join('\n');
+const IMPORTED = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../comp/testdata/outline-excerpt.md'), 'utf8');
 
 test('a citation in a Visual document the writer has not edited only adds its reference and definition (#158)', async () => {
   const {editor} = createEditor(IMPORTED, 'wysiwyg');
@@ -268,4 +250,29 @@ test('in the Visual editor, an escaped "\\[^1]" is no use of the source (review 
   // the first real use is use 0, the second use 1
   expect(citationUseAt(editor, findText(view, '[^1]', 1) + 2)).toMatchObject({label: '1', index: 0});
   expect(citationUseAt(editor, findText(view, '[^1]', 2) + 2)).toMatchObject({label: '1', index: 1});
+});
+
+test('in the Visual editor, uses are counted from the source after other Visual edits too (#562)', async () => {
+  const md = 'Intro.\n\na \\[^1] b [^1] c [^1]\n\n[^1]: X.\n';
+  const {editor} = createEditor(md, 'wysiwyg');
+  await flush();
+  // an edit in another block, then one in the same paragraph
+  for (const [needle, text] of [['Intro', ' edited'], [' c ', 'd ']]) {
+    const view = currentView(editor);
+    const at = findText(view, needle) + needle.length;
+    view.dispatch(view.state.tr.insertText(text, at, at));
+    expect(citationUseAt(editor, findText(view, '[^1]', 0) + 2)).toBeNull();
+    expect(citationUseAt(editor, findText(view, '[^1]', 1) + 2)).toMatchObject({label: '1', index: 0});
+    expect(citationUseAt(editor, findText(view, '[^1]', 2) + 2)).toMatchObject({label: '1', index: 1});
+  }
+  // reading uses changed nothing
+  expect(editor.getMarkdown()).toBe('Intro edited.\n\na \\[^1] b [^1] c d [^1]\n\n[^1]: X.\n');
+});
+
+test('in the Visual editor, a use inside bold or emphasis is found', async () => {
+  const {editor} = createEditor('Some **bold [^1] text** and *ab [^1] cd*.\n\n[^1]: X.\n', 'wysiwyg');
+  await flush();
+  const view = currentView(editor);
+  expect(citationUseAt(editor, findText(view, '[^1]', 0) + 2)).toMatchObject({label: '1', index: 0});
+  expect(citationUseAt(editor, findText(view, '[^1]', 1) + 2)).toMatchObject({label: '1', index: 1});
 });

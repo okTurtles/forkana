@@ -44,7 +44,7 @@ import {
   removeFootnoteReference,
   replaceFootnoteDefinition,
 } from './footnote-markdown.ts';
-import {currentView, findText, focusEditor, insertFootnote, isInCode, pristineOffsetOfVisual, setCaret, textBefore, type ToolsEditor} from './editor-ops.ts';
+import {currentView, findText, focusEditor, insertFootnote, isInCode, setCaret, sourceOffsetOfVisual, textBefore, type ToolsEditor} from './editor-ops.ts';
 import {showErrorToast} from '../../modules/toast.ts';
 import {closePopover} from './popover.ts';
 import {POST} from '../../modules/fetch.ts';
@@ -663,10 +663,10 @@ export function citationUseAt(editor: ToolsEditor, pos: number): {label: string,
     // the use's index among the label's uses, counted as the Markdown counts them (CI review #2)
     return {label: ref.label, index: countReferencesBefore(textBefore(view, from), ref.label), from, to};
   }
-  // The Visual text has no backslashes: "\[^1]" shows as "[^1]". While the writer has made no
-  // Visual edit, the use is found in the source text, where an escaped one is no use (review
-  // of 2026-12-14, #7); after one, the Visual document's own count is the best there is.
-  const spliced = pristineOffsetOfVisual(editor, from);
+  // The Visual text has no backslashes: "\[^1]" shows as "[^1]". The use is found in the
+  // article's markdown (the lossless tracker's, #562), where an escaped one is no use (review
+  // of 2026-12-14, #7); when the tracker cannot tell, the Visual document's own count.
+  const spliced = sourceOffsetOfVisual(editor, from);
   if (spliced) {
     const {source, offset} = spliced;
     let backslashes = 0;

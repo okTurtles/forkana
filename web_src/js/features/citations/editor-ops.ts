@@ -6,8 +6,7 @@
 import {appendFootnoteDefinition, isInFencedCode} from './footnote-markdown.ts';
 import {escapeMarkdownText, markdownDestination} from './citation-format.ts';
 import {stripWidgetPlaceholders} from '../comp/base64ImageWidget.ts';
-import {visualSnapshot} from '../comp/losslessMarkdown.ts';
-import {ASCII_PUNCTUATION_RE, pristineLineOf} from '../comp/markdownThreeWayMerge.ts';
+import {visualEditOf} from '../comp/losslessMarkdown.ts';
 
 // The part of Toast UI Editor the tools use.
 export type ToolsEditor = {
@@ -138,24 +137,6 @@ export function insertFootnote(editor: ToolsEditor, from: number, to: number, la
     return;
   }
 
-  // A Visual document the writer has not edited yet: the reference goes into the article's
-  // source text at the place of the caret, and nothing else changes. Going through the
-  // Visual editor's Markdown instead commits Toast UI's serialization of the whole document,
-  // which rewrites what it cannot represent: nested list markers, escapes, blank lines (#158).
-  const spliced = from === to ? pristineOffsetOfVisual(editor, from) : null;
-  if (spliced) {
-    const {source, offset} = spliced;
-    let markdown = source.slice(0, offset) + reference + source.slice(offset);
-    if (definition !== undefined) markdown = appendFootnoteDefinition(markdown, label, definition);
-    const occurrence = markdown.slice(0, offset).split(reference).length - 1;
-    editor.setMarkdown(markdown, true);
-    const v = currentView(editor);
-    const at = findText(v, reference, occurrence);
-    if (at >= 0) setCaret(v, at + reference.length);
-    focusEditor(editor);
-    return;
-  }
-
   // without the marks of the text around it: inline code would swallow the reference
   view.dispatch(view.state.tr.replaceWith(from, to, view.state.schema.text(CARET_MARK)));
   let markdown = editor.getMarkdown();
@@ -184,71 +165,22 @@ export function insertFootnote(editor: ToolsEditor, from: number, to: number, la
   focusEditor(editor);
 }
 
-// strippedWithMap removes backslash escapes from a line, as the comparison of the lossless
-// tracker does, keeping for each kept character where it starts in the line (its backslash,
-// for an escaped one: review of 2026-12-14, #1).
-function strippedWithMap(line: string): {text: string, index: number[]} {
-  let text = '';
-  const index: number[] = [];
-  for (let i = 0; i < line.length; i++) {
-    // an escaped character maps to its backslash: what goes before it goes before the escape
-    const start = i;
-    if (line[i] === '\\' && i + 1 < line.length && ASCII_PUNCTUATION_RE.test(line[i + 1])) i++;
-    text += line[i];
-    index.push(start);
-  }
-  index.push(line.length);
-  return {text, index};
-}
-
-// pristineOffsetOfVisual finds where the Visual document's position pos is in the article's
-// source text, while the writer has made no Visual edit (#158). The position is marked in the
-// Visual document, serialized, and the mark's line taken back to its source line through the
-// lossless tracker's alignment; there, the text around the mark (escapes aside) must occur
-// exactly once. Anything less certain returns null, and the caller keeps the Visual path.
-export function pristineOffsetOfVisual(editor: ToolsEditor, pos: number): {source: string, offset: number} | null {
-  const snap = visualSnapshot(editor);
-  if (!snap) return null;
-  const view = currentView(editor);
-  const before = view.state;
-  let serialized: string;
-  try {
-    view.dispatch(before.tr.insert(pos, before.schema.text(CARET_MARK)));
-    serialized = snap.serialize();
-  } finally {
-    // put the document back as it was: the writer made no edit
-    view.updateState(before);
-  }
-  const lines = serialized.split('\n');
-  const baseLines = snap.baseline.split('\n');
-  const lineIdx = lines.findIndex((l) => l.includes(CARET_MARK));
-  if (lineIdx < 0 || lines.length !== baseLines.length) return null;
-  const line = lines[lineIdx];
-  const col = line.indexOf(CARET_MARK);
-  if (line.slice(0, col) + line.slice(col + 1) !== baseLines[lineIdx]) return null;
-  if (lines.some((l, i) => i !== lineIdx && l !== baseLines[i])) return null;
-  const sourceIdx = pristineLineOf(snap.pristine, snap.baseline, lineIdx);
-  if (sourceIdx === null) return null;
-
-  const sourceLines = snap.pristine.split('\n');
-  const target = strippedWithMap(sourceLines[sourceIdx]);
-  const prefix = strippedWithMap(line.slice(0, col)).text;
-  const suffix = strippedWithMap(line.slice(col + 1)).text;
-  for (const size of [40, 24, 12]) {
-    const head = prefix.slice(-size);
-    const tail = suffix.slice(0, size);
-    if (!head && !tail) break;
-    const found: number[] = [];
-    for (let k = 0; k <= target.text.length; k++) {
-      if (target.text.slice(0, k).endsWith(head) && target.text.slice(k).startsWith(tail)) found.push(k);
-    }
-    if (found.length === 1) {
-      const lineStart = sourceLines.slice(0, sourceIdx).reduce((n, l) => n + l.length + 1, 0);
-      return {source: snap.pristine, offset: lineStart + target.index[found[0]]};
-    }
-    if (found.length > 1) return null;
-  }
-  return null;
+// sourceOffsetOfVisual finds where the Visual document's position pos is in the article's
+// markdown: the position is marked in a copy of the document, which the lossless tracker
+// splices into the source (#562), so only the mark is added to the text, at its place in the
+// source line (before the backslash of an escaped character it precedes). Null when the
+// tracker cannot tell.
+export function sourceOffsetOfVisual(editor: ToolsEditor, pos: number): {source: string, offset: number} | null {
+  if (editor.isMarkdownMode()) return null;
+  const {state} = currentView(editor);
+  // insertText: the mark takes the marks around it, so it cannot split bold or a link
+  const edit = visualEditOf(editor, state.tr.insertText(CARET_MARK, pos).doc);
+  if (!edit) return null;
+  const offset = edit.edited.indexOf(CARET_MARK);
+  if (offset < 0 || edit.edited.includes(CARET_MARK, offset + 1)) return null;
+  const source = edit.edited.slice(0, offset) + edit.edited.slice(offset + CARET_MARK.length);
+  // only the mark may differ from the article's markdown
+  return source === edit.current ? {source, offset} : null;
 }
 
 // findText returns the document position of the (skip+1)-th occurrence of text in a text

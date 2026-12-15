@@ -30,3 +30,7 @@ indent_style = tab
 
 [*.svg]
 insert_final_newline = false
+
+# Test fixtures copied byte for byte from articles (trailing spaces are line breaks there)
+[web_src/js/features/comp/testdata/*.md]
+trim_trailing_whitespace = false
