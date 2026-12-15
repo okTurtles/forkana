@@ -58,7 +58,7 @@ export function partLabel(part: ArticlePart): string {
 
 // reasonMessage is the form's own text of a reason (its captions and placeholder,
 // moderation.report.reason.<key>.*), or '' for a reason the form has none for.
-export function reasonMessage(reason: string, kind: 'caption' | 'caption_short' | 'placeholder'): string {
+export function reasonMessage(reason: string, kind: 'caption' | 'placeholder'): string {
   const key = `moderation.report.reason.${reason.replaceAll('-', '_')}.${kind}`;
   return hasMessage(key) ? t(key) : '';
 }
@@ -339,16 +339,13 @@ class ReportDialog {
       const box = row.querySelector<HTMLInputElement>('.article-report-checkbox');
       box.value = reason.key;
       box.id = id;
-      box.setAttribute('aria-describedby', `${id}-caption ${id}-caption-short`);
+      box.setAttribute('aria-describedby', `${id}-caption`);
       row.querySelector('.article-report-reason-name').textContent = reason.name;
       const caption = row.querySelector<HTMLElement>('.article-report-reason-caption');
       caption.id = `${id}-caption`;
       // (/form's description, the help page's longer text, only shows for a reason added on
       // the server before the form has its own caption for it)
       caption.textContent = reasonMessage(reason.key, 'caption') || reason.description;
-      const short = row.querySelector<HTMLElement>('.article-report-reason-caption-short');
-      short.id = `${id}-caption-short`;
-      short.textContent = reasonMessage(reason.key, 'caption_short') || caption.textContent;
       const area = row.querySelector<HTMLTextAreaElement>('.article-report-textarea');
       area.maxLength = maxExplanationLength;
       area.placeholder = reasonMessage(reason.key, 'placeholder');

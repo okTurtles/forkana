@@ -340,15 +340,10 @@ dialog.article-report::backdrop {
   color: var(--color-text-primary);
 }
 
-.article-report-reason-caption,
-.article-report-reason-caption-short {
+.article-report-reason-caption {
   font-size: 12px;
   line-height: 18px;
   color: var(--color-muted-text);
-}
-
-.article-report-reason-caption-short {
-  display: none;
 }
 
 /* its explanation ("Indent" 8703:27768, Textarea 8703:27769): 24px in; 62px, white, a 1px
@@ -432,9 +427,10 @@ dialog.article-report::backdrop {
   }
 }
 
-/* the footer (8703:27781): #f6f8fa, 12px 20px, a #d1d9e0 70% rule above it; the note
-   (8703:27782, 324px: a 16px info-24 #59636e 8px from Inter 400 12/16 #59636e) at its
-   start, Cancel and Report article at its end, 8px apart */
+/* the footer (8703:27781): #f6f8fa, 12px 20px, a #d1d9e0 70% rule above it; until a
+   reason is ticked, the hint "Tick at least one reason to report." (8159:717, 324px: a
+   16px info-24 #59636e 8px from Inter 400 12/16 #59636e) at its start; Cancel and Report
+   article at its end, 8px apart */
 .article-report-footer {
   display: flex;
   flex-shrink: 0;
@@ -461,7 +457,7 @@ dialog.article-report::backdrop {
   flex-shrink: 0;
 }
 
-.article-report-note-tick {
+.article-report.has-reason .article-report-note {
   display: none;
 }
 
@@ -469,6 +465,7 @@ dialog.article-report::backdrop {
   display: flex;
   flex-shrink: 0;
   gap: 8px;
+  margin-left: auto;
 }
 
 /* Report article (8703:27787): the secondary button with a #d1242f flag and label
@@ -490,9 +487,9 @@ dialog.article-report::backdrop {
    "Bottom sheet / Report" 8703:28006: the screen's width, 72px from its top, 12px top
    corners. The header white, 12px 16px, the article right under the title; the body
    16px; the field 40px (10px 16px) with a chevron-right instead of the triangle; the
-   short captions (8703:28023); each reason 8px above its 50px explanation (8498:26353);
-   the footer 12px 16px, its two buttons sharing the width, then the note, which says
-   "Tick at least one reason to report." until a reason is ticked (8159:766).
+   same captions as on a wider screen (8985:139117); each reason 8px above its 50px
+   explanation (8498:26353); the footer 12px 16px, its two buttons sharing the width,
+   then, until a reason is ticked, "Tick at least one reason to report." (8159:766).
    The 72px are counted from the top of what is visible: article-report.ts keeps
    --article-report-viewport (the visual viewport's height, smaller while the keyboard is
    open) and --article-report-bottom (how far the keyboard, or the browser's bars, reach
@@ -543,14 +540,6 @@ dialog.article-report::backdrop {
     gap: 8px;
   }
 
-  .article-report-reason-caption {
-    display: none;
-  }
-
-  .article-report-reason-caption-short {
-    display: block;
-  }
-
   .article-report-textarea {
     height: 50px;
     min-height: 50px;
@@ -564,6 +553,7 @@ dialog.article-report::backdrop {
 
   .article-report-actions {
     order: -1;
+    margin-left: 0;
   }
 
   .article-report-actions > .forkana-btn {
@@ -574,14 +564,6 @@ dialog.article-report::backdrop {
   .article-report-note {
     flex: none;
     margin: 0;
-  }
-
-  .article-report:not(.has-reason) .article-report-note-limit {
-    display: none;
-  }
-
-  .article-report:not(.has-reason) .article-report-note-tick {
-    display: inline;
   }
 
   /* "Which part of the article?" in the sheet (8705:29325): the sheet as tall as its list;

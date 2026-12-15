@@ -37,29 +37,22 @@
 		"help.report.group_harmful" (ctx.Locale.Tr "help.report.group_harmful")
 		"help.report.group_accuracy" (ctx.Locale.Tr "help.report.group_accuracy")
 		"moderation.report.reason.child_safety.caption" (ctx.Locale.Tr "moderation.report.reason.child_safety.caption")
-		"moderation.report.reason.child_safety.caption_short" (ctx.Locale.Tr "moderation.report.reason.child_safety.caption_short")
 		"moderation.report.reason.child_safety.placeholder" (ctx.Locale.Tr "moderation.report.reason.child_safety.placeholder")
 		"moderation.report.reason.hate_or_harassment.caption" (ctx.Locale.Tr "moderation.report.reason.hate_or_harassment.caption")
-		"moderation.report.reason.hate_or_harassment.caption_short" (ctx.Locale.Tr "moderation.report.reason.hate_or_harassment.caption_short")
 		"moderation.report.reason.hate_or_harassment.placeholder" (ctx.Locale.Tr "moderation.report.reason.hate_or_harassment.placeholder")
 		"moderation.report.reason.doxxing.caption" (ctx.Locale.Tr "moderation.report.reason.doxxing.caption")
-		"moderation.report.reason.doxxing.caption_short" (ctx.Locale.Tr "moderation.report.reason.doxxing.caption_short")
 		"moderation.report.reason.doxxing.placeholder" (ctx.Locale.Tr "moderation.report.reason.doxxing.placeholder")
 		"moderation.report.reason.graphic_violence.caption" (ctx.Locale.Tr "moderation.report.reason.graphic_violence.caption")
 		"moderation.report.reason.graphic_violence.placeholder" (ctx.Locale.Tr "moderation.report.reason.graphic_violence.placeholder")
 		"moderation.report.reason.adult_sexual_content.caption" (ctx.Locale.Tr "moderation.report.reason.adult_sexual_content.caption")
 		"moderation.report.reason.adult_sexual_content.placeholder" (ctx.Locale.Tr "moderation.report.reason.adult_sexual_content.placeholder")
 		"moderation.report.reason.illegal_in_region.caption" (ctx.Locale.Tr "moderation.report.reason.illegal_in_region.caption")
-		"moderation.report.reason.illegal_in_region.caption_short" (ctx.Locale.Tr "moderation.report.reason.illegal_in_region.caption_short")
 		"moderation.report.reason.illegal_in_region.placeholder" (ctx.Locale.Tr "moderation.report.reason.illegal_in_region.placeholder")
 		"moderation.report.reason.no_source.caption" (ctx.Locale.Tr "moderation.report.reason.no_source.caption")
-		"moderation.report.reason.no_source.caption_short" (ctx.Locale.Tr "moderation.report.reason.no_source.caption_short")
 		"moderation.report.reason.no_source.placeholder" (ctx.Locale.Tr "moderation.report.reason.no_source.placeholder")
 		"moderation.report.reason.plagiarism_or_copyright.caption" (ctx.Locale.Tr "moderation.report.reason.plagiarism_or_copyright.caption")
-		"moderation.report.reason.plagiarism_or_copyright.caption_short" (ctx.Locale.Tr "moderation.report.reason.plagiarism_or_copyright.caption_short")
 		"moderation.report.reason.plagiarism_or_copyright.placeholder" (ctx.Locale.Tr "moderation.report.reason.plagiarism_or_copyright.placeholder")
 		"moderation.report.reason.off_topic_or_spam.caption" (ctx.Locale.Tr "moderation.report.reason.off_topic_or_spam.caption")
-		"moderation.report.reason.off_topic_or_spam.caption_short" (ctx.Locale.Tr "moderation.report.reason.off_topic_or_spam.caption_short")
 		"moderation.report.reason.off_topic_or_spam.placeholder" (ctx.Locale.Tr "moderation.report.reason.off_topic_or_spam.placeholder")
 		"moderation.report.reason.something_else.caption" (ctx.Locale.Tr "moderation.report.reason.something_else.caption")
 		"moderation.report.reason.something_else.placeholder" (ctx.Locale.Tr "moderation.report.reason.something_else.placeholder")
@@ -113,10 +106,10 @@
 				<div class="article-report-status" data-role="article-report-status" role="status">{{ctx.Locale.Tr "moderation.report.loading"}}</div>
 			</div>
 		</div>
-		{{/* the footer (8703:27781; on a phone 8703:28043, its buttons first): the note
-		     that often-dismissed reports can limit reporting (on a phone, until a reason is
-		     ticked, "Tick at least one reason to report.", 8159:766), Cancel and Report
-		     article, unavailable until a reason is ticked (8159:722) */}}
+		{{/* the footer (8703:27781; on a phone 8985:139162, its buttons first): until a
+		     reason is ticked, "Tick at least one reason to report." (8159:717; on a phone
+		     8159:766, under the buttons); Cancel and Report article, unavailable until a
+		     reason is ticked (8159:722) */}}
 		{{/* why the report couldn't be sent: in the dialog, as a toast would show under it */}}
 		<div class="article-report-validation article-report-send-error" data-role="article-report-send-error" role="alert" hidden>
 			{{svg "octicon-alert-fill" 12}}<span></span>
@@ -124,8 +117,7 @@
 		<div class="article-report-footer">
 			<div class="article-report-note">
 				{{svg "octicon-info" 16}}
-				<span class="article-report-note-limit">{{ctx.Locale.Tr "moderation.report.limit_note"}}</span>
-				<span class="article-report-note-tick">{{ctx.Locale.Tr "moderation.report.tick_hint"}}</span>
+				<span>{{ctx.Locale.Tr "moderation.report.tick_hint"}}</span>
 			</div>
 			<div class="article-report-actions">
 				<button type="button" class="forkana-btn forkana-btn-secondary article-report-cancel" data-role="article-report-cancel">{{ctx.Locale.Tr "cancel"}}</button>
@@ -186,7 +178,6 @@
 				<span class="article-report-check-text">
 					<span class="article-report-reason-name"></span>
 					<span class="article-report-reason-caption"></span>
-					<span class="article-report-reason-caption-short"></span>
 				</span>
 			</label>
 			<div class="article-report-explanation" hidden>
