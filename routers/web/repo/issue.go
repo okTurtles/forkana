@@ -465,6 +465,10 @@ func UpdateIssueAssignee(ctx *context.Context) {
 		switch action {
 		case "clear":
 			if err := issue_service.DeleteNotPassedAssignee(ctx, issue, ctx.Doer, []*user_model.User{}); err != nil {
+				if errors.Is(err, issue_service.ErrModerationAssigneeFixed) {
+					ctx.JSONForbidden(err.Error())
+					return
+				}
 				ctx.ServerError("ClearAssignees", err)
 				return
 			}
@@ -486,6 +490,10 @@ func UpdateIssueAssignee(ctx *context.Context) {
 			}
 
 			_, _, err = issue_service.ToggleAssigneeWithNotify(ctx, issue, ctx.Doer, assigneeID)
+			if errors.Is(err, issue_service.ErrModerationAssigneeFixed) {
+				ctx.JSONForbidden(err.Error())
+				return
+			}
 			if err != nil {
 				ctx.ServerError("ToggleAssignee", err)
 				return
