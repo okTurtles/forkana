@@ -10,17 +10,7 @@
 		<a href="{{.BackLink}}" class="help-back">{{svg "octicon-chevron-left"}}{{ctx.Locale.Tr "help.back"}}</a>
 
 		<div class="help-columns">
-			<nav class="help-nav not-mobile" aria-label="{{ctx.Locale.Tr "help.title"}}">
-				<div class="help-nav-title">{{ctx.Locale.Tr "help.title"}}</div>
-				{{range .HelpNavGroups}}
-					<div class="help-nav-group">{{ctx.Locale.Tr (print "help." .Key)}}</div>
-					{{range .Items}}
-						<a class="help-nav-item{{if eq .Slug $.HelpActive}} active{{end}}" href="{{AppSubUrl}}/help/{{.Slug}}"{{if eq .Slug $.HelpActive}} aria-current="page"{{end}}>
-							{{svg .Icon}}{{ctx.Locale.Tr (print "help." .Key)}}
-						</a>
-					{{end}}
-				{{end}}
-			</nav>
+			{{template "help/nav" .}}
 
 			<div class="help-content">
 				<h1 class="help-content-title not-mobile">{{ctx.Locale.Tr "help.what_can_be_reported"}}</h1>
@@ -38,6 +28,9 @@
 							{{end}}{{end}}
 						</div>
 					</div>
+
+					{{/* #158: evidence-based content comes first, above every reason below */}}
+					{{template "help/evidence_policy" .}}
 
 					{{range $i, $group := .ReasonGroups}}
 						<h2 class="help-group">{{ctx.Locale.Tr (print "help.report." $group.Key)}}</h2>

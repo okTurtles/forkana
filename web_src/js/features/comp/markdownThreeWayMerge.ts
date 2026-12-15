@@ -213,6 +213,18 @@ export type MergeStats = {
   adoptedLines?: boolean[];
 };
 
+// pristineLineOf returns the index of the pristine (`ours`) line that the baseline's (`base`)
+// line baseIdx was serialized from, using the merge's own alignment, or null when that line
+// has no counterpart (#158: the citation tools splice their edit into the pristine source
+// instead of committing a Visual-mode serialization).
+export function pristineLineOf(ours: string, base: string, baseIdx: number): number | null {
+  const ourLines = ours.split('\n');
+  const baseLines = base.split('\n');
+  const alignment = alignBaseToOurs(ours, base, normalizeAll(base, baseLines), normalizeAll(ours, ourLines));
+  const match = alignment?.find(([b]) => b === baseIdx);
+  return match ? match[1] : null;
+}
+
 /**
  * Merges a Visual-editor edit back onto the pristine markdown source.
  *
