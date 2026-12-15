@@ -45,6 +45,14 @@ func DeleteNotPassedAssignee(ctx context.Context, issue *issues_model.Issue, doe
 
 // ToggleAssigneeWithNoNotify changes a user between assigned and not assigned for this issue, and make issue comment for it.
 func ToggleAssigneeWithNotify(ctx context.Context, issue *issues_model.Issue, doer *user_model.User, assigneeID int64) (removed bool, comment *issues_model.Comment, err error) {
+	// Every stock way to change assignees (the issue sidebar, the API, a new issue's assignees)
+	// comes through here.
+	if err := issue.LoadRepo(ctx); err != nil {
+		return false, nil, err
+	}
+	if issue.Repo.IsModerationCasesRepo() {
+		return false, nil, ErrModerationAssigneeFixed
+	}
 	removed, comment, err = issues_model.ToggleIssueAssignee(ctx, issue, doer, assigneeID)
 	if err != nil {
 		return false, nil, err

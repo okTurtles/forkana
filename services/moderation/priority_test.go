@@ -13,6 +13,31 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+func TestCasePriority(t *testing.T) {
+	for name, tc := range map[string]struct {
+		reason         moderation_model.Reason
+		submissions    int64
+		deadlinePassed bool
+		want           int
+	}{
+		"ChildSafety":           {moderation_model.ReasonChildSafety, 1, false, PriorityChildSafety},
+		"ChildSafetyBeatsDue":   {moderation_model.ReasonChildSafety, 1, true, PriorityChildSafety},
+		"ChildSafetyAllHeld":    {moderation_model.ReasonChildSafety, 0, false, PriorityNormal},
+		"DeadlinePassed":        {moderation_model.ReasonNoSource, 1, true, PriorityDeadlinePassed},
+		"DeadlinePassedAllHeld": {moderation_model.ReasonNoSource, 0, true, PriorityDeadlinePassed},
+		"DeadlineBeatsHarmful":  {moderation_model.ReasonDoxxing, 1, true, PriorityDeadlinePassed},
+		"HarmfulOneReport":      {moderation_model.ReasonDoxxing, 1, false, PriorityHigh},
+		"HarmfulAllHeld":        {moderation_model.ReasonDoxxing, 0, false, PriorityNormal},
+		"ThreeSubmissions":      {moderation_model.ReasonNoSource, 3, false, PriorityHigh},
+		"TwoSubmissions":        {moderation_model.ReasonNoSource, 2, false, PriorityNormal},
+		"AccuracyOneReport":     {moderation_model.ReasonSomethingElse, 1, false, PriorityNormal},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.want, casePriority(tc.reason, tc.submissions, tc.deadlinePassed))
+		})
+	}
+}
+
 func TestDeadlinePassed(t *testing.T) {
 	const now = timeutil.TimeStamp(1000)
 	sources := &moderation_model.Case{Decision: moderation_model.DecisionSourcesRequested}
