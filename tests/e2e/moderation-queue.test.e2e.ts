@@ -75,7 +75,7 @@ test('the cards, the tabs and the table', async ({browser}, workerInfo) => {
   await expect(mine).toHaveCSS('border-radius', '8px');
   await expect(mine.locator('.moderation-card-count')).toHaveCSS('font-size', '44px');
   await expect(page.locator('.moderation-card-unassigned .moderation-card-count')).toHaveText('5');
-  await expect(page.locator('.moderation-card-due .moderation-card-label')).toHaveText('Due in 7 days');
+  await expect(page.locator('.moderation-card-due .moderation-card-label')).toHaveText('Due this week');
 
   // UnderlineNav 8703:28261
   const tabs = page.locator('.moderation-tab');
