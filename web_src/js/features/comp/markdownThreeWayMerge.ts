@@ -228,7 +228,8 @@ export type MergeStats = {
   // was substituted from, or -1 for an adopted line. Set only when the merge succeeds.
   sourceLines?: number[];
   // The base<->ours alignment: for each `base` line that has one, the `ours` line it was
-  // serialized from. Set only when the merge succeeds.
+  // serialized from. Set only when the merge succeeds after an edit: when nothing was edited
+  // (theirs === base) the result is `ours` itself and this is not computed.
   oursOfBase?: ReadonlyMap<number, number>;
 };
 
@@ -264,6 +265,7 @@ export function mergeVisualEdit(
     // Setting this explicitly matters because unescapeTypedMarkdown treats an *absent*
     // adoptedLines as "every line was adopted" (the wholesale fallback).
     stats.adoptedLines = [];
+    stats.sourceLines = ours.split('\n').map((_, i) => i);
     return ours;
   }
   if (!base && ours) {

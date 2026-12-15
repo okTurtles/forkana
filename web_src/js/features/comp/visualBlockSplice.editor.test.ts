@@ -12,7 +12,7 @@ import {createBase64WidgetRule, installBase64WidgetPatch} from './base64ImageWid
 import {installRawHtmlGuard, rawInlineHtmlWidgetRule} from './rawHtmlGuard.ts';
 import {articleEditorMarkdownOptions} from './toastEditorOptions.ts';
 import {lcsMatches} from './markdownThreeWayMerge.ts';
-import {mapSourceBlocks, spliceLine, spliceVisualEdit, type SpliceStats} from './visualBlockSplice.ts';
+import {inCodeSpan, mapSourceBlocks, spliceLine, spliceVisualEdit, type SpliceStats} from './visualBlockSplice.ts';
 import {findText, insertFootnote} from '../citations/editor-ops.ts';
 import {installInternalLinkView} from '../citations/internal-link-view.ts';
 
@@ -50,14 +50,15 @@ function createEditor(initialValue: string) {
 }
 
 // Every test must go through the block splice: the tracker warns when it falls back to the
-// whole-document merge, which can give the same text on a small document.
+// whole-document merge, which can give the same text on a small document. (Other warnings,
+// such as ProseMirror's, are not the tracker's.)
 let warn: any;
 beforeEach(() => {
   warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 afterEach(() => {
   try {
-    expect(warn).not.toHaveBeenCalled();
+    expect(warn.mock.calls.filter(([message]: unknown[]) => String(message).startsWith('losslessMarkdown:'))).toEqual([]);
   } finally {
     warn.mockRestore();
     document.body.innerHTML = '';
@@ -336,26 +337,38 @@ describe('mapSourceBlocks and spliceVisualEdit', () => {
 describe('a block Toast UI shows nothing for', () => {
   const SOURCE = 'Alpha.\n\n<aside>hidden</aside>\n\nCharlie.\nDelta.\n\nBravo.\n';
 
-  async function hiddenFixture() {
+  async function hiddenFixture(source = SOURCE) {
     const {editor} = createEditor('x\n');
     await flush();
     const convertor = Object.create(editor.convertor);
     convertor.toWysiwygModel = (md: any) => {
       const doc = editor.convertor.toWysiwygModel(md);
-      return md.type === 'htmlBlock' ? doc.copy(doc.content.cut(0, 0)) : doc;
+      if (md.type === 'htmlBlock') return doc.copy(doc.content.cut(0, 0));
+      if (md.type !== 'document') return doc;
+      // a whole document: its blocks as this converter makes them, the HTML ones dropped
+      const children: any[] = [];
+      for (let child = md.firstChild; child; child = child.next) {
+        const part = convertor.toWysiwygModel(child);
+        for (let i = 0; i < part.childCount; i++) children.push(part.child(i));
+      }
+      return doc.type.create(null, children);
     };
     const fake = {convertor, toastMark: editor.toastMark};
     const {schema} = view(editor).state;
     // the Visual document such a converter builds, block by block
     const nodes: any[] = [];
-    for (let md = new editor.toastMark.constructor(SOURCE, editor.toastMark.parser.options).getRootNode().firstChild; md; md = md.next) {
+    for (let md = new editor.toastMark.constructor(source, editor.toastMark.parser.options).getRootNode().firstChild; md; md = md.next) {
       const part = convertor.toWysiwygModel(md);
       for (let i = 0; i < part.childCount; i++) nodes.push(part.child(i));
     }
     const docOf = (list: any[]) => schema.topNodeType.create(null, list);
-    const map = mapSourceBlocks(fake, SOURCE, docOf(nodes));
+    const map = mapSourceBlocks(fake, source, docOf(nodes));
     const para = (text: string) => schema.nodes.paragraph.create(null, schema.text(text));
-    const at = (text: string) => nodes.findIndex((n) => n.textContent === text);
+    const at = (text: string) => {
+      const i = nodes.findIndex((n) => n.textContent === text);
+      if (i < 0) throw new Error(`no node: ${text}`);
+      return i;
+    };
     return {fake, map, nodes, docOf, para, at};
   }
 
@@ -381,6 +394,42 @@ describe('a block Toast UI shows nothing for', () => {
     const {fake, map, nodes, docOf, at} = await hiddenFixture();
     const edited = nodes.filter((_, i) => i !== at('Alpha.'));
     expect(spliceVisualEdit(fake, map, docOf(edited))).toBe(SOURCE.replace('Alpha.\n\n', ''));
+  });
+
+  test('stays after the block it is glued to when that block is rewritten whole', async () => {
+    const {fake, map, nodes, docOf, para, at} = await hiddenFixture();
+    // nothing of the old line is left: the line is the serializer's, not a spliced source line
+    const edited = nodes.with(at('Alpha.'), para('Totally new.'));
+    expect(spliceVisualEdit(fake, map, docOf(edited))).toBe(SOURCE.replace('Alpha.', 'Totally new.'));
+  });
+
+  test('at the start of the document, goes with the first block', async () => {
+    const source = '<aside>first</aside>\n\nAlpha.\n\nBravo.\n';
+    const {fake, map, nodes, docOf, para, at} = await hiddenFixture(source);
+    expect(map.blocks.map((b) => source.slice(b.from, b.to))).toEqual(['<aside>first</aside>\n\nAlpha.', 'Bravo.']);
+    expect(spliceVisualEdit(fake, map, docOf(nodes.with(at('Alpha.'), para('Alpha, edited.'))))).toBe(source.replace('Alpha.', 'Alpha, edited.'));
+    expect(spliceVisualEdit(fake, map, docOf(nodes.with(at('Alpha.'), para('All new.'))))).toBe(source.replace('Alpha.', 'All new.'));
+    expect(spliceVisualEdit(fake, map, docOf(nodes.filter((_, i) => i !== at('Alpha.'))))).toBe('<aside>first</aside>\n\nBravo.\n');
+  });
+
+  test('several in a row, and at the end of the document', async () => {
+    const source = 'Alpha.\n\n<aside>one</aside>\n\n<aside>two</aside>\n\nBravo.\n\n<aside>end</aside>\n';
+    const {fake, map, nodes, docOf, para, at} = await hiddenFixture(source);
+    expect(map.blocks.map((b) => b.hidden.length)).toEqual([2, 1]);
+    const edited = nodes.with(at('Alpha.'), para('Alpha, edited.')).with(at('Bravo.'), para('Bravo, edited.'));
+    expect(spliceVisualEdit(fake, map, docOf(edited))).toBe(source.replace('Alpha.', 'Alpha, edited.').replace('Bravo.', 'Bravo, edited.'));
+    // the last visible block deleted: its hidden blocks stay
+    expect(spliceVisualEdit(fake, map, docOf(nodes.filter((n) => n.textContent !== 'Bravo.')))).toBe('Alpha.\n\n<aside>one</aside>\n\n<aside>two</aside>\n\n<aside>end</aside>\n');
+  });
+
+  test('stays between both neighbours when the block it is glued to is deleted', async () => {
+    const {fake, map, nodes, docOf, at} = await hiddenFixture();
+    const edited = nodes.filter((_, i) => i !== at('Alpha.'));
+    expect(spliceVisualEdit(fake, map, docOf(edited))).toBe(SOURCE.replace('Alpha.\n\n', ''));
+    const source = 'Zero.\n\nAlpha.\n\n<aside>hidden</aside>\n\nBravo.\n';
+    const second = await hiddenFixture(source);
+    const without = second.nodes.filter((_, i) => i !== second.at('Alpha.') && i !== second.at('Alpha.') - 1);
+    expect(spliceVisualEdit(second.fake, second.map, second.docOf(without))).toBe('Zero.\n\n<aside>hidden</aside>\n\nBravo.\n');
   });
 
   test('stays when the block after it is deleted', async () => {
@@ -473,8 +522,7 @@ describe('structural edits', () => {
     const md = editor.getMarkdown();
     const {removed} = lineDiff(OUTLINE, md);
     expect(removed.length).toBeGreaterThan(0);
-    for (const line of removed) expect(lines.indexOf(line)).toBeGreaterThanOrEqual(first);
-    for (const line of removed) expect(lines.indexOf(line)).toBeLessThanOrEqual(first + 1);
+    expect(lines.slice(first, first + 2)).toEqual(expect.arrayContaining(removed));
     expect(md).toContain('You can help by (edited)');
     // everything before and after the table is byte for byte the source
     expect(md.startsWith(`${lines.slice(0, first).join('\n')}\n`)).toBe(true);
@@ -541,7 +589,7 @@ test('a source with \\r\\n line breaks is not mapped, and still saves the edit',
   expect(editor.getMarkdown()).toBe('First line.\r\n\r\nSecond and last line.');
 });
 
-describe('review of #568 (2)', () => {
+describe('moves, duplicates, large articles, boundaries and typed markdown', () => {
   test('a moved paragraph keeps its source bytes, escapes included', async () => {
     const source = 'Intro.\n\n1986\\. The year *it* began.\n\nMiddle.\n\nEnd.\n';
     const {editor} = createEditor(source);
@@ -643,6 +691,49 @@ describe('review of #568 (2)', () => {
   });
 });
 
+describe('list markers other than Toast UI\'s', () => {
+  test('a `-` list keeps its bullets around an edited item', async () => {
+    const source = '- one item\n- two item\n\nEnd.\n';
+    const {editor} = createEditor(source);
+    await flush();
+    typeAfter(editor, 'two', ' X');
+    expect(editor.getMarkdown()).toBe('- one item\n- two X item\n\nEnd.\n');
+  });
+
+  test('a `1)` list keeps its markers around an edited item', async () => {
+    const {editor} = createEditor('1) one\n2) two\n');
+    await flush();
+    typeAfter(editor, 'two', ' X');
+    expect(editor.getMarkdown()).toBe('1) one\n2) two X\n');
+  });
+
+  test('a new item in a `+` list gets the list\'s bullet', async () => {
+    const {editor} = createEditor('+ one\n+ two\n');
+    await flush();
+    view(editor).dispatch(view(editor).state.tr.split(posOf(editor, 'two', 1), 2));
+    expect(editor.getMarkdown()).toBe('+ one\n+ t\n+ wo\n');
+  });
+});
+
+test('one empty paragraph added between blocks is the blank line already there', async () => {
+  const {editor} = createEditor('# T\n\nA.\n');
+  await flush();
+  const first = view(editor).state.doc.child(0).nodeSize;
+  view(editor).dispatch(view(editor).state.tr.insert(first, view(editor).state.schema.nodes.paragraph.create()));
+  // Toast UI would write "# T\n\n\nA.", which reads back the same
+  expect(editor.getMarkdown()).toBe('# T\n\nA.\n');
+});
+
+test('inCodeSpan reads backtick runs, not single backticks', () => {
+  const line = 'Use ``a`b`` here, `c` and \\` d';
+  expect(inCodeSpan(line, line.indexOf('a`b'))).toBe(true);
+  expect(inCodeSpan(line, line.indexOf(' here'))).toBe(false);
+  expect(inCodeSpan(line, line.indexOf('c`'))).toBe(true);
+  expect(inCodeSpan(line, line.indexOf(' d'))).toBe(false);
+  // an unmatched run is literal backticks
+  expect(inCodeSpan('a ``` b', 6)).toBe(false);
+});
+
 describe('spliceLine', () => {
   test('puts the edit into the source line, escapes kept', () => {
     expect(spliceLine('  * a \\(b\\) c', '* a (b) c', '* a (b) new c')?.line).toBe('  * a \\(b\\) new c');
@@ -651,6 +742,11 @@ describe('spliceLine', () => {
 
   test('replaces a word, escapes in it included', () => {
     expect(spliceLine('a \\(b\\) c', 'a (b) c', 'a d c')?.line).toBe('a d c');
+  });
+
+  test('keeps the source\'s list marker', () => {
+    expect(spliceLine('-   a \\(b\\)', '* a (b)', '* a (b) c')?.line).toBe('-   a \\(b\\) c');
+    expect(spliceLine('1) a', '1. a', '1. ab')?.line).toBe('1) ab');
   });
 
   test('does not cut an escape in two', () => {

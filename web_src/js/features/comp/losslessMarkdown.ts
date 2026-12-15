@@ -170,13 +170,19 @@ function resolveSerialization(pristine: string, baseline: string, serialized: st
 // The tracker's block splice, for tools that need a Visual document's markdown without
 // making it the editor's (#158/#562: the citation tools read where a position is in the
 // source). Set by installLosslessMarkdownTracker.
-const visualMarkdownOfs = new WeakMap<object, (doc: unknown) => string | null>();
+const visualEditOfs = new WeakMap<object, (doc: unknown) => VisualEdit | null>();
 
-// visualMarkdownOf returns the article's markdown for the Visual document doc (which may
-// differ from the editor's), spliced block by block into the source, or null when the editor
-// is not in Visual mode or the document cannot be mapped.
-export function visualMarkdownOf(editor: object, doc: unknown): string | null {
-  return visualMarkdownOfs.get(editor)?.(doc) ?? null;
+export type VisualEdit = {
+  current: string, // the article's markdown for the editor's Visual document
+  edited: string, // the markdown for doc, a variant of that document
+};
+
+// visualEditOf returns the article's markdown for the editor's Visual document and for doc,
+// a variant of it the caller made (not dispatched). doc's markdown is spliced into the
+// current markdown, so only what differs between the two documents differs between the two
+// texts. Null when the editor is not in Visual mode or a document cannot be mapped.
+export function visualEditOf(editor: object, doc: unknown): VisualEdit | null {
+  return visualEditOfs.get(editor)?.(doc) ?? null;
 }
 
 export function installLosslessMarkdownTracker(editor: LosslessEditor, textarea: HTMLTextAreaElement, {focus = true}: {focus?: boolean} = {}): void {
@@ -378,11 +384,17 @@ export function installLosslessMarkdownTracker(editor: LosslessEditor, textarea:
   editor.getMarkdown = getLosslessMarkdown;
   editor.setMarkdown = applyMarkdown;
 
-  visualMarkdownOfs.set(editor, (doc: unknown) => {
-    if (editor.isMarkdownMode() || !blockMap || blockMap.source !== sourceText) return null;
+  visualEditOfs.set(editor, (doc: unknown) => {
+    const shown = visualDoc();
+    if (editor.isMarkdownMode() || !shown || !blockMap || blockMap.source !== sourceText) return null;
     try {
-      // with stats: not the memoized result of the editor's own document
-      return spliceVisualEdit(editor, blockMap, doc, {});
+      const current = spliceVisualEdit(editor, blockMap, shown);
+      if (current === null) return null;
+      // doc against the current markdown, not the source: the writer's own edits in the same
+      // line must not be spliced again together with the caller's change
+      const now = mapSourceBlocks(editor, current, shown);
+      const edited = now ? spliceVisualEdit(editor, now, doc, {}) : null;
+      return edited === null ? null : {current, edited};
     } catch {
       return null;
     }

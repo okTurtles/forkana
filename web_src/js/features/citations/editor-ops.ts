@@ -6,7 +6,7 @@
 import {appendFootnoteDefinition, isInFencedCode} from './footnote-markdown.ts';
 import {escapeMarkdownText, markdownDestination} from './citation-format.ts';
 import {stripWidgetPlaceholders} from '../comp/base64ImageWidget.ts';
-import {visualMarkdownOf} from '../comp/losslessMarkdown.ts';
+import {visualEditOf} from '../comp/losslessMarkdown.ts';
 
 // The part of Toast UI Editor the tools use.
 export type ToolsEditor = {
@@ -173,11 +173,14 @@ export function insertFootnote(editor: ToolsEditor, from: number, to: number, la
 export function sourceOffsetOfVisual(editor: ToolsEditor, pos: number): {source: string, offset: number} | null {
   if (editor.isMarkdownMode()) return null;
   const {state} = currentView(editor);
-  const markdown = visualMarkdownOf(editor, state.tr.insert(pos, state.schema.text(CARET_MARK)).doc);
-  if (markdown === null) return null;
-  const offset = markdown.indexOf(CARET_MARK);
-  if (offset < 0 || markdown.includes(CARET_MARK, offset + 1)) return null;
-  return {source: markdown.slice(0, offset) + markdown.slice(offset + CARET_MARK.length), offset};
+  // insertText: the mark takes the marks around it, so it cannot split bold or a link
+  const edit = visualEditOf(editor, state.tr.insertText(CARET_MARK, pos).doc);
+  if (!edit) return null;
+  const offset = edit.edited.indexOf(CARET_MARK);
+  if (offset < 0 || edit.edited.includes(CARET_MARK, offset + 1)) return null;
+  const source = edit.edited.slice(0, offset) + edit.edited.slice(offset + CARET_MARK.length);
+  // only the mark may differ from the article's markdown
+  return source === edit.current ? {source, offset} : null;
 }
 
 // findText returns the document position of the (skip+1)-th occurrence of text in a text

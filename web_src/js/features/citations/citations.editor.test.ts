@@ -251,3 +251,28 @@ test('in the Visual editor, an escaped "\\[^1]" is no use of the source (review 
   expect(citationUseAt(editor, findText(view, '[^1]', 1) + 2)).toMatchObject({label: '1', index: 0});
   expect(citationUseAt(editor, findText(view, '[^1]', 2) + 2)).toMatchObject({label: '1', index: 1});
 });
+
+test('in the Visual editor, uses are counted from the source after other Visual edits too (#562)', async () => {
+  const md = 'Intro.\n\na \\[^1] b [^1] c [^1]\n\n[^1]: X.\n';
+  const {editor} = createEditor(md, 'wysiwyg');
+  await flush();
+  // an edit in another block, then one in the same paragraph
+  for (const [needle, text] of [['Intro', ' edited'], [' c ', 'd ']]) {
+    const view = currentView(editor);
+    const at = findText(view, needle) + needle.length;
+    view.dispatch(view.state.tr.insertText(text, at, at));
+    expect(citationUseAt(editor, findText(view, '[^1]', 0) + 2)).toBeNull();
+    expect(citationUseAt(editor, findText(view, '[^1]', 1) + 2)).toMatchObject({label: '1', index: 0});
+    expect(citationUseAt(editor, findText(view, '[^1]', 2) + 2)).toMatchObject({label: '1', index: 1});
+  }
+  // reading uses changed nothing
+  expect(editor.getMarkdown()).toBe('Intro edited.\n\na \\[^1] b [^1] c d [^1]\n\n[^1]: X.\n');
+});
+
+test('in the Visual editor, a use inside bold or emphasis is found', async () => {
+  const {editor} = createEditor('Some **bold [^1] text** and *ab [^1] cd*.\n\n[^1]: X.\n', 'wysiwyg');
+  await flush();
+  const view = currentView(editor);
+  expect(citationUseAt(editor, findText(view, '[^1]', 0) + 2)).toMatchObject({label: '1', index: 0});
+  expect(citationUseAt(editor, findText(view, '[^1]', 1) + 2)).toMatchObject({label: '1', index: 1});
+});

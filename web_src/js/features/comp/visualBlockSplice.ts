@@ -405,6 +405,9 @@ function sameNodes(a: PMNode[], b: PMNode[]): boolean {
   return x.length === y.length && x.every((n, i) => sameNode(n, y[i]));
 }
 
+// A list item's marker with its indentation and the spaces after it.
+const LIST_MARKER_RE = /^\s*(?:[*+-]|\d{1,9}[.)])[ \t]+/;
+
 // Is the backslash at i (if any) the start of an escape in line?
 function escapesNext(line: string, i: number): boolean {
   if (line[i] !== '\\' || i + 1 >= line.length || !ASCII_PUNCTUATION_RE.test(line[i + 1])) return false;
@@ -445,6 +448,17 @@ export type SplicedLine = {
  */
 export function spliceLine(ours: string, base: string, theirs: string): SplicedLine | null {
   if (base === theirs) return null;
+  // A list item's marker is written as Toast UI writes it (`* `, `1. `, re-indented): when the
+  // serialized lines keep their marker, the rest of the line is spliced after the source's.
+  const mo = LIST_MARKER_RE.exec(ours);
+  const mb = LIST_MARKER_RE.exec(base);
+  const mt = LIST_MARKER_RE.exec(theirs);
+  if (mo && mb && mt && mb[0] === mt[0] && mo[0] !== mb[0]) {
+    const rest = spliceLine(ours.slice(mo[0].length), base.slice(mb[0].length), theirs.slice(mt[0].length));
+    if (!rest) return null;
+    const shift = mo[0].length;
+    return {line: mo[0] + rest.line, start: rest.start + shift, end: rest.end + shift, theirsStart: rest.theirsStart + mt[0].length};
+  }
   let p = 0;
   while (p < base.length && p < theirs.length && base[p] === theirs[p]) p++;
   let s = 0;
@@ -539,9 +553,18 @@ function splitHidden(text: string, start: number, hidden: Hidden[]): {visible: s
 function withRuns(entries: Entry[], runs: HiddenRun[]): Entry[] {
   const out = Array.from(entries);
   for (const run of Array.from(runs).reverse()) {
-    let at = -1;
-    for (let t = 0; t < out.length; t++) if (out[t].src !== -1 && out[t].src <= run.after) at = t;
+    // before the first output line taken from a source line after it; output lines the
+    // serializer wrote (src -1) stay before it, with the source lines they came between.
+    // With no such line (the serialized fallback has none), at the end.
+    let next = out.findIndex((e) => e.src !== -1 && e.src > run.after);
+    if (next < 0) next = out.length;
+    if (run.after < 0 && !out.slice(0, next).some((e) => e.src !== -1)) next = 0;
+    const at = next - 1;
     let lines = run.lines;
+    if (at >= 0 && !out[at].text.trim()) {
+      // already after a blank line: not two
+      while (lines.length > 1 && !lines[0].trim()) lines = lines.slice(1);
+    }
     if (at < 0) {
       // nothing before it is left: at the start, its blank lines after it
       const blanks = lines.findIndex((l) => l.trim());
@@ -572,17 +595,22 @@ function addToPool(pool: Pool, visible: string[], baseCore: string): void {
 }
 
 // fromPool gives adopted lines their source bytes back when they are moved source lines.
-function fromPool(entries: Entry[], pool: Pool): boolean {
-  let changed = false;
+// It returns a function that gives the lines taken back to the pool, for a region that ends
+// up not using them; null when it took none.
+function fromPool(entries: Entry[], pool: Pool): (() => void) | null {
+  const taken: Array<[string, string]> = [];
   for (const e of entries) {
     if (!e.adopted || e.splice) continue;
     const source = pool.get(e.text)?.shift();
     if (source === undefined) continue;
+    taken.push([e.text, source]);
     e.text = source;
     e.adopted = false;
-    changed = true;
   }
-  return changed;
+  if (!taken.length) return null;
+  return () => {
+    for (const [key, source] of taken.reverse()) pool.get(key).unshift(source);
+  };
 }
 
 // The merge keeps source lines next to serialized ones; checkParse tells whether the result
@@ -606,9 +634,14 @@ function mergeRegion(editor: BlockSpliceEditor, source: RegionSource, base: stri
   const serialized = (): Entry[] => {
     stats.serializedRegions = (stats.serializedRegions ?? 0) + 1;
     const adopted = adoptedByMultiset(base, theirs);
-    return withRuns(theirLines.map((text, i) => ({text, adopted: adopted[i], src: -1})), runs.map((r) => ({...r, after: Infinity})));
+    return withRuns(theirLines.map((text, i) => ({text, adopted: adopted[i], src: -1})), runs);
   };
   if (theirs === base) return withRuns(visible.map((text, i) => ({text, adopted: false, src: i})), runs);
+  let giveBack: (() => void) | null = null;
+  const refused = (): Entry[] => {
+    giveBack?.();
+    return serialized();
+  };
   const mergeStats: MergeStats = {};
   const merged = mergeVisualEdit(ours, base, theirs, mergeStats);
   if (merged === null) return serialized();
@@ -643,19 +676,34 @@ function mergeRegion(editor: BlockSpliceEditor, source: RegionSource, base: stri
       pt = mt + 1;
     }
   }
-  fromPool(entries, pool);
+  giveBack = fromPool(entries, pool);
 
   // Toast UI writes the region from column 0, the source may indent it (`  * item`): the
   // lines taken from the serialization get the source's indent too, or a serialized item
   // next to indented source items would read as their sibling at another depth (or nest the
   // next one).
   const indent = commonIndent(visible);
-  if (indent) {
-    for (const e of entries) if (e.adopted && e.text.trim()) e.text = indent + e.text;
+  const marker = commonBullet(visible);
+  for (const e of entries) {
+    if (!e.adopted || !e.text.trim()) continue;
+    // and the source's bullet: a list changing its bullet is a new list
+    if (marker) e.text = e.text.replace(/^(\s*)\*(?=\s)/, `$1${marker}`);
+    if (indent) e.text = indent + e.text;
   }
 
-  if (!checkParse(editor, entries, theirs, edited)) return serialized();
-  return withRuns(entries, runs);
+  // the region as it will be saved, hidden blocks included, must read as what the writer sees
+  const result = withRuns(entries, runs);
+  if (!checkParse(editor, result, theirs, edited)) return refused();
+  return result;
+}
+
+// commonBullet is the bullet the source's bullet list items all use, when it is not the `*`
+// Toast UI writes; '' otherwise.
+function commonBullet(lines: string[]): string {
+  const bullets = new Set(lines.map((l) => /^\s*([*+-])\s/.exec(l)?.[1]).filter(Boolean));
+  if (bullets.size !== 1) return '';
+  const [bullet] = bullets;
+  return bullet === '*' ? '' : bullet;
 }
 
 // insertedRegion is the output of a region that only adds nodes: Toast UI's serialization,
@@ -663,7 +711,9 @@ function mergeRegion(editor: BlockSpliceEditor, source: RegionSource, base: stri
 function insertedRegion(editor: BlockSpliceEditor, theirs: string, edited: PMNode[], pool: Pool): Entry[] {
   const lines = theirs.split('\n');
   const entries: Entry[] = lines.map((text) => ({text, adopted: true, src: -1}));
-  if (!fromPool(entries, pool) || checkParse(editor, entries, theirs, edited)) return entries;
+  const giveBack = fromPool(entries, pool);
+  if (!giveBack || checkParse(editor, entries, theirs, edited)) return entries;
+  giveBack();
   // the moved lines do not read the same here: the serialization, but no line that is a
   // removed block's baseline line is typed markdown
   return lines.map((text) => ({text, adopted: !pool.has(text), src: -1}));
@@ -692,8 +742,9 @@ const gapOr = (gap: string) => (BLANK_LINE_RE.test(gap) ? gap : '\n\n');
  * by block; null when the document cannot be mapped (the caller then falls back).
  */
 export function spliceVisualEdit(editor: BlockSpliceEditor, map: SourceBlocks, doc: PMNode, stats?: SpliceStats): string | null {
-  if (!stats && map.last?.doc === doc) return map.last.text;
-  const text = splice(editor, map, doc, stats ?? {});
+  if (stats) return splice(editor, map, doc, stats); // a document of the caller's: not memoized
+  if (map.last?.doc === doc) return map.last.text;
+  const text = splice(editor, map, doc, {});
   map.last = {doc, text};
   return text;
 }
@@ -776,7 +827,10 @@ function splice(editor: BlockSpliceEditor, map: SourceBlocks, doc: PMNode, stats
     const hiddenText = removed.flatMap((b) => b.hidden.map((h) => source.slice(h.from, h.to))).join('\n\n');
 
     if (!newRegion?.core) {
-      // Deleted blocks (or only empty paragraphs added): the neighbors are joined with the
+      // Deleted blocks, or only empty paragraphs added. A single empty paragraph between two
+      // kept blocks is a blank line, which the source's gap already is (Toast UI's own
+      // "\n\n\n" reads back the same); more than one is Toast UI's `<br>`, which is not empty
+      // core text and does not come here. The neighbors are joined with the
       // separator Toast UI writes between them, a soft break or a blank line. A blank line
       // keeps the source's own spelling when one of the gaps around the deleted blocks had
       // one: "Intro:\n* a\n\nNext" without its list is "Intro:\n\nNext" (an empty
@@ -858,22 +912,55 @@ function splice(editor: BlockSpliceEditor, map: SourceBlocks, doc: PMNode, stats
   const probed = unescapeTypedMarkdown(probe.join('\n'), probeAdopted).split('\n');
   const result = text.split('\n');
   for (const s of splicedOut) {
-    if (probed[s.lineIndex] === s.theirs) continue; // code, or nothing to unescape
-    if (inCodeSpan(s.theirs, s.theirsStart)) continue;
+    const probedLine = probed[s.lineIndex];
+    if (probedLine === s.theirs) continue; // code, or nothing to unescape
     const line = result[s.lineIndex];
-    result[s.lineIndex] = line.slice(0, s.start) + unescapeLine(line.slice(s.start, s.end)) + line.slice(s.end);
+    const fragment = line.slice(s.start, s.end);
+    // the body of a fence typed as text loses every escape, as unescapeTypedMarkdown does
+    // there; elsewhere the fragment is unescaped as a line would be, outside code spans
+    let unescaped: string;
+    if (probedLine === stripEscapes(s.theirs) && probedLine !== unescapeLine(s.theirs)) unescaped = stripEscapes(fragment);
+    else if (inCodeSpan(s.theirs, s.theirsStart)) continue;
+    else unescaped = unescapeLine(fragment);
+    result[s.lineIndex] = line.slice(0, s.start) + unescaped + line.slice(s.end);
   }
   return result.join('\n');
 }
 
-// inCodeSpan tells whether position at of line is inside an inline code span, counting the
-// backticks before it that are not escaped.
-function inCodeSpan(line: string, at: number): boolean {
-  let ticks = 0;
-  for (let i = 0; i < at; i++) {
-    if (line[i] === '`' && !(i > 0 && escapesNext(line, i - 1))) ticks++;
+// inCodeSpan tells whether position at of line is inside an inline code span: a run of
+// backticks (not escaped) opens one that the next run of the same length closes.
+export function inCodeSpan(line: string, at: number): boolean {
+  let i = 0;
+  while (i < at) {
+    if (line[i] !== '`' || (i > 0 && escapesNext(line, i - 1))) {
+      i++;
+      continue;
+    }
+    let runEnd = i;
+    while (runEnd < line.length && line[runEnd] === '`') runEnd++;
+    const run = line.slice(i, runEnd);
+    let close = -1;
+    for (let j = runEnd; j < line.length;) {
+      if (line[j] !== '`') {
+        j++;
+        continue;
+      }
+      let k = j;
+      while (k < line.length && line[k] === '`') k++;
+      if (k - j === run.length) {
+        close = j;
+        break;
+      }
+      j = k;
+    }
+    if (close < 0) {
+      i = runEnd; // unmatched: literal backticks
+      continue;
+    }
+    if (at >= runEnd && at <= close) return true;
+    i = close + run.length;
   }
-  return ticks % 2 === 1;
+  return false;
 }
 
 // keepsSeparator tells whether the source's separator gap may stay between a neighbor and

@@ -61,14 +61,19 @@ describe('normalizeLine', () => {
   });
 });
 
-test('indented code keeps its own lines when the serializer fences it (#562 review)', () => {
+test('indented code keeps its own lines when the serializer fences it', () => {
   const ours = 'Intro text\n\n    x = 1\n    y = 2\n\nOutro\n';
   const base = 'Intro text\n\n```\nx = 1\ny = 2\n```\n\nOutro\n';
   const theirs = 'Intro text edited\n\n```\nx = 1\ny = 2\n```\n\nOutro\n';
-  const merged = mergeVisualEdit(ours, base, theirs);
   // never the source's indented lines inside the serializer's fence
-  expect(merged).not.toContain('```\n    x = 1');
-  if (merged !== null) expect(merged).toBe(theirs);
+  expect(mergeVisualEdit(ours, base, theirs)).toBe(theirs);
+});
+
+test('nothing edited: every line is its source line', () => {
+  const stats: MergeStats = {};
+  expect(mergeVisualEdit('a\n\\*b\n', 'a\n\\*b\n', 'a\n\\*b\n', stats)).toBe('a\n\\*b\n');
+  expect(stats.sourceLines).toEqual([0, 1, 2]);
+  expect(stats.adoptedLines).toEqual([]);
 });
 
 describe('lcsMatches', () => {
