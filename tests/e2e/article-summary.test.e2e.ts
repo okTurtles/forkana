@@ -1,6 +1,6 @@
 import {test, expect} from '@playwright/test';
 import type {Locator, Page} from '@playwright/test';
-import {login_user, load_logged_in_context, create_article_via_api, create_first_article, normalizeSubjectTitle} from './utils_e2e.ts';
+import {login_user, load_logged_in_context, create_article_via_api, create_first_article, normalizeSubjectTitle, agree_to_evidence_policy} from './utils_e2e.ts';
 
 // #475: the article's Summary is edited on its Edit tab (figma Textarea 7368:264938) and is
 // required. #248: a subject row shows its original article's summary and "Updated …" (figma
@@ -136,6 +136,7 @@ test.describe('Article summary on the Edit tab (#475)', () => {
 
     await field.fill('The summary from the Edit tab');
     await expect(field).not.toHaveAttribute('aria-invalid', 'true');
+    await agree_to_evidence_policy(page); // #158
     await submit.click();
     await expect.poll(() => bodies.length).toBe(1);
     expect(bodies[0]).toContain('The summary from the Edit tab');

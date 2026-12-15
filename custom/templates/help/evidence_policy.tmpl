@@ -1,0 +1,12 @@
+{{/* #158: Forkana's first policy, on the help pages. Outside the contributing guidelines it
+     links to them. */}}
+<div class="help-policy" data-role="evidence-policy">
+	{{svg "octicon-alert" 16 "help-policy-icon"}}
+	<div class="help-policy-text">
+		<strong>{{ctx.Locale.Tr "help.contributing.policy_title"}}</strong>
+		<p>{{ctx.Locale.Tr "help.contributing.policy" "https://en.wikipedia.org/wiki/Primary_source"}}</p>
+		{{if ne .HelpActive "contributing-guidelines"}}
+			<a class="help-reason-link" href="{{AppSubUrl}}/help/contributing-guidelines">{{svg "octicon-book"}}{{ctx.Locale.Tr "help.report.sourcing_rules"}}</a>
+		{{end}}
+	</div>
+</div>

@@ -19,8 +19,10 @@ export function isPhoneLayout(): boolean {
 
 // openPopover shows el under rect. onClose runs once, whichever way it closes: Escape, a
 // click outside, or close(). When the popover took the focus, closing it gives the focus back
-// to where it was. A popover holding its own fields (or a phone's sheet) is a dialog.
-export function openPopover(el: HTMLElement, rect: DOMRect, onClose?: () => void): Popover {
+// to where it was. A popover holding its own fields (or a phone's sheet) is a dialog. A click
+// within keepOpenWithin (a selector: elements that belong to the popover, appended elsewhere)
+// doesn't close it.
+export function openPopover(el: HTMLElement, rect: DOMRect, onClose?: () => void, {keepOpenWithin}: {keepOpenWithin?: string} = {}): Popover {
   closePopover();
   el.classList.add('citation-popover');
   const sheet = isPhoneLayout();
@@ -36,7 +38,9 @@ export function openPopover(el: HTMLElement, rect: DOMRect, onClose?: () => void
 
   let popover: Popover = null;
   const onDocumentPointer = (e: PointerEvent) => {
-    if (!el.contains(e.target as Node)) popover.close();
+    if (el.contains(e.target as Node)) return;
+    if (keepOpenWithin && (e.target as Element).closest?.(keepOpenWithin)) return;
+    popover.close();
   };
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'Escape' && !e.defaultPrevented) {

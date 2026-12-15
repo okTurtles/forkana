@@ -44,6 +44,9 @@
 						<div id="toast-editor-container" style="min-height: 500px;"></div>
 					</div>
 				</div>
+				{{if .IsCreatingFirstArticle}}
+					{{template "shared/repo/evidence_agreement" .}}
+				{{end}}
 			{{else}}
 				<div class="field">
 					<div class="ui segment tw-text-center">

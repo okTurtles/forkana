@@ -1,6 +1,6 @@
 import {test, expect, request} from '@playwright/test';
 import {env} from 'node:process';
-import {create_article_via_api, login_user, load_logged_in_context} from './utils_e2e.ts';
+import {agree_to_evidence_policy, create_article_via_api, login_user, load_logged_in_context} from './utils_e2e.ts';
 
 // #156: an article whose owner is fork-only (an import account) takes no change requests.
 // Its Edit tab says so, and Submit changes creates the editor's own article instead.
@@ -55,6 +55,7 @@ test('Edit tab of a fork-only article: the notice, and Submit changes forks it',
   await expect(page.locator('#fork-article-button')).toHaveCount(0);
   const submit = page.locator('#submit-changes-button');
   await expect(submit).toHaveText('Submit changes');
+  await agree_to_evidence_policy(page); // #158
   await submit.click();
   await page.waitForURL((url) => url.pathname.includes(`/${editor}`) && !url.pathname.includes('/pulls/'), {timeout: 20000});
   expect(page.url()).toContain('mode=read');
