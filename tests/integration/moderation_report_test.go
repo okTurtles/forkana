@@ -157,7 +157,11 @@ func TestModerationReport(t *testing.T) {
 			caseIssue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: c.IssueID})
 			require.NoError(t, caseIssue.LoadLabels(t.Context()))
 			assert.ElementsMatch(t, []string{"type/case", "kind/article", "source/reader", r.Reason.LabelName()}, labelNames(caseIssue.Labels))
-			assert.Equal(t, moderation_service.PriorityNormal, caseIssue.Priority)
+			wantPriority := moderation_service.PriorityNormal // no-source, with one report
+			if r.Reason == moderation_model.ReasonDoxxing {
+				wantPriority = moderation_service.PriorityHigh // a harmful reason
+			}
+			assert.Equal(t, wantPriority, caseIssue.Priority, r.Reason)
 			assert.Contains(t, caseIssue.Title, string(r.Reason))
 
 			audit, err := moderation_model.FindAuditByCase(t.Context(), c.IssueID)
