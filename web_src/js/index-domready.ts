@@ -43,6 +43,7 @@ import {initArticleSummary} from './features/article-summary.ts';
 import {initArticleEvidenceAgreement} from './features/article-evidence.ts';
 import {initArticleSettings} from './features/article-settings.ts';
 import {initArticleWatchMenu} from './features/article-watch-menu.ts';
+import {initArticleReport} from './features/article-report.ts';
 import {initHelpPage} from './features/help-page.ts';
 import {initModerationPassage} from './features/moderation-passage.ts';
 import {initUserSettingsMenu} from './features/user-settings-menu.ts';
@@ -152,6 +153,7 @@ const initPerformanceTracer = callInitFunctions([
   initArticleEvidenceAgreement,
   initArticleSettings,
   initArticleWatchMenu,
+  initArticleReport,
   initHelpPage,
   initModerationPassage,
   initUserSettingsMenu,
