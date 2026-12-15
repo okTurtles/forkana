@@ -2,19 +2,19 @@
 // Edit" (7368:264887, _Markdown toolbar 7368:265005): heading, bold, italic | quote, code,
 // link | bulleted, numbered and task lists | a fourth group, which in the figma is mention,
 // cross-reference and saved replies with a dropdown. An article has no mentions or saved
-// replies, so that group holds what the article editor has instead:
-// - Cite a source (issue #399, tooltip "Cite a source", Ctrl ⇧ K), with the figma's
-//   cross-reference icon: a citation is the article's reference to a source;
-// - the figma's 40px reply-and-dropdown button, as a menu with the editor's code block,
-//   image and table, which the figma's toolbar has no room for.
-// The link button links to a Forkana subject (tooltip "Link to a Forkana subject", shortcut
-// "[[") or, given an address, to it.
+// replies, so that group holds the figma's 40px reply-and-dropdown button, as a menu with the
+// editor's code block, image and table, which the figma's toolbar has no room for.
+// The link button links to a Forkana subject (tooltip "Insert internal link ([[)") or, given
+// an address, to it. The Cite button follows it (#158, Nov 26 toolbar: "Insert external
+// citation", Ctrl ⇧ K) and opens the citation dialog.
 
 import {citationText} from './i18n.ts';
 import {installSubjectLinkTool, openSubjectLinkTool} from './subject-link-tool.ts';
-import {openCiteTool} from './cite-tool.ts';
+import {installCitationEditing, openCiteTool} from './cite-tool.ts';
+import {installLinkCards} from './link-card.ts';
 import type {ToolsEditor} from './editor-ops.ts';
 import {svg, type SvgName} from '../../svg.ts';
+import {html} from '../../utils/html.ts';
 
 type ToolbarButton = {name: string, tooltip: string, el: HTMLButtonElement, popup?: {body: HTMLElement, className: string}};
 
@@ -55,17 +55,25 @@ function moreMenu(): MoreMenu {
   return {...button, popup: {body, className: 'forkana-more-popup'}, items};
 }
 
+// The Cite button's quote icon (#158, "Icon 4" 7017:80846 of the Nov 26 toolbar): a 28×24
+// button with two closing-quote marks, each 6.6×14 at x 5.9 and 15.5, y 5, #59636e. (The cache
+// holds no path for them: they are drawn here at those sizes and places.)
+const quoteIcon = html`<svg class="svg forkana-quote-icon" viewBox="0 0 28 24" width="28" height="24" aria-hidden="true" fill="currentColor"><path d="M7.9 5h2.6a2 2 0 0 1 2 2v5c0 3.6-1.5 6.1-4.8 7l-.6-1.4c1.9-.8 2.8-2.2 2.9-4.1H7.9a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="M17.5 5h2.6a2 2 0 0 1 2 2v5c0 3.6-1.5 6.1-4.8 7l-.6-1.4c1.9-.8 2.8-2.2 2.9-4.1h-2.1a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/></svg>`;
+
 // articleToolbarItems returns the article editor's toolbar (see the top of this file): the
-// first three groups of the default toolbar, its link button being the subject link, and the
-// cite button and the menu as the fourth group, in place of the default's code block, image
-// and table, which the menu holds.
+// first three groups of the default toolbar, its link button being the internal link and the
+// Cite button following it (#158: Frame 758532240 7017:80844, quote, code, link, then the
+// quote-mark icon), and the menu as the fourth group, in place of the default's code block,
+// image and table, which the menu holds.
 export function articleToolbarItems(defaultItems: string[][]): {items: Array<Array<string | ToolbarButton>>, link: ToolbarButton, cite: ToolbarButton, more: MoreMenu} {
+  // tooltips "Insert internal link ([[)" (Tooltip 7017:81221) and "Insert external citation"
+  // (Tooltip 7017:83506) with its shortcut (note 7017:83481)
   const link = toolbarButton('forkana-subject-link', citationText('tool_link'), svg('octicon-link', 16));
   const shortcut = /Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘⇧K' : 'Ctrl+Shift+K';
-  const cite = toolbarButton('forkana-cite', `${citationText('tool_cite')} (${shortcut})`, svg('octicon-cross-reference', 16));
+  const cite = toolbarButton('forkana-cite', `${citationText('tool_cite')} (${shortcut})`, quoteIcon);
   const more = moreMenu();
-  const items: Array<Array<string | ToolbarButton>> = defaultItems.slice(0, 3).map((group) => group.map((item) => (item === 'link' ? link : item)));
-  items.push([cite, more]);
+  const items: Array<Array<string | ToolbarButton>> = defaultItems.slice(0, 3).map((group) => group.flatMap((item): Array<string | ToolbarButton> => (item === 'link' ? [link, cite] : [item])));
+  items.push([more]);
   return {items, link, cite, more};
 }
 
@@ -87,6 +95,8 @@ export function installArticleTools(editor: ArticleToolsEditor, container: HTMLE
     }
   }, true);
   installSubjectLinkTool(editor, container);
+  installCitationEditing(editor, container);
+  installLinkCards(editor, container);
 
   // The menu's items: Toast UI's own commands. The image is uploaded through the editor's
   // image hook, as a pasted or dropped one is.

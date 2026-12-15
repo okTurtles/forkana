@@ -15,10 +15,14 @@ import (
 	"code.gitea.io/gitea/services/context"
 )
 
-const tplWhatCanBeReported templates.TplName = "help/what_can_be_reported"
+const (
+	tplWhatCanBeReported      templates.TplName = "help/what_can_be_reported"
+	tplContributingGuidelines templates.TplName = "help/contributing_guidelines"
+)
 
-// navItem is one entry of the Help sidebar (Figma "Help nav" 8159:880). Only "What can be
-// reported" exists so far; the other entries link to the pages the design plans under /help.
+// navItem is one entry of the Help sidebar (Figma "Help nav" 8159:880). "What can be reported"
+// and "Contributing guidelines" exist so far; the other entries link to the pages the design
+// plans under /help.
 type navItem struct {
 	Slug string // its page is /help/<Slug>
 	Key  string // help.<Key> is its name
@@ -133,12 +137,26 @@ func backLink(ctx *context.Context) string {
 	return setting.AppSubURL + "/"
 }
 
+// renderHelpPage renders a help page: Back, the sidebar (help/nav.tmpl) with the page's entry
+// marked, and the page's title.
+func renderHelpPage(ctx *context.Context, slug, titleKey string, tpl templates.TplName) {
+	ctx.Data["BackLink"] = backLink(ctx)
+	ctx.Data["Title"] = ctx.Locale.TrString(titleKey)
+	ctx.Data["HelpNavGroups"] = navGroups
+	ctx.Data["HelpActive"] = slug
+	ctx.HTML(http.StatusOK, tpl)
+}
+
 // WhatCanBeReported renders the guidance page linked from the report form (#541).
 func WhatCanBeReported(ctx *context.Context) {
-	ctx.Data["BackLink"] = backLink(ctx)
-	ctx.Data["Title"] = ctx.Locale.TrString("help.what_can_be_reported")
-	ctx.Data["HelpNavGroups"] = navGroups
-	ctx.Data["HelpActive"] = "what-can-be-reported"
 	ctx.Data["ReasonGroups"] = reasonGroups()
-	ctx.HTML(http.StatusOK, tplWhatCanBeReported)
+	renderHelpPage(ctx, "what-can-be-reported", "help.what_can_be_reported", tplWhatCanBeReported)
+}
+
+// ContributingGuidelines renders Forkana's sourcing rules (#158): evidence-based content is its
+// first policy, evidence means primary-source material, and articles making big claims without
+// it can be deleted; repeat violations lead to a ban. The article editor's agreement checkbox,
+// its contribution tip and "What can be reported" link here.
+func ContributingGuidelines(ctx *context.Context) {
+	renderHelpPage(ctx, "contributing-guidelines", "help.contributing_guidelines", tplContributingGuidelines)
 }

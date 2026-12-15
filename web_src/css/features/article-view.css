@@ -297,8 +297,8 @@
    The menu: "Profile" 7368:404268 ("Report" 7368:404084), 108px wide, white, 12px
    corners, 12px padding and three shadows, its right edge on the button's and its top
    2.5px under it. Its one item (1st Checkbox 7368:404276): a 16px flag (Flag-16 434:36114,
-   #d1242f) 8px from an Inter 400 12/20 #cf222e "Report". Reporting has no flow yet, so
-   the item is marked unavailable and says so in its tooltip. */
+   #d1242f) 8px from an Inter 400 12/20 #cf222e "Report". While moderation is off, the
+   item is marked unavailable and says so in its tooltip (#539). */
 .ui.dropdown.article-more-dropdown {
   display: flex;
 }
@@ -355,7 +355,23 @@
   font-weight: var(--font-weight-normal);
   color: var(--color-red);
   background: none;
+  cursor: pointer;
+}
+
+/* #539: Report opens the report form while moderation is on; it is otherwise unavailable */
+#article-tabs .ui.dropdown.article-more-dropdown > .menu > .item.article-more-report[aria-disabled="true"] {
   cursor: not-allowed;
+}
+
+#article-tabs .ui.dropdown.article-more-dropdown > .menu > .item.article-more-report:not([aria-disabled="true"]):hover,
+#article-tabs .ui.dropdown.article-more-dropdown > .menu > .item.article-more-report:not([aria-disabled="true"]).selected {
+  text-decoration: underline;
+}
+
+#article-tabs .ui.dropdown.article-more-dropdown > .menu > .item.article-more-report:focus-visible {
+  outline: 2px solid var(--color-button-focus-ring);
+  outline-offset: 2px;
+  border-radius: 2px;
 }
 
 #article-tabs .article-more-report .svg {

@@ -5,6 +5,7 @@ import {formatMessage, isSingular} from './page-i18n.ts';
 import {bubbleMessages} from '../components/graph/bubble-i18n.ts';
 import {conflictMessages} from '../features/repo-conflict-i18n.ts';
 import {queueMessages} from '../features/moderation-queue-i18n.ts';
+import {reportMessages} from '../features/article-report-i18n.ts';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const repoFile = (rel: string) => readFileSync(join(repoRoot, rel), 'utf8');
@@ -34,6 +35,7 @@ const lists: Array<[string, Record<string, string>, string]> = [
   ['Bubble view', bubbleMessages, 'custom/templates/shared/repo/bubble.tmpl'],
   ['conflict resolution', conflictMessages, 'custom/templates/repo/diff/conflicts_box.tmpl'],
   ['moderation queue', queueMessages, 'custom/templates/moderation/queue.tmpl'],
+  ['report form', reportMessages, 'custom/templates/shared/repo/report_dialog.tmpl'],
 ];
 
 test.each(lists)('%s: every string has its custom en-US text as fallback', (_name, messages) => {

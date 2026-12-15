@@ -38,6 +38,25 @@ func TestHelpWhatCanBeReported(t *testing.T) {
 	assert.Error(t, user_model.IsUsableUsername("help"))
 }
 
+// TestHelpContributingGuidelines (#158): the page is public, its nav entry is the current one,
+// it states the evidence policy with the primary-source definition, and "What can be reported"
+// shows the policy too, linking to it.
+func TestHelpContributingGuidelines(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	resp := MakeRequest(t, NewRequest(t, "GET", "/help/contributing-guidelines"), http.StatusOK)
+	doc := NewHTMLParser(t, resp.Body)
+	assert.Equal(t, "/help/contributing-guidelines", doc.Find(".help-nav-item.active").AttrOr("href", ""))
+	assert.Contains(t, doc.Find("[data-role=evidence-policy]").Text(), "#1 policy")
+	assert.Equal(t, "https://en.wikipedia.org/wiki/Primary_source", doc.Find("#evidence a").AttrOr("href", ""))
+	// the policy links to this page from elsewhere only
+	assert.Equal(t, 0, doc.Find("[data-role=evidence-policy] a.help-reason-link").Length())
+
+	resp = MakeRequest(t, NewRequest(t, "GET", "/help/what-can-be-reported"), http.StatusOK)
+	doc = NewHTMLParser(t, resp.Body)
+	assert.Equal(t, "/help/contributing-guidelines", doc.Find("[data-role=evidence-policy] a.help-reason-link").AttrOr("href", ""))
+}
+
 // TestHelpBackLink (#541): Back returns to the page given in redirect_to, only if it is a
 // page of this site; otherwise it leads home.
 func TestHelpBackLink(t *testing.T) {

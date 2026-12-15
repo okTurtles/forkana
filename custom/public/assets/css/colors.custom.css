@@ -138,6 +138,7 @@
 
   --color-white: #FFFFFF;
   --color-red: #CF222E;
+  --color-evidence-missing-bg: #b3261e14; /* the agreement left unticked (#158): Frame 758532253 7017:67157, #b3261e @8% */
   --color-danger-icon: #d1242f; /* Primer fgColor-danger as figma's Flag-16 434:36114 fills it */
   --color-danger-fg: #d1242f; /* Primer fgColor-danger: the red labels of the settings' buttons (#477) */
   --color-danger-bg: #ffebe9; /* Primer bgColor-danger-muted: the error Banner of a dialog */

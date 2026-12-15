@@ -18,7 +18,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"testing"
 
 	"code.gitea.io/gitea/cmd"
@@ -37,6 +36,13 @@ import (
 )
 
 var testE2eWebRoutes *web.Router
+
+// moderationSpecs are the spec files that need moderation, which is off by default
+// ([moderation] ENABLED): their Gitea runs with it on and its cases repository set up.
+var moderationSpecs = map[string]bool{
+	"article-report.test.e2e":   true,
+	"moderation-queue.test.e2e": true, // #542
+}
 
 func TestMain(m *testing.M) {
 	// The delegate hooks of the test repositories call setting.AppPath, which is this test
@@ -107,19 +113,20 @@ func TestE2e(t *testing.T) {
 		testname := filename[:len(filename)-len(filepath.Ext(path))]
 
 		t.Run(testname, func(t *testing.T) {
-			// The moderation specs run with moderation on and set up (#542); a limit of 3 lets
-			// them reach the personal limit with few cases.
-			moderation := strings.HasPrefix(testname, "moderation-")
-			if moderation {
-				defer test.MockVariableValue(&setting.Moderation.Enabled, true)()
+			// The queue spec (#542) reaches the personal limit with few cases.
+			if testname == "moderation-queue.test.e2e" {
 				defer test.MockVariableValue(&setting.Moderation.MaxAssignedCases, 3)()
 			}
 			// Default 2 minute timeout
 			onGiteaRun(t, func(t *testing.T, _ *url.URL) {
-				if moderation {
-					admin := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
+				if moderationSpecs[testname] {
+					defer test.MockVariableValue(&setting.Moderation.Enabled, true)()
+					admin, err := user_model.GetUserByName(t.Context(), "user1")
+					if err != nil {
+						t.Fatal(err)
+					}
 					if _, err := moderation_service.EnsureSetup(t.Context(), moderation_service.SetupOptions{Owner: admin}); err != nil {
-						t.Fatalf("moderation setup: %v", err)
+						t.Fatal(err)
 					}
 				}
 				// Each subtest gets its own Gitea, so it runs its own spec file only: without the

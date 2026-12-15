@@ -40,8 +40,10 @@ import {initRepoRelease, initRepoReleaseNew} from './features/repo-release.ts';
 import {initRepoEditor} from './features/repo-editor.ts';
 import {initArticleEditor} from './features/article-editor.ts';
 import {initArticleSummary} from './features/article-summary.ts';
+import {initArticleEvidenceAgreement} from './features/article-evidence.ts';
 import {initArticleSettings} from './features/article-settings.ts';
 import {initArticleWatchMenu} from './features/article-watch-menu.ts';
+import {initArticleReport} from './features/article-report.ts';
 import {initHelpPage} from './features/help-page.ts';
 import {initModerationPassage} from './features/moderation-passage.ts';
 import {initModerationQueue} from './features/moderation-queue.ts';
@@ -149,8 +151,10 @@ const initPerformanceTracer = callInitFunctions([
   initRepoEditor,
   initArticleEditor,
   initArticleSummary,
+  initArticleEvidenceAgreement,
   initArticleSettings,
   initArticleWatchMenu,
+  initArticleReport,
   initHelpPage,
   initModerationPassage,
   initModerationQueue,

@@ -4,8 +4,8 @@ import type {Browser, WorkerInfo} from '@playwright/test';
 
 // The moderation queue (#542, custom/templates/moderation/queue.tmpl), after Figma 1.5
 // 8703:28199 (mobile 8703:28875), 1.5a 8703:29345, 1.5b 8703:30511, 1.5b-a 8798:41692 and
-// 1.5c 8159:3267. tests/e2e/e2e_test.go runs the "moderation-" specs with moderation on and
-// set up, and a personal limit of 3. user1 (a site admin) moderates; user4 reports user2's
+// 1.5c 8159:3267. tests/e2e/e2e_test.go runs this spec (moderationSpecs) with moderation on
+// and set up, and a personal limit of 3. user1 (a site admin) moderates; user4 reports user2's
 // article (repo1, subject "example-subject"). The tests share one server, so they run in
 // order: All clear first, then the reports, then the actions.
 
