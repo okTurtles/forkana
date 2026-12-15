@@ -239,8 +239,18 @@ a.moderation-card:hover {
   background: var(--color-danger-bg);
 }
 
-.moderation-card.selected {
+/* the selected card: a 2px ring in a dark shade of its own colour (Pierre's decision). Assigned
+   to me: Figma's #1a8038 (8798:41692), --color-green-dark-1 on the #dafbe1 fill. Unassigned,
+   not drawn in Figma: --color-attention-fg (#9a6700, dark #d29922), Primer's attention
+   foreground, which pairs with the #fff8c5 --color-warning-bg fill as green-dark-1 does with
+   the success fill (--color-warning-border is only 40% #d4a72c, too faint for a ring). Due this
+   week is never selected: it isn't a link. */
+.moderation-card-mine.selected {
   box-shadow: inset 0 0 0 2px var(--color-green-dark-1);
+}
+
+.moderation-card-unassigned.selected {
+  box-shadow: inset 0 0 0 2px var(--color-attention-fg);
 }
 
 .moderation-card-count {

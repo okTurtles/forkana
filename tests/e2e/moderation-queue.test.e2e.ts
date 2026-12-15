@@ -186,7 +186,11 @@ test('Take next N, then the limit banner and View my cases', async ({browser}, w
   await banner.locator('a', {hasText: 'View my cases'}).click();
   await expect(page).toHaveURL(/\?assignee=me$/);
   await expect(page.locator('.moderation-card-mine')).toHaveClass(/selected/);
-  await expect(page.locator('.moderation-card-mine')).toHaveCSS('box-shadow', /inset/);
+  // each card's ring is a dark shade of its own colour: #1a7f37 on green, #9a6700 on yellow
+  await expect(page.locator('.moderation-card-mine')).toHaveCSS('box-shadow', 'rgb(26, 127, 55) 0px 0px 0px 2px inset');
+  await page.goto('/-/moderation?assignee=none');
+  await expect(page.locator('.moderation-card-unassigned')).toHaveCSS('box-shadow', 'rgb(154, 103, 0) 0px 0px 0px 2px inset');
+  await page.goto('/-/moderation?assignee=me');
   await expect(page.locator('.moderation-token').nth(1)).toContainText('Moderator');
   await expect(page.locator('.moderation-token').nth(1)).toContainText('(you)');
   await expect(page.locator('.moderation-row')).toHaveCount(3);
