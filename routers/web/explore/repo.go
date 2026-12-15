@@ -565,6 +565,10 @@ func RenderRepositoryHistory(ctx *context.Context) {
 	if ctx.Doer == nil {
 		setArticleSignInLinks(ctx)
 	}
+	// The "…" menu's Report opens the report form (#539) only while moderation is on; it is
+	// otherwise shown, unavailable. (Set before the returns below, for every frame the
+	// article section renders in.)
+	ctx.Data["ModerationEnabled"] = setting.Moderation.Enabled
 
 	// Set up basic repository data
 	title := ctx.Locale.TrString("repo.history_page_title", ctx.Repo.Repository.Owner.Name+"/"+ctx.Repo.Repository.Name)

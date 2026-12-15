@@ -15,6 +15,8 @@ import (
 	repo_model "code.gitea.io/gitea/models/repo"
 	"code.gitea.io/gitea/models/unittest"
 	user_model "code.gitea.io/gitea/models/user"
+	"code.gitea.io/gitea/modules/setting"
+	"code.gitea.io/gitea/modules/test"
 	repo_service "code.gitea.io/gitea/services/repository"
 	files_service "code.gitea.io/gitea/services/repository/files"
 	"code.gitea.io/gitea/tests"
@@ -44,6 +46,26 @@ func TestArticleViewLayout(t *testing.T) {
 		return NewHTMLParser(t, resp.Body)
 	}
 
+	// #539: while moderation is on, Report opens the report form for a reader who is signed
+	// in (its dialog is on the page) and sends a signed-out reader to sign in (no dialog)
+	t.Run("ReportWithModerationOn", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.Moderation.Enabled, true)()
+
+		doc := get(t, loginUser(t, "user4"), "mode=read")
+		report := doc.Find(`#article-tabs .article-more-report`)
+		require.Equal(t, 1, report.Length())
+		assert.Empty(t, report.AttrOr("aria-disabled", ""))
+		assert.Equal(t, "onArticleReportOpen", report.AttrOr("data-global-click", ""))
+		assert.Equal(t, "Report", strings.TrimSpace(report.Text()))
+		assert.Equal(t, 1, doc.Find(`dialog[data-role="article-report"]`).Length())
+
+		doc = get(t, nil, "mode=read")
+		report = doc.Find(`#article-tabs a.article-more-report`)
+		require.Equal(t, 1, report.Length())
+		assert.Contains(t, report.AttrOr("href", ""), "/user/login?redirect_to=")
+		assert.Equal(t, 0, doc.Find(`dialog[data-role="article-report"]`).Length())
+	})
+
 	t.Run("ReadSignedOut", func(t *testing.T) {
 		doc := get(t, nil, "mode=read")
 		section := doc.Find(".history-view-section--article")
@@ -66,7 +88,7 @@ func TestArticleViewLayout(t *testing.T) {
 		assert.Contains(t, watch.AttrOr("href", ""), "/user/login?redirect_to=")
 
 		// #478: the "…" menu after it (figma Action 7368:264704), holding Report, marked
-		// unavailable (no report flow yet)
+		// unavailable because moderation is off by default (#539)
 		more := section.Find(`#article-tabs [data-role="article-more"]`)
 		require.Equal(t, 1, more.Length())
 		assert.NotEmpty(t, more.Find("button.article-more-button").AttrOr("aria-label", ""))
