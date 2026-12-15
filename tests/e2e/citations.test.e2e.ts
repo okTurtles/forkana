@@ -16,6 +16,59 @@ function markdownOf(page: Page): Promise<string> {
   return page.locator('#toast-editor-container').evaluate((el) => (el as ToastEditorContainer)._giteaToastEditor.getMarkdown());
 }
 
+// What Toast UI's Visual serializer rewrites: list items holding indented code, escaped
+// brackets and parentheses, two-space list indents, runs of blank lines (the Wikipedia import
+// of "Outline of natural science").
+const IMPORTED = [
+  'The following [outline](./Outline_\\(list\\) "Outline \\(list\\)") is an overview:',
+  '',
+  '**[Natural science](./Natural_science "Natural science")** – a branch of science. Each of these are natural sciences.',
+  '',
+  '  * Branch of [science](./Outline_of_science "Outline of science").[\\[1\\]](./Outline#cite_note-1)',
+  '  * Physical science \\(organic chemistry, for example\\).',
+  '',
+  '',
+  '',
+  '#### Astronomy',
+  '',
+  '  *     * [Astronomy](./Outline_of_astronomy "Outline of astronomy") – the universe \\(such as galaxies\\). ',
+  '      * [Astrobiology](./Astrobiology "Astrobiology") – life in the universe',
+  '',
+  '',
+  '',
+  'Last paragraph.',
+  '',
+].join('\n');
+
+// Commits markdown as the article of a new subject, through the first-article editor, and
+// returns the repository's name.
+async function commitImportedArticle(page: Page, subject: string, markdown: string): Promise<string> {
+  const repoName = await create_first_article(page, 'user2', subject);
+  await disableGeneratedHooks('user2', repoName);
+  await setMarkdown(page, markdown);
+  await expect(page.locator('#commit-button')).toBeEnabled({timeout: 10000});
+  await fill_article_requirements(page);
+  await page.locator('#commit-button').click();
+  await page.waitForURL(`**/subject/${normalizeSubjectTitle(subject)}/user2**`, {timeout: 30000});
+  return repoName;
+}
+
+// Puts the Visual editor's caret right after text.
+async function caretAfter(page: Page, text: string): Promise<void> {
+  await page.locator('.toastui-editor-ww-container .ProseMirror').click();
+  await page.locator('#toast-editor-container').evaluate((el, t) => {
+    const view = (el as any)._giteaToastEditor.wwEditor.view;
+    let at = -1;
+    view.state.doc.descendants((node: any, pos: number) => {
+      const i = node.isText ? node.text.indexOf(t) : -1;
+      if (at < 0 && i >= 0) at = pos + i + t.length;
+      return at < 0;
+    });
+    if (at < 0) throw new Error(`text not found: ${t}`);
+    view.dispatch(view.state.tr.setSelection(view.state.selection.constructor.create(view.state.doc, at)));
+  }, text);
+}
+
 async function setMarkdown(page: Page, markdown: string): Promise<void> {
   await page.locator('#toast-editor-container').evaluate((el, m) => (el as ToastEditorContainer)._giteaToastEditor.setMarkdown(m), markdown);
 }
@@ -313,58 +366,20 @@ test.describe('Citations and internal links', () => {
   });
 
   test('citing in the Visual editor saves only the reference and its definition (#158)', async ({browser}, workerInfo) => {
-    // what Toast UI's Visual serializer rewrites: list items holding indented code, escaped
-    // brackets and parentheses, two-space list indents, runs of blank lines (the Wikipedia
-    // import of "Outline of natural science")
-    const imported = [
-      'The following [outline](./Outline_\\(list\\) "Outline \\(list\\)") is an overview:',
-      '',
-      '**[Natural science](./Natural_science "Natural science")** – a branch of science. Each of these are natural sciences.',
-      '',
-      '  * Branch of [science](./Outline_of_science "Outline of science").[\\[1\\]](./Outline#cite_note-1)',
-      '  * Physical science \\(organic chemistry, for example\\).',
-      '',
-      '',
-      '',
-      '#### Astronomy',
-      '',
-      '  *     * [Astronomy](./Outline_of_astronomy "Outline of astronomy") – the universe \\(such as galaxies\\). ',
-      '      * [Astrobiology](./Astrobiology "Astrobiology") – life in the universe',
-      '',
-      '',
-      '',
-      'Last paragraph.',
-      '',
-    ].join('\n');
+    const imported = IMPORTED;
     const subject = `e2e-lossless-cite-${workerInfo.workerIndex}-${Date.now()}`;
     const context = await load_logged_in_context(browser, workerInfo, 'user2');
     const page = await context.newPage();
     let repoName = subject;
     try {
-      repoName = await create_first_article(page, 'user2', subject);
-      await disableGeneratedHooks('user2', repoName);
-      await setMarkdown(page, imported);
-      await expect(page.locator('#commit-button')).toBeEnabled({timeout: 10000});
-      await fill_article_requirements(page);
-      await page.locator('#commit-button').click();
-      await page.waitForURL(`**/subject/${normalizeSubjectTitle(subject)}/user2**`, {timeout: 30000});
+      repoName = await commitImportedArticle(page, subject, imported);
       const readme = async () => (await page.request.get(`/api/v1/repos/user2/${repoName}/raw/README.md`)).text();
       expect(await readme()).toBe(imported);
 
       // the Edit tab opens in the Visual editor: cite after "natural sciences."
       await page.goto(`/subject/${normalizeSubjectTitle(subject)}/user2?mode=edit`);
       await expect(page.locator('.toastui-editor-ww-container .ProseMirror')).toBeVisible({timeout: 20000});
-      await page.locator('.toastui-editor-ww-container .ProseMirror').click();
-      await page.locator('#toast-editor-container').evaluate((el) => {
-        const view = (el as any)._giteaToastEditor.wwEditor.view;
-        let at = -1;
-        view.state.doc.descendants((node: any, pos: number) => {
-          const i = node.isText ? node.text.indexOf('natural sciences.') : -1;
-          if (at < 0 && i >= 0) at = pos + i + 'natural sciences.'.length;
-          return at < 0;
-        });
-        view.dispatch(view.state.tr.setSelection(view.state.selection.constructor.create(view.state.doc, at)));
-      });
+      await caretAfter(page, 'natural sciences.');
       await page.locator('.forkana-cite').click();
       const dialog = page.locator('.citation-dialog');
       await dialog.locator('.citation-type-tab', {hasText: 'Other'}).click();
@@ -376,6 +391,41 @@ test.describe('Citations and internal links', () => {
       // byte for byte: the reference after the claim, the definition at the end, nothing else
       await expect.poll(readme, {timeout: 30000})
         .toBe(`${imported.replace('natural sciences.', 'natural sciences.[^1]')}\n[^1]: Wilson, E. O. Consilience, 1998.\n`);
+    } finally {
+      try {
+        await delete_repo(page, workerInfo, 'user2', repoName);
+      } catch {
+        // best effort
+      }
+      await context.close();
+    }
+  });
+
+  test('a word typed in the Visual editor changes only its line (#562)', async ({browser}, workerInfo) => {
+    const subject = `e2e-lossless-word-${workerInfo.workerIndex}-${Date.now()}`;
+    const context = await load_logged_in_context(browser, workerInfo, 'user2');
+    const page = await context.newPage();
+    let repoName = subject;
+    try {
+      repoName = await commitImportedArticle(page, subject, IMPORTED);
+      const readme = async () => (await page.request.get(`/api/v1/repos/user2/${repoName}/raw/README.md`)).text();
+      expect(await readme()).toBe(IMPORTED);
+
+      await page.goto(`/subject/${normalizeSubjectTitle(subject)}/user2?mode=edit`);
+      await expect(page.locator('.toastui-editor-ww-container .ProseMirror')).toBeVisible({timeout: 20000});
+      await caretAfter(page, 'Physical science');
+      await page.keyboard.type(' at large');
+      const expected = IMPORTED.replace('  * Physical science \\(', '  * Physical science at large \\(');
+      expect(expected).not.toBe(IMPORTED);
+      // what the Visual editor saves, as it is
+      await expect.poll(() => markdownOf(page)).toBe(expected);
+      // through the Source editor and back: still only that line
+      await page.locator('.toastui-editor-mode-switch .tab-item', {hasText: 'Source editor'}).click();
+      await page.locator('.toastui-editor-mode-switch .tab-item', {hasText: 'Visual editor'}).click();
+
+      await fill_article_requirements(page);
+      await page.locator('#submit-changes-button').click();
+      await expect.poll(readme, {timeout: 30000}).toBe(expected);
     } finally {
       try {
         await delete_repo(page, workerInfo, 'user2', repoName);

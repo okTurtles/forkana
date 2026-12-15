@@ -170,9 +170,10 @@ describe('inline HTML Toast UI cannot convert, in a paragraph edited in the Visu
   });
 
   // CI review of #471: the fallback to plain text. A widget's placeholder ends at the first
-  // `$$`, so HTML containing `$$` is kept as text rather than be cut short there. As text it
-  // is escaped once its paragraph is edited (visible in Read mode), but never truncated.
-  test('with `$$` in it, it is kept as text: escaped when edited, never cut short', async () => {
+  // `$$`, so HTML containing `$$` is kept as text rather than be cut short there. An edit
+  // next to it in its paragraph leaves its bytes as they are (#562: only the edit goes into
+  // the line), and it is never truncated.
+  test('with `$$` in it, it is kept as text: unchanged by an edit next to it, never cut short', async () => {
     const html = '<?php echo "$$"; ?>';
     const {editor, el} = createEditor(`a ${html} b\n`);
     await flush();
@@ -182,20 +183,20 @@ describe('inline HTML Toast UI cannot convert, in a paragraph edited in the Visu
     typeInVisual(editor, 'x ');
     await flush();
     const saved = editor.getMarkdown();
-    expect(saved.trimEnd()).toBe(`x a \\${html} b`);
+    expect(saved.trimEnd()).toBe(`x a ${html} b`);
     const reopened = createEditor(saved);
     await flush();
     expect(visualText(reopened.el)).toBe(`x a ${html} b`);
   });
 
-  test('without the widget rule, it opens as text, escaped when edited', async () => {
+  test('without the widget rule, it opens as text, unchanged by an edit next to it', async () => {
     const {editor, el} = createEditor('a <!-- c --> b\n', 'wysiwyg', false);
     await flush();
     expect(el.querySelector('.raw-inline-html')).toBeNull();
     expect(visualText(el)).toBe('a <!-- c --> b');
     typeInVisual(editor, 'x ');
     await flush();
-    expect(editor.getMarkdown().trimEnd()).toBe('x a \\<!-- c --> b');
+    expect(editor.getMarkdown().trimEnd()).toBe('x a <!-- c --> b');
   });
 });
 

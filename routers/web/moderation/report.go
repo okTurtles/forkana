@@ -10,6 +10,7 @@ import (
 
 	moderation_model "code.gitea.io/gitea/models/moderation"
 	"code.gitea.io/gitea/modules/json"
+	"code.gitea.io/gitea/modules/log"
 	"code.gitea.io/gitea/modules/markup/markdown"
 	"code.gitea.io/gitea/modules/util"
 	"code.gitea.io/gitea/services/context"
@@ -50,6 +51,16 @@ type ReportResponse struct {
 	Repeated     []string                       `json:"repeated"`
 	Opened       []string                       `json:"opened"`
 	Joined       []string                       `json:"joined"`
+	// Counts are the reader's reports so far, this one included (#540); left out when they
+	// couldn't be counted.
+	Counts *ReportCounts `json:"counts,omitempty"`
+}
+
+// ReportCounts is how many reports (one per reason) the reader has filed, and how many of them
+// a moderator upheld.
+type ReportCounts struct {
+	Filed  int64 `json:"filed"`
+	Upheld int64 `json:"upheld"`
 }
 
 func reasonStrings(reasons []moderation_model.Reason) []string {
@@ -134,6 +145,12 @@ func ReportArticle(ctx *context.Context) {
 	}
 	if result.Submission != nil {
 		resp.SubmissionID = result.Submission.ID
+	}
+	// the confirmation's "Your reports: …" line; the report is filed whatever happens here
+	if filed, upheld, err := moderation_model.CountReportsByReporter(ctx, ctx.Doer.ID); err != nil {
+		log.Error("CountReportsByReporter %d: %v", ctx.Doer.ID, err)
+	} else {
+		resp.Counts = &ReportCounts{Filed: filed, Upheld: upheld}
 	}
 	ctx.JSON(http.StatusOK, resp)
 }

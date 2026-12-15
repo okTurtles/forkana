@@ -36,6 +36,16 @@ describe('normalizeLine', () => {
     expect(normalizeLine('trailing   ')).toBe('trailing');
   });
 
+  test('ignores the indentation of list items, which the serializer rewrites (#562)', () => {
+    expect(normalizeLine('  * item')).toBe(normalizeLine('* item'));
+    expect(normalizeLine('    * nested')).toBe(normalizeLine('  * nested'));
+    expect(normalizeLine('  1. item')).toBe(normalizeLine('1) item'));
+  });
+
+  test('keeps the indentation of other lines: indented code is not fenced code', () => {
+    expect(normalizeLine('    x = 1')).not.toBe(normalizeLine('x = 1'));
+  });
+
   test('treats setext underlines and table delimiter rows as length-insensitive', () => {
     expect(normalizeLine('======')).toBe(normalizeLine('==='));
     expect(normalizeLine('| --- | --- |')).toBe(normalizeLine('| - | - |'));
@@ -49,6 +59,21 @@ describe('normalizeLine', () => {
     expect(normalizeLine('hello world')).not.toBe(normalizeLine('hello worlds'));
     expect(normalizeLine('[a](b)')).not.toBe(normalizeLine('[a](c)'));
   });
+});
+
+test('indented code keeps its own lines when the serializer fences it', () => {
+  const ours = 'Intro text\n\n    x = 1\n    y = 2\n\nOutro\n';
+  const base = 'Intro text\n\n```\nx = 1\ny = 2\n```\n\nOutro\n';
+  const theirs = 'Intro text edited\n\n```\nx = 1\ny = 2\n```\n\nOutro\n';
+  // never the source's indented lines inside the serializer's fence
+  expect(mergeVisualEdit(ours, base, theirs)).toBe(theirs);
+});
+
+test('nothing edited: every line is its source line', () => {
+  const stats: MergeStats = {};
+  expect(mergeVisualEdit('a\n\\*b\n', 'a\n\\*b\n', 'a\n\\*b\n', stats)).toBe('a\n\\*b\n');
+  expect(stats.sourceLines).toEqual([0, 1, 2]);
+  expect(stats.adoptedLines).toEqual([]);
 });
 
 describe('lcsMatches', () => {

@@ -53,6 +53,25 @@ func InsertReport(ctx context.Context, r *Report) error {
 	return db.Insert(ctx, r)
 }
 
+// CountReportsByReporter counts a reader's reports, one per reason reported, and how many of
+// them a moderator upheld: the "Your reports: N filed · M upheld." of the report confirmation
+// (#540). It is one query.
+func CountReportsByReporter(ctx context.Context, reporterID int64) (filed, upheld int64, err error) {
+	if reporterID <= 0 {
+		return 0, 0, nil
+	}
+	var row struct {
+		Filed  int64 `xorm:"filed"`
+		Upheld int64 `xorm:"upheld"`
+	}
+	// (the verdict is a constant of this package, so it is written into the query)
+	_, err = db.GetEngine(ctx).Table("moderation_report").
+		Select("COUNT(*) AS filed, COALESCE(SUM(CASE WHEN verdict = '" + string(VerdictUpheld) + "' THEN 1 ELSE 0 END), 0) AS upheld").
+		Where(builder.Eq{"reporter_id": reporterID}).
+		Get(&row)
+	return row.Filed, row.Upheld, err
+}
+
 // FindReportsBySubmission returns a submission's reports.
 func FindReportsBySubmission(ctx context.Context, submissionID int64) ([]*Report, error) {
 	reports := make([]*Report, 0, 2)
