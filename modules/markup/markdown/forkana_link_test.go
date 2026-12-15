@@ -192,18 +192,16 @@ func TestRender_ForkanaSpecialPagesOnlyInArticles(t *testing.T) {
 // TestRender_InternalLinkParserIsLinear is the regression test of review #1: the parser runs at
 // every "[", and an unbounded scan of each candidate made this line quadratic. It compares the
 // render time of an input with that of an input 4 times longer (4x when linear, 16x when
-// quadratic) rather than using a fixed budget, which CI's race detector makes unreliable; each
-// is the fastest of a few runs, so that one noisy run does not fail the test.
+// quadratic) rather than using a fixed budget, which CI's race detector makes unreliable.
+// Each round times the small input and then the large one, so that a slow spell on a shared
+// runner slows both; the test keeps the lowest ratio of a few rounds, so only a parser that is
+// slow in every round fails it.
 func TestRender_InternalLinkParserIsLinear(t *testing.T) {
 	render := func(input string) time.Duration {
-		fastest := time.Duration(math.MaxInt64)
-		for range 3 {
-			start := time.Now()
-			_, err := markdown.RenderString(markup.NewTestRenderContext(), input)
-			require.NoError(t, err)
-			fastest = min(fastest, time.Since(start))
-		}
-		return fastest
+		start := time.Now()
+		_, err := markdown.RenderString(markup.NewTestRenderContext(), input)
+		require.NoError(t, err)
+		return time.Since(start)
 	}
 	for name, build := range map[string]func(n int) string{
 		"empty destinations": func(n int) string { return strings.Repeat("[a]( ", n) },
@@ -213,8 +211,12 @@ func TestRender_InternalLinkParserIsLinear(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			small, large := build(3000), build(12000)
-			base := max(render(small), 2*time.Millisecond)
-			assert.Less(t, render(large), 10*base)
+			lowest := math.Inf(1)
+			for range 5 {
+				base := max(render(small), 2*time.Millisecond)
+				lowest = min(lowest, float64(render(large))/float64(base))
+			}
+			assert.Less(t, lowest, 10.0, "render time of a 4x longer input, in times the shorter one's")
 		})
 	}
 }
