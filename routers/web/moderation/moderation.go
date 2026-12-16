@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 // Package moderation serves the moderation workspace (/-/moderation): the queue (1.5), and the
-// case review (1.6), which is a placeholder until it lands.
+// case review (1.6).
 package moderation
 
 import (
@@ -120,8 +120,9 @@ func AuditLog(ctx *context.Context)   { section(ctx, "audit", "moderation.audit_
 func Guidelines(ctx *context.Context) { section(ctx, "guidelines", "moderation.guidelines") }
 func Settings(ctx *context.Context)   { section(ctx, "settings", "moderation.settings") }
 
-// Case renders one case (placeholder). It answers 404 for an index that isn't a case of the
-// cases repository.
+// Case renders one case (#521). It answers 404 for an index that isn't a case of the cases
+// repository. ctx.Data["Case"] is a moderation_service.CaseView; its markup is the frontend's
+// (#543). Opening the page changes nothing on the case.
 func Case(ctx *context.Context) {
 	issue, c, err := caseIssueByIndex(ctx, ctx.PathParamInt64("index"))
 	if err != nil {
@@ -132,7 +133,14 @@ func Case(ctx *context.Context) {
 	ctx.Data["CaseIndex"] = issue.Index
 	ctx.Data["ModerationSection"] = "queue"
 
-	// Placeholder for the case review (1.6): the reported passage, highlighted.
+	view, err := moderation_service.BuildCaseView(ctx, ctx.Doer, issue, c)
+	if err != nil {
+		ctx.ServerError("BuildCaseView", err)
+		return
+	}
+	ctx.Data["Case"] = view
+
+	// Until #543's page: the reported passage, highlighted.
 	passage, err := moderation_service.RenderCasePassage(ctx, c)
 	if err != nil {
 		ctx.ServerError("RenderCasePassage", err)

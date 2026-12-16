@@ -1,0 +1,463 @@
+// Copyright 2026 okTurtles Foundation. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+package moderation
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+
+	issues_model "code.gitea.io/gitea/models/issues"
+	moderation_model "code.gitea.io/gitea/models/moderation"
+	repo_model "code.gitea.io/gitea/models/repo"
+	user_model "code.gitea.io/gitea/models/user"
+	"code.gitea.io/gitea/modules/git"
+	"code.gitea.io/gitea/modules/gitrepo"
+	"code.gitea.io/gitea/modules/markup/markdown"
+	"code.gitea.io/gitea/modules/timeutil"
+	"code.gitea.io/gitea/modules/util"
+)
+
+// The owner line's account status (CaseOwner.Status). Suspended and banned come with Story 3.
+const OwnerWarned = "warned"
+
+// CaseRef is another case, by its number in the cases repository.
+type CaseRef struct {
+	Index int64  `json:"index"`
+	Link  string `json:"link"`
+}
+
+// CaseBanners is what the case page's banners need: why the case came back to its moderator,
+// what it waits for, the sources deadline, a reopen, and a return to the queue after
+// [moderation] ASSIGNMENT_TIMEOUT.
+type CaseBanners struct {
+	Attention    string             // a moderation_model.Attention* value, or ""
+	Waiting      string             // moderation_model.WaitingOnOwner or WaitingOnAdmin, or ""
+	DeadlineUnix timeutil.TimeStamp // the Request sources deadline; 0 if none
+	Reopened     bool               // reopened after its last decision
+	ReopenReason string             // the reopening moderator's reason, from the audit log
+	// ReturnedAfterTimeout: nobody holds the case, and the last change of holder was the return
+	// after ASSIGNMENT_TIMEOUT ("Returned to the queue after 48 hours").
+	ReturnedAfterTimeout bool
+}
+
+// CaseOwner is the owner line: whose article the case is about (or, for a user case, the user)
+// and a short summary of their record.
+type CaseOwner struct {
+	User             *user_model.User // the ghost user when the account was deleted
+	Status           string           // OwnerWarned, or ""
+	UpheldViolations int64
+	ActiveWarnings   int64
+	// Two markers for an article with earlier cases, for the page to choose from (#543's
+	// Plan A and Plan B). Both are false and 0 for a case that isn't about an article.
+	RemovedBefore bool  // an earlier case on the article removed something, not overturned
+	EarlierCases  int64 // the article's other closed cases, merged ones left out
+}
+
+// CaseSwitcher is the article's open cases, for "Case 1 of 3 on this article". Opening one
+// is a plain link: it doesn't assign the case.
+type CaseSwitcher struct {
+	Position int         // this case's place in Cases, from 1; 0 when it is closed
+	Cases    []*QueueRow // oldest first, this case included while it is open
+}
+
+// CaseSection is the reported part of the article as it was reported ("As reported") and the
+// changes made to it since.
+type CaseSection struct {
+	Part      QueuePart
+	CommitSHA string     // the revision the case was reported on
+	HeadSHA   string     // the article's default branch now
+	Lines     []CaseLine // the part at CommitSHA, with the README's line numbers
+	Changes   []DiffHunk // CommitSHA → HeadSHA, for the part only
+	// NotInReported: the part isn't in the reported revision (Change part moved the case onto a
+	// heading added since): Lines is empty and Changes shows the part as added.
+	NotInReported bool
+	// SectionGone: the part isn't in the article now (its heading was removed or renamed):
+	// Changes shows the part as removed. The case isn't moved; that is Change part's job.
+	SectionGone bool
+	Unchanged   bool
+}
+
+// CaseReport is one reporter's report on the case ("Show who and why").
+type CaseReport struct {
+	Reporter    *user_model.User // the ghost user when the account was deleted
+	Explanation string           // the reporter's text: shown as plain text, never as Markdown
+	CreatedUnix timeutil.TimeStamp
+	CommitSHA   string                        // the revision the reporter saw; "" for a whole-article report
+	Anchor      moderation_model.AnchorStatus // what the report points at
+	Range       string                        // "start-end" of an exact passage, else ""
+	Quote       string                        // the passage's text; a quote-only one is the reporter's
+	Verdict     moderation_model.Verdict
+	OnHold      bool // Story 2.7: listed, but not counted in Reporters
+}
+
+// CaseReports is "Reported by N users" and who they are.
+type CaseReports struct {
+	Reporters int64 // distinct reporters, reports on hold left out
+	// Withheld: the case is about the doer's article, or the doer. Reporters stay anonymous to
+	// the author, a moderator included, so Items is empty and only the count is given.
+	Withheld bool
+	Items    []*CaseReport // oldest first
+}
+
+// CaseView is the case page's data (#521). Building it changes nothing: viewing a case doesn't
+// clear its attention or restart its assignment timer.
+type CaseView struct {
+	Row        *QueueRow // the header: article, part, reason, High, status, assignee, CanAct…
+	OpenedUnix timeutil.TimeStamp
+	IsClosed   bool
+	MergedInto *CaseRef // set when the case closed by being merged into another
+	Banners    CaseBanners
+	Owner      *CaseOwner // nil for a case about neither an article nor a user
+	Switcher   CaseSwitcher
+	// Section is nil when the article, its README or the reported revision can't be read;
+	// ReportedMissing then says the reported revision is gone while the article isn't.
+	Section         *CaseSection
+	ReportedMissing bool
+	Reports         CaseReports
+	Parts           []ArticlePart // Change part's choices: the article's parts now
+	CanChangePart   bool
+}
+
+// BuildCaseView gathers the case page's data for a moderator. It runs the same queries whatever
+// the number of reports or open cases on the article, plus two reads of the README (the
+// reported revision and the current one).
+func BuildCaseView(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, c *moderation_model.Case) (*CaseView, error) {
+	view := &CaseView{OpenedUnix: issue.CreatedUnix, IsClosed: issue.IsClosed}
+	if err := caseRowAndSwitcher(ctx, doer, issue, c, view); err != nil {
+		return nil, err
+	}
+
+	audit, err := moderation_model.FindAuditByCase(ctx, c.IssueID)
+	if err != nil {
+		return nil, fmt.Errorf("find case audit: %w", err)
+	}
+	view.Banners = caseBanners(issue, c, view.Row, audit)
+	if c.MergedIntoIssueID > 0 {
+		into, err := issues_model.GetIssueByID(ctx, c.MergedIntoIssueID)
+		if err != nil && !issues_model.IsErrIssueNotExist(err) {
+			return nil, fmt.Errorf("get merged-into case: %w", err)
+		} else if err == nil {
+			view.MergedInto = &CaseRef{Index: into.Index, Link: CaseLink(into.Index)}
+		}
+	}
+
+	if view.Owner, err = caseOwner(ctx, issue, c, view.Row); err != nil {
+		return nil, err
+	}
+
+	subs, err := moderation_model.FindSubmissionsByCase(ctx, c.IssueID)
+	if err != nil {
+		return nil, fmt.Errorf("find case submissions: %w", err)
+	}
+	if view.Reports, err = caseReports(ctx, doer, c, view.Row, subs); err != nil {
+		return nil, err
+	}
+	if view.Row.Article != nil {
+		if err := fillCaseSection(ctx, c, view.Row.Article.Repo, subs, view); err != nil {
+			return nil, err
+		}
+	}
+	view.CanChangePart = !issue.IsClosed && view.Row.CanAct && view.Row.Article != nil && len(view.Parts) > 0
+	return view, nil
+}
+
+// caseRowAndSwitcher builds the header's row and the switcher's rows in one queueRows call: the
+// case and the other open cases on its article.
+func caseRowAndSwitcher(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, c *moderation_model.Case, view *CaseView) error {
+	var open []*moderation_model.Case
+	if c.TargetRepoID > 0 {
+		var err error
+		if open, err = moderation_model.FindOpenCasesByTargetRepo(ctx, c.TargetRepoID); err != nil {
+			return fmt.Errorf("find the article's open cases: %w", err)
+		}
+	}
+	ids := make([]int64, 0, len(open)+1)
+	for _, o := range open {
+		ids = append(ids, o.IssueID)
+	}
+	isOpenHere := false
+	for _, id := range ids {
+		isOpenHere = isOpenHere || id == issue.ID
+	}
+	if !isOpenHere {
+		ids = append(ids, issue.ID)
+	}
+	issues, err := issues_model.GetIssuesByIDs(ctx, ids, true)
+	if err != nil {
+		return fmt.Errorf("get the article's case issues: %w", err)
+	}
+	rows, err := queueRows(ctx, doer, issues)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if row.Index == issue.Index {
+			view.Row = row
+		}
+		if !row.IsClosed {
+			view.Switcher.Cases = append(view.Switcher.Cases, row)
+			if row.Index == issue.Index {
+				view.Switcher.Position = len(view.Switcher.Cases)
+			}
+		}
+	}
+	if view.Row == nil {
+		return fmt.Errorf("case issue %d has no row", issue.ID)
+	}
+	return nil
+}
+
+// caseBanners reads the banners from the case and its audit log (oldest entry first).
+func caseBanners(issue *issues_model.Issue, c *moderation_model.Case, row *QueueRow, audit []*moderation_model.Audit) CaseBanners {
+	b := CaseBanners{Attention: c.Attention, DeadlineUnix: issue.DeadlineUnix}
+	switch {
+	case c.NeedsAdmin || c.WaitingOn == moderation_model.WaitingOnAdmin:
+		b.Waiting = moderation_model.WaitingOnAdmin
+	case c.WaitingOn == moderation_model.WaitingOnOwner:
+		b.Waiting = moderation_model.WaitingOnOwner
+	}
+	if issue.IsClosed {
+		b.Attention, b.Waiting = "", ""
+	}
+	b.Reopened = !issue.IsClosed && c.IsReexamining()
+	for i := len(audit) - 1; i >= 0; i-- {
+		if audit[i].Action == moderation_model.AuditReopened {
+			b.ReopenReason = audit[i].Summary
+			break
+		}
+	}
+	if !b.Reopened {
+		b.ReopenReason = ""
+	}
+	// the last change of holder: a take, an assignment or a return
+	for i := len(audit) - 1; i >= 0 && row.Assignee == nil && !issue.IsClosed; i-- {
+		switch audit[i].Action {
+		case moderation_model.AuditTaken, moderation_model.AuditAssigned:
+			return b
+		case moderation_model.AuditReturnedToQueue:
+			b.ReturnedAfterTimeout = audit[i].Summary == "timeout"
+			return b
+		}
+	}
+	return b
+}
+
+// caseOwner is the owner line: the article's owner, or the user a user case is about.
+func caseOwner(ctx context.Context, issue *issues_model.Issue, c *moderation_model.Case, row *QueueRow) (*CaseOwner, error) {
+	owner := &CaseOwner{}
+	switch {
+	case row.Article != nil:
+		owner.User = row.Article.Owner
+	case c.TargetUserID > 0:
+		u, err := user_model.GetUserByID(ctx, c.TargetUserID)
+		if user_model.IsErrUserNotExist(err) {
+			u = user_model.NewGhostUser()
+		} else if err != nil {
+			return nil, fmt.Errorf("get the case's user: %w", err)
+		}
+		owner.User = u
+	default:
+		return nil, nil
+	}
+	if owner.User.ID > 0 {
+		var err error
+		if owner.ActiveWarnings, err = moderation_model.CountActiveWarnings(ctx, owner.User.ID, timeutil.TimeStampNow()); err != nil {
+			return nil, fmt.Errorf("count active warnings: %w", err)
+		}
+		if owner.UpheldViolations, err = moderation_model.CountUpheldViolations(ctx, owner.User.ID); err != nil {
+			return nil, fmt.Errorf("count upheld violations: %w", err)
+		}
+		if owner.ActiveWarnings > 0 {
+			owner.Status = OwnerWarned
+		}
+	}
+	if row.Article != nil {
+		var err error
+		if owner.RemovedBefore, err = moderation_model.HasPriorRemoval(ctx, c.TargetRepoID); err != nil {
+			return nil, fmt.Errorf("check earlier removals: %w", err)
+		}
+		if owner.EarlierCases, err = moderation_model.CountEarlierCases(ctx, c.TargetRepoID, issue.ID); err != nil {
+			return nil, fmt.Errorf("count earlier cases: %w", err)
+		}
+	}
+	return owner, nil
+}
+
+// isOwnTarget reports whether the case is about the doer's article or the doer: then the
+// reporters are withheld from them. A case the doer only reported isn't.
+func isOwnTarget(doer *user_model.User, c *moderation_model.Case, row *QueueRow) bool {
+	if c.TargetUserID == doer.ID {
+		return true
+	}
+	return row.Article != nil && row.Article.Repo.OwnerID == doer.ID
+}
+
+// caseReports lists the case's reports, with their reporters, explanations and passages.
+func caseReports(ctx context.Context, doer *user_model.User, c *moderation_model.Case, row *QueueRow, subs []*moderation_model.Submission) (CaseReports, error) {
+	out := CaseReports{Reporters: row.Reporters, Withheld: isOwnTarget(doer, c, row)}
+	if out.Withheld {
+		return out, nil
+	}
+	reports, err := moderation_model.FindReportsByCase(ctx, c.IssueID)
+	if err != nil {
+		return out, fmt.Errorf("find case reports: %w", err)
+	}
+	if len(reports) == 0 {
+		return out, nil
+	}
+	issueIDs := make([]int64, len(reports))
+	userIDs := make([]int64, 0, len(reports))
+	for i, r := range reports {
+		issueIDs[i] = r.IssueID
+		userIDs = append(userIDs, r.ReporterID)
+	}
+	// a report's explanation is its reason issue's content
+	reasonIssues, err := issues_model.GetIssuesByIDs(ctx, issueIDs)
+	if err != nil {
+		return out, fmt.Errorf("get report issues: %w", err)
+	}
+	explanations := make(map[int64]string, len(reasonIssues))
+	for _, ri := range reasonIssues {
+		explanations[ri.ID] = ri.Content
+	}
+	users, err := user_model.GetUsersMapByIDs(ctx, userIDs)
+	if err != nil {
+		return out, fmt.Errorf("load reporters: %w", err)
+	}
+	subByID := make(map[int64]*moderation_model.Submission, len(subs))
+	for _, s := range subs {
+		subByID[s.ID] = s
+	}
+	out.Items = make([]*CaseReport, 0, len(reports))
+	for _, r := range reports {
+		item := &CaseReport{
+			Reporter:    users[r.ReporterID],
+			Explanation: explanations[r.IssueID],
+			CreatedUnix: r.CreatedUnix,
+			Verdict:     r.Verdict,
+			OnHold:      r.OnHold,
+		}
+		if item.Reporter == nil {
+			item.Reporter = user_model.NewGhostUser()
+		}
+		if s := subByID[r.SubmissionID]; s != nil {
+			item.CommitSHA, item.Anchor, item.Quote = s.CommitSHA, s.AnchorStatus, s.Quote
+			if s.AnchorStatus == moderation_model.AnchorExact {
+				item.Range = strconv.FormatInt(s.SourceStart, 10) + "-" + strconv.FormatInt(s.SourceEnd, 10)
+			}
+		}
+		out.Items = append(out.Items, item)
+	}
+	return out, nil
+}
+
+// reportedCommit returns the revision a case was reported on: the commit of the submission that
+// opened it, else the first one with a commit. A whole-article report carries none: then it is
+// the last commit of the default branch before the case's first report (zero when the
+// branch has none that old).
+func reportedCommit(ctx context.Context, c *moderation_model.Case, subs []*moderation_model.Submission, head *git.Commit) (string, error) {
+	firsts, err := moderation_model.FirstReportSubmissionIDs(ctx, []int64{c.IssueID})
+	if err != nil {
+		return "", fmt.Errorf("find the case's first report: %w", err)
+	}
+	for _, s := range subs {
+		if s.ID == firsts[c.IssueID] && s.CommitSHA != "" {
+			return s.CommitSHA, nil
+		}
+	}
+	for _, s := range subs {
+		if s.CommitSHA != "" {
+			return s.CommitSHA, nil
+		}
+	}
+	if len(subs) == 0 {
+		return head.ID.String(), nil
+	}
+	before, err := head.SearchCommits(git.SearchCommitsOptions{Before: "@" + strconv.FormatInt(int64(subs[0].CreatedUnix), 10)})
+	if err != nil {
+		return "", fmt.Errorf("find the article's revision at the first report: %w", err)
+	}
+	if len(before) == 0 {
+		return "", nil
+	}
+	return before[0].ID.String(), nil
+}
+
+// readArticleRevision reads the README at a commit of the article. ok is false when the
+// commit or its README is gone (removed history, a README too large to read).
+func readArticleRevision(gitRepo *git.Repository, sha string) (raw []byte, ok bool, err error) {
+	if sha == "" {
+		return nil, false, nil
+	}
+	commit, err := gitRepo.GetCommit(sha)
+	if errors.Is(err, util.ErrNotExist) {
+		return nil, false, nil
+	} else if err != nil {
+		return nil, false, fmt.Errorf("get commit %s: %w", sha, err)
+	}
+	raw, _, err = readArticleOf(commit)
+	if errors.Is(err, ErrInvalidReport) {
+		return nil, false, nil
+	}
+	return raw, err == nil, err
+}
+
+// fillCaseSection fills the reported part as reported, its changes since, and Change part's
+// choices. An article without a README or a default branch leaves them empty.
+func fillCaseSection(ctx context.Context, c *moderation_model.Case, repo *repo_model.Repository, subs []*moderation_model.Submission, view *CaseView) error {
+	gitRepo, err := gitrepo.OpenRepository(ctx, repo)
+	if err != nil {
+		return fmt.Errorf("open the article's repository: %w", err)
+	}
+	defer gitRepo.Close()
+	head, err := gitRepo.GetBranchCommit(repo.DefaultBranch)
+	if errors.Is(err, util.ErrNotExist) {
+		return nil // an empty article: nothing to show
+	} else if err != nil {
+		return fmt.Errorf("get the article's %s: %w", repo.DefaultBranch, err)
+	}
+	headRaw, headOK, err := readArticleRevision(gitRepo, head.ID.String())
+	if err != nil {
+		return err
+	}
+
+	sha, err := reportedCommit(ctx, c, subs, head)
+	if err != nil {
+		return err
+	}
+	reportedRaw, reportedOK, err := readArticleRevision(gitRepo, sha)
+	if err != nil {
+		return err
+	}
+	var headLines *articleLines
+	if headOK {
+		headBlocks := markdown.SourceBlocks(ctx, headRaw)
+		headLines = newArticleLines(headRaw, headBlocks)
+		view.Parts = ArticleParts(headBlocks)
+	}
+	if !reportedOK {
+		view.ReportedMissing = true
+		return nil
+	}
+
+	section := &CaseSection{Part: view.Row.Part, CommitSHA: sha, HeadSHA: head.ID.String()}
+	before, inReported := newArticleLines(reportedRaw, markdown.SourceBlocks(ctx, reportedRaw)).part(c.SectionAnchor)
+	section.NotInReported = !inReported
+	section.Lines = before
+	if section.Lines == nil {
+		section.Lines = []CaseLine{}
+	}
+	var after []CaseLine
+	inHead := false
+	if headLines != nil {
+		after, inHead = headLines.part(c.SectionAnchor)
+	}
+	section.SectionGone = !inHead
+	section.Changes = lineDiff(before, after, diffContext)
+	section.Unchanged = inReported && inHead && len(section.Changes) == 0
+	view.Section = section
+	return nil
+}
