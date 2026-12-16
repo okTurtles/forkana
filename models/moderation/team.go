@@ -22,14 +22,7 @@ func IsModeratorsTeamMember(ctx context.Context, userID int64) (bool, error) {
 		return false, nil
 	}
 	return db.GetEngine(ctx).Table("team_user").
-		Join("INNER", "team", "team.id = team_user.team_id").
-		Join("INNER", "`user`", "`user`.id = team.org_id").
-		Where(builder.Eq{
-			"team_user.uid":     userID,
-			"team.lower_name":   strings.ToLower(setting.Moderation.Team),
-			"`user`.lower_name": strings.ToLower(setting.Moderation.Org),
-			"`user`.type":       user_model.UserTypeOrganization,
-		}).
+		Where(builder.Eq{"team_user.uid": userID}.And(builder.In("team_user.uid", moderatorsTeamMembersCond()))).
 		Exist()
 }
 

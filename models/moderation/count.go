@@ -12,6 +12,14 @@ import (
 	"xorm.io/builder"
 )
 
+// caseIssueIDsCond selects the issues with the moderation org's type/case label: the cases, as
+// opposed to the reason issues of the same repository.
+func caseIssueIDsCond() *builder.Builder {
+	return builder.Select("issue_label.issue_id").From("issue_label").
+		InnerJoin("label", "label.id = issue_label.label_id").
+		Where(builder.Eq{"label.name": LabelTypeCase}.And(builder.In("label.org_id", repo_model.ModerationOrgIDCond())))
+}
+
 // CountOpenAssignedCases counts the open cases (type/case issues of the cases repository)
 // assigned to the user: the badge beside the account menu's Moderation entry. It is one query,
 // because the account menu is on every page. Subqueries rather than joins, so that an issue
@@ -26,9 +34,7 @@ func CountOpenAssignedCases(ctx context.Context, userID int64) (int64, error) {
 		And(builder.In("issue.repo_id", repo_model.ModerationCasesRepoIDCond())).
 		And(builder.In("issue.id", builder.Select("issue_id").From("issue_assignees").
 			Where(builder.Eq{"assignee_id": userID}))).
-		And(builder.In("issue.id", builder.Select("issue_label.issue_id").From("issue_label").
-			InnerJoin("label", "label.id = issue_label.label_id").
-			Where(builder.Eq{"label.name": LabelTypeCase}.And(builder.In("label.org_id", repo_model.ModerationOrgIDCond()))))).
+		And(builder.In("issue.id", caseIssueIDsCond())).
 		Count()
 }
 
@@ -49,9 +55,7 @@ func CountOpenAssignedCasesByUsers(ctx context.Context, userIDs []int64) (map[in
 		Where(builder.In("issue_assignees.assignee_id", userIDs)).
 		And(builder.Eq{"issue.is_closed": false, "issue.is_pull": false}).
 		And(builder.In("issue.repo_id", repo_model.ModerationCasesRepoIDCond())).
-		And(builder.In("issue.id", builder.Select("issue_label.issue_id").From("issue_label").
-			InnerJoin("label", "label.id = issue_label.label_id").
-			Where(builder.Eq{"label.name": LabelTypeCase}.And(builder.In("label.org_id", repo_model.ModerationOrgIDCond()))))).
+		And(builder.In("issue.id", caseIssueIDsCond())).
 		GroupBy("issue_assignees.assignee_id").
 		Find(&rows); err != nil {
 		return nil, err

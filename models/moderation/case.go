@@ -228,11 +228,7 @@ func CountUpheldViolations(ctx context.Context, userID int64) (int64, error) {
 			"moderation_case.decision": DecisionRemoved,
 			"issue.is_closed":          true,
 		}.And(builder.Neq{"moderation_case.resolution": ResolutionOverturned}).
-			And(builder.Or(
-				builder.In("moderation_case.target_repo_id",
-					builder.Select("repository.id").From("repository").Where(builder.Eq{"repository.owner_id": userID})),
-				builder.Eq{"moderation_case.target_user_id": userID},
-			))).
+			And(aboutUserCond(userID))).
 		Count()
 }
 
