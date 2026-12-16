@@ -98,15 +98,8 @@ func ChangeCasePart(ctx context.Context, doer *user_model.User, caseIssueID int6
 		if issue.IsClosed {
 			return ErrCaseClosed
 		}
-		if c.NeedsAdmin && !doer.IsAdmin {
-			return ErrCannotAct
-		}
-		own, err := moderation_model.OwnCaseIssueIDs(ctx, doer.ID, []int64{c.IssueID})
-		if err != nil {
+		if err := checkCanAct(ctx, doer, c); err != nil {
 			return err
-		}
-		if own.Contains(c.IssueID) {
-			return ErrCannotAct
 		}
 		if c.SectionAnchor == section {
 			result = &ChangePartResult{Case: c}
@@ -238,6 +231,24 @@ func mergeCase(ctx context.Context, doer *user_model.User, role moderation_model
 		return fmt.Errorf("insert audit entry: %w", err)
 	}
 	*result = &ChangePartResult{Case: into, Merged: true}
+	return nil
+}
+
+// checkCanAct refuses with ErrCannotAct an action on a case the doer can't act on: their own
+// (about their article or them, or reported by them: they mustn't steer its review), or an
+// escalated one for a moderator who isn't a site admin. The queue's CanAct, under the case's
+// lock.
+func checkCanAct(ctx context.Context, doer *user_model.User, c *moderation_model.Case) error {
+	if c.NeedsAdmin && !doer.IsAdmin {
+		return ErrCannotAct
+	}
+	own, err := moderation_model.OwnCaseIssueIDs(ctx, doer.ID, []int64{c.IssueID})
+	if err != nil {
+		return err
+	}
+	if own.Contains(c.IssueID) {
+		return ErrCannotAct
+	}
 	return nil
 }
 

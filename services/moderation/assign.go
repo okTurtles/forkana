@@ -341,9 +341,13 @@ type AssignToResult struct {
 }
 
 // AssignTo gives a case to a moderator, or to nobody with assigneeID 0 (Assign to…, #543),
-// whoever holds it now. Any moderator can do it; the audit log records who did it and who held
-// the case before. The checks are the new holder's: they are a moderator, the case isn't their
-// own, an escalated case only goes to a site admin, and their limit. The new holder gets a full assignment timer. Like
+// whoever holds it now. The doer must be able to act on the case, as for Change part
+// (checkCanAct): a moderator doesn't choose who reviews their own case, and only a site admin
+// moves an escalated one. Two moves are left to everyone, as Assign to me and Unassign me
+// leave them: giving the case to oneself (Assign to me's checks), and its holder giving it
+// back. Then the new holder's checks: they are a moderator, the case isn't their own, an
+// escalated case only goes to a site admin, and their limit. The audit log records who did it
+// and who held the case before. The new holder gets a full assignment timer. Like
 // Assign to me, it sends no notification; the timeline gets the assignment comments.
 func AssignTo(ctx context.Context, doer *user_model.User, caseIssueID, assigneeID int64) (*AssignToResult, error) {
 	if err := requireModerator(ctx, doer); err != nil {
@@ -392,6 +396,13 @@ func AssignTo(ctx context.Context, doer *user_model.User, caseIssueID, assigneeI
 		}
 		if target == nil && len(previous) == 0 {
 			return nil // already unassigned
+		}
+		toSelf := target != nil && target.ID == doer.ID
+		givesBack := target == nil && slices.ContainsFunc(previous, func(u *user_model.User) bool { return u.ID == doer.ID })
+		if !toSelf && !givesBack {
+			if err := checkCanAct(ctx, doer, c); err != nil {
+				return err
+			}
 		}
 		if target != nil {
 			if slices.ContainsFunc(previous, func(u *user_model.User) bool { return u.ID == target.ID }) {

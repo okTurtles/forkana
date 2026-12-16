@@ -106,6 +106,8 @@ func TestAssignTo(t *testing.T) {
 		_, err = AssignTo(ctx, m, c["held"].ID, o.ID)
 		assert.ErrorIs(t, err, ErrAlreadyAssigned)
 		_, err = AssignTo(ctx, m, c["esc"].ID, o.ID)
+		assert.ErrorIs(t, err, ErrCannotAct, "only a site admin moves an escalated case")
+		_, err = AssignTo(ctx, admin, c["esc"].ID, o.ID)
 		assert.ErrorIs(t, err, ErrTargetNotAdmin)
 		_, err = AssignTo(ctx, m, c["esc"].ID, m.ID)
 		assert.ErrorIs(t, err, ErrEscalated, "to oneself: Assign to me's error")
@@ -116,9 +118,21 @@ func TestAssignTo(t *testing.T) {
 		_, err = AssignTo(ctx, &user_model.User{ID: 2, IsActive: true}, c["free"].ID, o.ID)
 		assert.Error(t, err, "only moderators")
 
-		res, err := AssignTo(ctx, m, c["esc"].ID, admin.ID)
+		res, err := AssignTo(ctx, admin, c["esc"].ID, admin.ID)
 		require.NoError(t, err)
 		assert.Equal(t, admin.ID, res.Assignee.ID, "an escalated case can go to a site admin")
+		_, err = AssignTo(ctx, m, c["esc"].ID, 0)
+		assert.ErrorIs(t, err, ErrCannotAct, "a moderator can't take it off the admin")
+
+		// the article's owner doesn't choose who reviews it, nor sends it back
+		_, err = AssignTo(ctx, o, c["oArticle"].ID, m.ID)
+		assert.ErrorIs(t, err, ErrCannotAct)
+		_, err = AssignTo(ctx, m, c["oArticle"].ID, m.ID)
+		require.NoError(t, err)
+		_, err = AssignTo(ctx, o, c["oArticle"].ID, 0)
+		assert.ErrorIs(t, err, ErrCannotAct)
+		_, err = AssignTo(ctx, m, c["oArticle"].ID, 0)
+		require.NoError(t, err, "its holder can always give it back")
 
 		// o holds "held"; at the limit of 3 they can't be given more
 		more := createQueueCases(t, f.casesRepo, []queueCase{
