@@ -57,6 +57,7 @@ func TestAssignTo(t *testing.T) {
 		assert.GreaterOrEqual(t, getCase(t, id).AssignedUnix, first.AssignedUnix, "restarted, not the 1 set above")
 		assert.Equal(t, 3, comments(t, id), "o removed, m added")
 		assert.Equal(t, moderation_model.ActorAdmin, auditOf(t, id)[1].ActorRole)
+		assert.Equal(t, "to:4 from:5", auditOf(t, id)[1].Summary, "who held it before")
 
 		// back to the queue, from whoever holds it
 		res, err = AssignTo(ctx, o, id, 0)
@@ -67,7 +68,7 @@ func TestAssignTo(t *testing.T) {
 		assert.Zero(t, getCase(t, id).AssignedUnix)
 		last := auditOf(t, id)[2]
 		assert.Equal(t, moderation_model.AuditReturnedToQueue, last.Action)
-		assert.Equal(t, "released", last.Summary)
+		assert.Equal(t, "from:4", last.Summary, "taken off m by o")
 
 		// unassigning an unassigned case changes nothing
 		res, err = AssignTo(ctx, o, id, 0)
@@ -79,6 +80,12 @@ func TestAssignTo(t *testing.T) {
 		_, err = AssignTo(ctx, o, id, o.ID)
 		require.NoError(t, err)
 		assert.Equal(t, moderation_model.AuditTaken, auditOf(t, id)[3].Action)
+		assert.Empty(t, auditOf(t, id)[3].Summary, "nobody held it")
+
+		// the holder gives it back: as Unassign me
+		_, err = AssignTo(ctx, o, id, 0)
+		require.NoError(t, err)
+		assert.Equal(t, moderation_model.AuditSummaryReleased, auditOf(t, id)[4].Summary)
 
 		assert.Zero(t, unittest.GetCount(t, &activities_model.Notification{IssueID: id}), "no stock notification")
 	})
@@ -159,7 +166,7 @@ func TestAssignTo(t *testing.T) {
 			require.Contains(t, byID, u.ID)
 		}
 		assert.NotContains(t, byID, int64(2), "not a moderator")
-		assert.EqualValues(t, 3, byID[o.ID].Mine)
+		assert.Equal(t, 3, byID[o.ID].Mine)
 		assert.True(t, byID[o.ID].AtLimit)
 		assert.False(t, byID[m.ID].AtLimit)
 	})

@@ -95,23 +95,34 @@ type AssignResponse struct {
 	RoomLeft int         `json:"room_left"`
 }
 
+// answerError answers an error of the moderation actions (take, assign, unassign, Assign to…,
+// Change part): a refusal is a 409 with its code, a field the service found invalid is a 422
+// with invalidCode, a missing case is a 404, anything else a server error.
+func answerError(ctx *context.Context, name string, err error, invalidCode string) {
+	if code := refusalCode(err); code != "" {
+		refuse(ctx, http.StatusConflict, code)
+		return
+	}
+	// ErrPermissionDenied: the doer stopped being a moderator after RequireModerator let
+	// them through. A 404, as RequireModerator answers.
+	if isNotExist(err) || errors.Is(err, util.ErrPermissionDenied) {
+		ctx.JSONErrorNotFound()
+		return
+	}
+	if errors.Is(err, moderation_service.ErrNotModerator) {
+		refuse(ctx, http.StatusUnprocessableEntity, codeNotModerator)
+		return
+	}
+	if errors.Is(err, util.ErrInvalidArgument) {
+		refuse(ctx, http.StatusUnprocessableEntity, invalidCode)
+		return
+	}
+	ctx.ServerError(name, err)
+}
+
 func answerAssign(ctx *context.Context, name string, result *moderation_service.AssignResult, err error) {
 	if err != nil {
-		if code := refusalCode(err); code != "" {
-			refuse(ctx, http.StatusConflict, code)
-			return
-		}
-		// ErrPermissionDenied: the doer stopped being a moderator after RequireModerator let
-		// them through. A 404, as RequireModerator answers.
-		if isNotExist(err) || errors.Is(err, util.ErrPermissionDenied) {
-			ctx.JSONErrorNotFound()
-			return
-		}
-		if errors.Is(err, util.ErrInvalidArgument) {
-			refuse(ctx, http.StatusUnprocessableEntity, codeBadCount)
-			return
-		}
-		ctx.ServerError(name, err)
+		answerError(ctx, name, err, codeBadCount)
 		return
 	}
 	resp := AssignResponse{Taken: make([]TakenCase, 0, len(result.Taken)), Mine: result.Mine, RoomLeft: result.RoomLeft}
@@ -172,53 +183,51 @@ func UnassignMe(ctx *context.Context) {
 	answerAssign(ctx, "UnassignMe", result, err)
 }
 
-// AssignedUser is a moderator in the Assign to… answers.
-type AssignedUser struct {
+// UserRef is a moderator in the Assign to… answers and the moderator list.
+type UserRef struct {
 	ID     int64  `json:"id"`
 	Name   string `json:"name"`
 	Avatar string `json:"avatar"`
 }
 
-func assignedUser(ctx *context.Context, u *user_model.User) *AssignedUser {
+func userRef(ctx *context.Context, u *user_model.User) *UserRef {
 	if u == nil {
 		return nil
 	}
-	return &AssignedUser{ID: u.ID, Name: u.Name, Avatar: u.AvatarLink(ctx)}
+	return &UserRef{ID: u.ID, Name: u.Name, Avatar: u.AvatarLink(ctx)}
 }
 
 // AssignToResponse is Assign to…'s answer: who holds the case now and who held it before
 // (Undo is Assign to… back to them), and the doer's counts.
 type AssignToResponse struct {
-	Assignee         *AssignedUser `json:"assignee"`
-	PreviousAssignee *AssignedUser `json:"previous_assignee"`
-	Mine             int           `json:"mine"`
-	RoomLeft         int           `json:"room_left"`
+	Assignee         *UserRef `json:"assignee"`
+	PreviousAssignee *UserRef `json:"previous_assignee"`
+	Mine             int      `json:"mine"`
+	RoomLeft         int      `json:"room_left"`
 }
 
 // AssignTo gives a case to a moderator, or to nobody with assignee 0, whoever holds it now
 // (POST /-/moderation/cases/{index}/assign-to, field assignee: a user id).
 func AssignTo(ctx *context.Context) {
+	// a malformed id is a client's bug, not a choice of moderator: a plain 400
 	assigneeID, err := strconv.ParseInt(ctx.FormString("assignee"), 10, 64)
 	if err != nil || assigneeID < 0 {
-		refuse(ctx, http.StatusUnprocessableEntity, codeNotModerator)
+		ctx.JSONError("assignee must be a user id, or 0 for Unassigned")
 		return
 	}
 	issue, _, err := caseIssueByIndex(ctx, ctx.PathParamInt64("index"))
 	if err != nil {
-		answerAssign(ctx, "AssignTo", nil, err)
+		answerError(ctx, "caseIssueByIndex", err, codeNotModerator)
 		return
 	}
 	result, err := moderation_service.AssignTo(ctx, ctx.Doer, issue.ID, assigneeID)
-	if errors.Is(err, moderation_service.ErrNotModerator) {
-		refuse(ctx, http.StatusUnprocessableEntity, codeNotModerator)
-		return
-	} else if err != nil {
-		answerAssign(ctx, "AssignTo", nil, err)
+	if err != nil {
+		answerError(ctx, "AssignTo", err, codeNotModerator)
 		return
 	}
 	ctx.JSON(http.StatusOK, AssignToResponse{
-		Assignee:         assignedUser(ctx, result.Assignee),
-		PreviousAssignee: assignedUser(ctx, result.Previous),
+		Assignee:         userRef(ctx, result.Assignee),
+		PreviousAssignee: userRef(ctx, result.Previous),
 		Mine:             result.Mine,
 		RoomLeft:         result.RoomLeft,
 	})
@@ -226,10 +235,10 @@ func AssignTo(ctx *context.Context) {
 
 // ModeratorEntry is one moderator of the Assign to… picker.
 type ModeratorEntry struct {
-	AssignedUser
-	Mine    int64 `json:"mine"`
-	AtLimit bool  `json:"at_limit"`
-	IsAdmin bool  `json:"is_admin"`
+	UserRef
+	Mine    int  `json:"mine"`
+	AtLimit bool `json:"at_limit"`
+	IsAdmin bool `json:"is_admin"`
 }
 
 // Moderators lists the moderators a case can be given to, for the Assign to… picker
@@ -242,7 +251,7 @@ func Moderators(ctx *context.Context) {
 	}
 	out := make([]ModeratorEntry, len(choices))
 	for i, m := range choices {
-		out[i] = ModeratorEntry{AssignedUser: *assignedUser(ctx, m.User), Mine: m.Mine, AtLimit: m.AtLimit, IsAdmin: m.User.IsAdmin}
+		out[i] = ModeratorEntry{UserRef: *userRef(ctx, m.User), Mine: m.Mine, AtLimit: m.AtLimit, IsAdmin: m.User.IsAdmin}
 	}
 	ctx.JSON(http.StatusOK, out)
 }

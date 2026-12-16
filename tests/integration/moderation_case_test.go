@@ -275,9 +275,10 @@ func TestModerationCase(t *testing.T) {
 		require.NotNil(t, back.PreviousAssignee, "for Undo")
 		assert.Equal(t, int64(1), back.PreviousAssignee.ID)
 
-		for _, bad := range []string{"2", "abc", "-1", ""} {
-			resp := post(t, adminSession, bad, http.StatusUnprocessableEntity)
-			assert.Contains(t, resp.Body.String(), `"code":"not_moderator"`, bad)
+		resp := post(t, adminSession, "2", http.StatusUnprocessableEntity)
+		assert.Contains(t, resp.Body.String(), `"code":"not_moderator"`, "user2 isn't a moderator")
+		for _, bad := range []string{"abc", "-1", ""} {
+			post(t, adminSession, bad, http.StatusBadRequest) // not a user id: a client's bug
 		}
 		post(t, loginUser(t, "user5"), "1", http.StatusNotFound)
 		loginUser(t, admin.Name).MakeRequest(t, NewRequestWithValues(t, "POST", url, map[string]string{"assignee": "1"}), http.StatusBadRequest)

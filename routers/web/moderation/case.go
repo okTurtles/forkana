@@ -4,11 +4,9 @@
 package moderation
 
 import (
-	"errors"
 	"net/http"
 
 	issues_model "code.gitea.io/gitea/models/issues"
-	"code.gitea.io/gitea/modules/util"
 	"code.gitea.io/gitea/services/context"
 	moderation_service "code.gitea.io/gitea/services/moderation"
 )
@@ -75,16 +73,7 @@ func ChangePart(ctx *context.Context) {
 	}
 	result, err := moderation_service.ChangeCasePart(ctx, ctx.Doer, issue.ID, ctx.FormString("section"))
 	if err != nil {
-		switch code := refusalCode(err); {
-		case code != "":
-			refuse(ctx, http.StatusConflict, code)
-		case errors.Is(err, util.ErrInvalidArgument):
-			refuse(ctx, http.StatusUnprocessableEntity, codeBadSection)
-		case errors.Is(err, util.ErrPermissionDenied):
-			ctx.JSONErrorNotFound() // no longer a moderator: as RequireModerator answers
-		default:
-			jsonNotFoundOrServerError(ctx, "ChangeCasePart", err)
-		}
+		answerError(ctx, "ChangeCasePart", err, codeBadSection)
 		return
 	}
 	into, err := issues_model.GetIssueByID(ctx, result.Case.IssueID)
