@@ -261,7 +261,8 @@ func TestCaseRecordCounts(t *testing.T) {
 		article(3, moderation_model.DecisionResolved, ""),
 		article(4, "", moderation_model.ResolutionMerged), // closed (fixture)
 		article(6, moderation_model.DecisionRemoved, ""),  // open
-		{IssueID: 5, Kind: moderation_model.CaseKindUser, TargetUserID: 2, Decision: moderation_model.DecisionRemoved}, // closed (fixture)
+		// closed (fixture): a case about user2 themselves
+		{IssueID: 5, Kind: moderation_model.CaseKindUser, TargetUserID: 2, Decision: moderation_model.DecisionRemoved},
 	} {
 		require.NoError(t, moderation_model.InsertCase(ctx, c))
 	}
