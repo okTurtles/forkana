@@ -104,14 +104,21 @@ func unassigned() builder.Cond {
 	return builder.NotIn("issue.id", builder.Select("issue_id").From("issue_assignees"))
 }
 
+// aboutUserCond selects the cases about the user: about an article they own, or about them.
+func aboutUserCond(userID int64) builder.Cond {
+	return builder.Or(
+		builder.In("moderation_case.target_repo_id",
+			builder.Select("repository.id").From("repository").Where(builder.Eq{"repository.owner_id": userID})),
+		builder.Eq{"moderation_case.target_user_id": userID},
+	)
+}
+
 // ownCond selects the doer's own cases, which they can't take (queue-take decisions,
 // 2026-12-12): about an article they own, about them, or with a report of theirs. A site admin
 // is held to the same rule. Subqueries, so a case is never listed twice.
 func ownCond(doerID int64) builder.Cond {
 	return builder.Or(
-		builder.In("moderation_case.target_repo_id",
-			builder.Select("repository.id").From("repository").Where(builder.Eq{"repository.owner_id": doerID})),
-		builder.Eq{"moderation_case.target_user_id": doerID},
+		aboutUserCond(doerID),
 		builder.In("moderation_case.issue_id",
 			builder.Select("moderation_report.case_issue_id").From("moderation_report").
 				Where(builder.Eq{"moderation_report.reporter_id": doerID})),

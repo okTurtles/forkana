@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 
 	"code.gitea.io/gitea/models/db"
 	issues_model "code.gitea.io/gitea/models/issues"
@@ -32,6 +34,11 @@ var (
 	ErrOwnCase         = errors.New("the case is about your article or you, or you reported it")
 	ErrCaseClosed      = errors.New("the case is closed")
 	ErrNotYours        = errors.New("the case isn't assigned to you")
+	// Assign to… refuses these for the moderator the case would go to.
+	ErrNotModerator   = errors.New("the user isn't a moderator")
+	ErrTargetAtLimit  = errors.New("the moderator already holds as many cases as they can")
+	ErrTargetOwnCase  = errors.New("the case is about the moderator's article or them, or they reported it")
+	ErrTargetNotAdmin = errors.New("the case is escalated: only a site admin can hold it")
 )
 
 // maxTakeRounds bounds how many times Take next asks the queue for more cases when others take
@@ -216,7 +223,7 @@ func UnassignMe(ctx context.Context, doer *user_model.User, caseIssueID int64) (
 				return fmt.Errorf("end assignment: %w", err)
 			}
 		}
-		return insertAssignAudit(ctx, doer.ID, actorRole(doer), moderation_model.AuditReturnedToQueue, c, "released")
+		return insertAssignAudit(ctx, doer.ID, actorRole(doer), moderation_model.AuditReturnedToQueue, c, moderation_model.AuditSummaryReleased)
 	})
 	if err != nil {
 		return nil, err
@@ -246,24 +253,10 @@ func lockAndAssign(ctx context.Context, doer *user_model.User, caseIssueID int64
 		if len(issue.Assignees) > 0 {
 			return ErrAlreadyAssigned
 		}
-		if c.NeedsAdmin && !allowEscalated {
-			return ErrEscalated
-		}
-		own, err := moderation_model.OwnCaseIssueIDs(ctx, doer.ID, []int64{issue.ID})
-		if err != nil {
-			return err
-		}
-		if own.Contains(issue.ID) {
-			return ErrOwnCase
-		}
 		// The limit is enforced here, under the doer's lock, and nowhere else: the page's
 		// RoomLeft and CanAct are only what it shows.
-		mine, err := moderation_model.CountOpenAssignedCases(ctx, doer.ID)
-		if err != nil {
-			return fmt.Errorf("count assigned cases: %w", err)
-		}
-		if int(mine) >= setting.Moderation.MaxAssignedCases {
-			return ErrAtLimit
+		if err := checkHolder(ctx, doer, doer, c, allowEscalated); err != nil {
+			return err
 		}
 		// The model-level toggle writes the timeline comment and nests in this transaction.
 		// It sends no email, UI notification or webhook (foundations decisions 8).
@@ -336,4 +329,200 @@ func assignResult(ctx context.Context, doer *user_model.User, taken []*issues_mo
 		Mine:     int(mine),
 		RoomLeft: max(setting.Moderation.MaxAssignedCases-int(mine), 0),
 	}, nil
+}
+
+// AssignToResult is what AssignTo did: who holds the case now, and who held it before (for
+// Undo, which is another AssignTo back to them). Mine and RoomLeft are the doer's counts.
+type AssignToResult struct {
+	Assignee *user_model.User // nil: unassigned
+	Previous *user_model.User // nil: it was unassigned
+	Mine     int
+	RoomLeft int
+}
+
+// AssignTo gives a case to a moderator, or to nobody with assigneeID 0 (Assign to…, #543),
+// whoever holds it now. The doer must be able to act on the case, as for Change part
+// (checkCanAct): a moderator doesn't choose who reviews their own case, and only a site admin
+// moves an escalated one. Two moves are left to everyone, as Assign to me and Unassign me
+// leave them: giving the case to oneself (Assign to me's checks), and its holder giving it
+// back. Then the new holder's checks: they are a moderator, the case isn't their own, an
+// escalated case only goes to a site admin, and their limit. The audit log records who did it
+// and who held the case before. The new holder gets a full assignment timer. Like
+// Assign to me, it sends no notification; the timeline gets the assignment comments.
+func AssignTo(ctx context.Context, doer *user_model.User, caseIssueID, assigneeID int64) (*AssignToResult, error) {
+	if err := requireModerator(ctx, doer); err != nil {
+		return nil, err
+	}
+	var target *user_model.User
+	if assigneeID > 0 {
+		u, err := user_model.GetUserByID(ctx, assigneeID)
+		if user_model.IsErrUserNotExist(err) {
+			return nil, ErrNotModerator
+		} else if err != nil {
+			return nil, fmt.Errorf("get user %d: %w", assigneeID, err)
+		}
+		ok, err := IsModerator(ctx, u)
+		if err != nil {
+			return nil, fmt.Errorf("check moderator: %w", err)
+		}
+		if !ok {
+			return nil, ErrNotModerator
+		}
+		target = u
+		// The target's take lock guards their limit; it comes before the case's lock, as
+		// everywhere else.
+		release, err := globallock.Lock(ctx, takeLockKey(target.ID))
+		if err != nil {
+			return nil, fmt.Errorf("lock the moderator's cases: %w", err)
+		}
+		defer release()
+	}
+	result := &AssignToResult{}
+	err := inCaseLock(ctx, caseIssueID, func(ctx context.Context) error {
+		issue, c, err := getCaseIssue(ctx, caseIssueID)
+		if err != nil {
+			return err
+		}
+		if issue.IsClosed {
+			return ErrCaseClosed
+		}
+		// Loaded for the toggles, which add or remove by issue.Assignees.
+		if err := issue.LoadAssignees(ctx); err != nil {
+			return fmt.Errorf("load assignees: %w", err)
+		}
+		previous := slices.Clone(issue.Assignees)
+		if len(previous) > 0 {
+			result.Previous = previous[0]
+		}
+		if target == nil && len(previous) == 0 {
+			return nil // already unassigned
+		}
+		toSelf := target != nil && target.ID == doer.ID
+		givesBack := target == nil && slices.ContainsFunc(previous, func(u *user_model.User) bool { return u.ID == doer.ID })
+		if !toSelf && !givesBack {
+			if err := checkCanAct(ctx, doer, c); err != nil {
+				return err
+			}
+		}
+		if target != nil {
+			if slices.ContainsFunc(previous, func(u *user_model.User) bool { return u.ID == target.ID }) {
+				return ErrAlreadyAssigned
+			}
+			if err := checkHolder(ctx, doer, target, c, target.IsAdmin); err != nil {
+				return err
+			}
+		}
+		for _, p := range previous {
+			if _, _, err := issues_model.ToggleIssueAssignee(ctx, issue, doer, p.ID); err != nil {
+				return fmt.Errorf("unassign case: %w", err)
+			}
+		}
+		role := actorRole(doer)
+		// from:<id> names the holder the case was taken off, when that isn't the doer
+		from := ""
+		if result.Previous != nil && result.Previous.ID != doer.ID {
+			from = "from:" + strconv.FormatInt(result.Previous.ID, 10)
+		}
+		if target == nil {
+			if err := moderation_model.EndAssignment(ctx, c.IssueID); err != nil {
+				return fmt.Errorf("end assignment: %w", err)
+			}
+			summary := from
+			if summary == "" {
+				summary = moderation_model.AuditSummaryReleased
+			}
+			return insertAssignAudit(ctx, doer.ID, role, moderation_model.AuditReturnedToQueue, c, summary)
+		}
+		if _, _, err := issues_model.ToggleIssueAssignee(ctx, issue, doer, target.ID); err != nil {
+			return fmt.Errorf("assign case: %w", err)
+		}
+		// a full timer for the new holder (queue-take decisions: reassignment)
+		if err := moderation_model.StartAssignment(ctx, c.IssueID, timeutil.TimeStampNow()); err != nil {
+			return fmt.Errorf("start assignment: %w", err)
+		}
+		result.Assignee = target
+		if target.ID == doer.ID {
+			return insertAssignAudit(ctx, doer.ID, role, moderation_model.AuditTaken, c, from)
+		}
+		return insertAssignAudit(ctx, doer.ID, role, moderation_model.AuditAssigned, c,
+			strings.TrimSpace("to:"+strconv.FormatInt(target.ID, 10)+" "+from))
+	})
+	if err != nil {
+		return nil, err
+	}
+	issue_indexer.UpdateIssueIndexer(ctx, caseIssueID)
+	counts, err := assignResult(ctx, doer, nil)
+	if err != nil {
+		return nil, err
+	}
+	result.Mine, result.RoomLeft = counts.Mine, counts.RoomLeft
+	return result, nil
+}
+
+// checkHolder checks that the case can go to target, inside the case's lock and the target's
+// take lock: the rules of every take and assignment. allowEscalated says whether an escalated
+// case can go to them (a site admin; never through Take next). For the doer themselves the
+// errors are Assign to me's, for someone else Assign to…'s.
+func checkHolder(ctx context.Context, doer, target *user_model.User, c *moderation_model.Case, allowEscalated bool) error {
+	self := target.ID == doer.ID
+	if c.NeedsAdmin && !allowEscalated {
+		if self {
+			return ErrEscalated
+		}
+		return ErrTargetNotAdmin
+	}
+	own, err := moderation_model.OwnCaseIssueIDs(ctx, target.ID, []int64{c.IssueID})
+	if err != nil {
+		return err
+	}
+	if own.Contains(c.IssueID) {
+		if self {
+			return ErrOwnCase
+		}
+		return ErrTargetOwnCase
+	}
+	mine, err := moderation_model.CountOpenAssignedCases(ctx, target.ID)
+	if err != nil {
+		return fmt.Errorf("count assigned cases: %w", err)
+	}
+	if int(mine) >= setting.Moderation.MaxAssignedCases {
+		if self {
+			return ErrAtLimit
+		}
+		return ErrTargetAtLimit
+	}
+	return nil
+}
+
+// ModeratorChoice is one moderator in the Assign to… picker.
+type ModeratorChoice struct {
+	User    *user_model.User
+	Mine    int // their open cases
+	AtLimit bool
+}
+
+// ListModerators returns the moderators a case can be given to, by name, with their open
+// cases: two queries whatever their number.
+func ListModerators(ctx context.Context) ([]*ModeratorChoice, error) {
+	if !setting.Moderation.Enabled {
+		return nil, nil
+	}
+	users, err := moderation_model.FindModerators(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("find moderators: %w", err)
+	}
+	ids := make([]int64, len(users))
+	for i, u := range users {
+		ids[i] = u.ID
+	}
+	counts, err := moderation_model.CountOpenAssignedCasesByUsers(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("count assigned cases: %w", err)
+	}
+	out := make([]*ModeratorChoice, len(users))
+	for i, u := range users {
+		mine := int(counts[u.ID])
+		out[i] = &ModeratorChoice{User: u, Mine: mine, AtLimit: mine >= setting.Moderation.MaxAssignedCases}
+	}
+	return out, nil
 }

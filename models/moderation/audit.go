@@ -27,9 +27,16 @@ const (
 type AuditAction string
 
 const (
-	AuditReportFiled     AuditAction = "report_filed"
-	AuditAssigned        AuditAction = "assigned"
-	AuditTaken           AuditAction = "taken"
+	AuditReportFiled AuditAction = "report_filed"
+	// AuditAssigned: a moderator gave the case to another (Assign to…). Summary: to:<user id>,
+	// then " from:<user id>" when someone held it.
+	AuditAssigned AuditAction = "assigned"
+	// AuditTaken: the actor took the case. Summary: "", or from:<user id> when they took it
+	// from another moderator (Assign to… themselves).
+	AuditTaken AuditAction = "taken"
+	// AuditReturnedToQueue: the case went back to the queue. Summary: AuditSummaryReleased (its
+	// holder gave it back), AuditSummaryTimeout (the 48-hour return), or from:<user id> (another
+	// moderator took it off its holder).
 	AuditReturnedToQueue AuditAction = "returned_to_queue"
 	// AuditReturnedToModerator: a waiting case came back to its moderator. Summary is the
 	// attention (needs_reply: actor user; deadline_passed: automatic; admin_decided: admin).
@@ -46,6 +53,12 @@ const (
 	// AuditClosedWithArticle: another case removed the whole article, so this one closed.
 	// Summary: by:<case issue id>.
 	AuditClosedWithArticle AuditAction = "closed_with_article"
+)
+
+// Summaries of AuditReturnedToQueue.
+const (
+	AuditSummaryReleased = "released"
+	AuditSummaryTimeout  = "timeout"
 )
 
 // MaxAuditSummaryLength caps Summary, in characters, such as a reopen reason.

@@ -20,7 +20,7 @@ const staleBatchSize = 100
 // ReturnStaleAssignments gives back to the queue every assigned case left untouched for
 // [moderation] ASSIGNMENT_TIMEOUT, except while it waits for the owner or a site admin (the
 // moderation_return_stale_assignments cron). Its assignees are removed without a timeline
-// comment, which would need an author; the returned_to_queue audit entry, summary "timeout",
+// comment, which would need an author; the returned_to_queue audit entry, summary AuditSummaryTimeout,
 // is the record. It returns how many cases went back.
 func ReturnStaleAssignments(ctx context.Context) (int, error) {
 	if !setting.Moderation.Enabled {
@@ -85,7 +85,7 @@ func returnStaleCase(ctx context.Context, caseIssueID int64, before timeutil.Tim
 		if err := moderation_model.EndAssignment(ctx, caseIssueID); err != nil {
 			return fmt.Errorf("end assignment: %w", err)
 		}
-		if err := insertAssignAudit(ctx, 0, moderation_model.ActorAutomatic, moderation_model.AuditReturnedToQueue, c, "timeout"); err != nil {
+		if err := insertAssignAudit(ctx, 0, moderation_model.ActorAutomatic, moderation_model.AuditReturnedToQueue, c, moderation_model.AuditSummaryTimeout); err != nil {
 			return err
 		}
 		returned = true

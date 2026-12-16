@@ -69,6 +69,9 @@ func TestSourceRangesRendered(t *testing.T) {
 	assert.Equal(t, `fmt.Println("olá")`, blocks[6].Quote)
 	assert.NotEqual(t, blocks[0].SectionAnchor, blocks[9].SectionAnchor, "after ## Fim")
 	assert.Equal(t, "Último link e negrito.", blocks[9].Quote)
+	assert.Equal(t, 1, blocks[0].Level)
+	assert.Equal(t, 2, blocks[8].Level)
+	assert.Zero(t, blocks[1].Level, "only headings have a level")
 }
 
 func TestSourceRangesCRLF(t *testing.T) {
