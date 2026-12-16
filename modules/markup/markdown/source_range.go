@@ -40,6 +40,9 @@ type SourceBlock struct {
 	// SectionAnchor is the id of the nearest heading before the block (the block's own id for a
 	// heading), or "" before the first heading.
 	SectionAnchor string
+	// Level is a heading's level, 1 to 6; 0 for other blocks. A section runs to the next
+	// heading of its level or a higher one.
+	Level int
 }
 
 // sourceBlockKind tells whether a node gets a source range, and what kind of block it is.
@@ -186,7 +189,9 @@ func SourceBlocks(ctx context.Context, raw []byte) []SourceBlock {
 	var blocks []SourceBlock
 	section := ""
 	walkSourceBlocks(doc, rc.metaLength, func(n ast.Node, kind string, start, end int) {
+		level := 0
 		if h, isHeading := n.(*ast.Heading); isHeading {
+			level = h.Level
 			if id, found := h.AttributeString("id"); found {
 				if b, isBytes := id.([]byte); isBytes {
 					section = string(b)
@@ -199,6 +204,7 @@ func SourceBlocks(ctx context.Context, raw []byte) []SourceBlock {
 			Kind:          kind,
 			Quote:         blockQuote(n, body),
 			SectionAnchor: section,
+			Level:         level,
 		})
 	})
 	return blocks
