@@ -5,7 +5,6 @@ package moderation
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"html/template"
 	"strconv"
@@ -49,49 +48,59 @@ type caseArticle struct {
 	gitRepo     *git.Repository
 	head        *git.Commit
 	reportedSHA string
-	subs        []*moderation_model.Submission
 }
 
-// openCaseArticle opens the case's article. It is NotExist when the case isn't about an
-// article, or the article or its default branch is gone. The caller closes gitRepo.
-func openCaseArticle(ctx context.Context, c *moderation_model.Case) (*caseArticle, error) {
-	if c.TargetRepoID == 0 {
-		return nil, util.NewNotExistErrorf("case %d isn't about an article", c.IssueID)
-	}
-	repo, err := repo_model.GetRepositoryByID(ctx, c.TargetRepoID)
-	if repo_model.IsErrRepoNotExist(err) {
-		return nil, util.NewNotExistErrorf("the article of case %d is gone", c.IssueID)
-	} else if err != nil {
-		return nil, fmt.Errorf("get case article: %w", err)
-	}
+// openCaseArticle opens a case's article: the page and the two dialogs read it through here, so
+// they agree on what "as reported" is (reportedCommit). It is NotExist when the article's git
+// repository or its default branch is gone. The caller closes gitRepo.
+func openCaseArticle(ctx context.Context, repo *repo_model.Repository, first *moderation_model.Submission, subs []*moderation_model.Submission) (_ *caseArticle, err error) {
 	gitRepo, err := gitrepo.OpenRepository(ctx, repo)
 	if err != nil {
 		return nil, fmt.Errorf("open the article's repository: %w", err)
 	}
+	defer func() {
+		if err != nil {
+			gitRepo.Close()
+		}
+	}()
 	a := &caseArticle{repo: repo, gitRepo: gitRepo}
 	if a.head, err = gitRepo.GetBranchCommit(repo.DefaultBranch); err != nil {
-		gitRepo.Close()
-		if errors.Is(err, util.ErrNotExist) {
-			return nil, util.NewNotExistErrorf("the article of case %d has no %s", c.IssueID, repo.DefaultBranch)
-		}
 		return nil, fmt.Errorf("get the article's %s: %w", repo.DefaultBranch, err)
 	}
-	if a.subs, err = moderation_model.FindSubmissionsByCase(ctx, c.IssueID); err != nil {
-		gitRepo.Close()
-		return nil, fmt.Errorf("find case submissions: %w", err)
-	}
-	if a.reportedSHA, err = reportedCommit(ctx, c, a.subs, a.head); err != nil {
-		gitRepo.Close()
+	if a.reportedSHA, err = reportedCommit(ctx, gitRepo, a.head, first, subs); err != nil {
 		return nil, err
 	}
 	return a, nil
+}
+
+// loadCaseArticle opens the article of a case for the dialogs, with the case's submissions. It
+// is NotExist when the case isn't about an article or the article is gone.
+func loadCaseArticle(ctx context.Context, c *moderation_model.Case) (*caseArticle, []*moderation_model.Submission, error) {
+	if c.TargetRepoID == 0 {
+		return nil, nil, util.NewNotExistErrorf("case %d isn't about an article", c.IssueID)
+	}
+	repo, err := repo_model.GetRepositoryByID(ctx, c.TargetRepoID)
+	if repo_model.IsErrRepoNotExist(err) {
+		return nil, nil, util.NewNotExistErrorf("the article of case %d is gone", c.IssueID)
+	} else if err != nil {
+		return nil, nil, fmt.Errorf("get case article: %w", err)
+	}
+	reports, subs, err := caseReportsAndSubmissions(ctx, c)
+	if err != nil {
+		return nil, nil, err
+	}
+	a, err := openCaseArticle(ctx, repo, firstSubmission(reports, subs), subs)
+	if err != nil {
+		return nil, nil, err
+	}
+	return a, subs, nil
 }
 
 // RenderCaseArticle renders the case's article now, or at the revision it was reported on, with
 // the exact passages reported on that revision to highlight. It is NotExist when the article,
 // the revision or its README is gone.
 func RenderCaseArticle(ctx context.Context, doer *user_model.User, c *moderation_model.Case, reported bool) (*CaseArticle, error) {
-	a, err := openCaseArticle(ctx, c)
+	a, subs, err := loadCaseArticle(ctx, c)
 	if err != nil {
 		return nil, err
 	}
@@ -113,24 +122,21 @@ func RenderCaseArticle(ctx context.Context, doer *user_model.User, c *moderation
 	}
 	out := &CaseArticle{HTML: html, CommitSHA: sha, Highlights: []CaseHighlight{}}
 
-	// Reporters stay anonymous to the author: on the doer's own article, no names.
-	withheld := c.TargetUserID == doer.ID || a.repo.OwnerID == doer.ID
+	var exact []*moderation_model.Submission
 	var reporterIDs []int64
-	for _, s := range a.subs {
+	for _, s := range subs {
 		if s.AnchorStatus == moderation_model.AnchorExact && s.CommitSHA == sha {
+			exact = append(exact, s)
 			reporterIDs = append(reporterIDs, s.ReporterID)
 		}
 	}
 	users := map[int64]*user_model.User{}
-	if !withheld && len(reporterIDs) > 0 {
+	if !reportersWithheld(doer, c, a.repo.OwnerID) && len(reporterIDs) > 0 {
 		if users, err = user_model.GetUsersMapByIDs(ctx, reporterIDs); err != nil {
 			return nil, fmt.Errorf("load reporters: %w", err)
 		}
 	}
-	for _, s := range a.subs {
-		if s.AnchorStatus != moderation_model.AnchorExact || s.CommitSHA != sha {
-			continue
-		}
+	for _, s := range exact {
 		h := CaseHighlight{Range: strconv.FormatInt(s.SourceStart, 10) + "-" + strconv.FormatInt(s.SourceEnd, 10)}
 		if u := users[s.ReporterID]; u != nil {
 			h.Reporter = u.Name
@@ -143,7 +149,7 @@ func RenderCaseArticle(ctx context.Context, doer *user_model.User, c *moderation
 // CompareCaseArticle compares the whole README from the revision the case was reported on to
 // the article now. It is NotExist when the case isn't about an article or the article is gone.
 func CompareCaseArticle(ctx context.Context, c *moderation_model.Case) (*CaseCompare, error) {
-	a, err := openCaseArticle(ctx, c)
+	a, _, err := loadCaseArticle(ctx, c)
 	if err != nil {
 		return nil, err
 	}
@@ -152,6 +158,10 @@ func CompareCaseArticle(ctx context.Context, c *moderation_model.Case) (*CaseCom
 	before, beforeOK, err := readArticleRevision(a.gitRepo, a.reportedSHA)
 	if err != nil {
 		return nil, err
+	}
+	if out.From == out.To {
+		out.Unavailable = !beforeOK // nothing changed since the report
+		return out, nil
 	}
 	after, afterOK, err := readArticleRevision(a.gitRepo, out.To)
 	if err != nil {

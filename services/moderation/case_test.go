@@ -12,6 +12,7 @@ import (
 	"code.gitea.io/gitea/models/unittest"
 	user_model "code.gitea.io/gitea/models/user"
 	"code.gitea.io/gitea/modules/cache"
+	"code.gitea.io/gitea/modules/util"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -169,4 +170,21 @@ func TestBuildCaseView(t *testing.T) {
 		// both on the same article, so they share its switcher; one has 10 reporters, one 1
 		assert.Equal(t, count("small"), count("busy"), "the same queries for 1 reporter and for 10")
 	})
+}
+
+func TestChangeCasePartChecksTheArticle(t *testing.T) {
+	f := setupAssignTest(t, "part-moderation", "part-cases")
+	ctx := t.Context()
+	// repository 1's README starts with its heading: it has no introduction
+	c := createQueueCases(t, f.casesRepo, []queueCase{
+		{name: "x", repo: 1, section: moderation_model.SectionWholeArticle, reason: moderation_model.ReasonOffTopicOrSpam, created: 1},
+	})
+	_, err := ChangeCasePart(ctx, f.admin, c["x"].ID, moderation_model.SectionIntro)
+	require.ErrorIs(t, err, util.ErrInvalidArgument, "only a part the page offers")
+	_, err = ChangeCasePart(ctx, f.admin, c["x"].ID, "user-content-no-such-heading")
+	require.ErrorIs(t, err, util.ErrInvalidArgument)
+
+	res, err := ChangeCasePart(ctx, f.admin, c["x"].ID, "user-content-repo1")
+	require.NoError(t, err)
+	assert.Equal(t, "repo1", res.Case.SectionTitle)
 }

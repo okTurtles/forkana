@@ -7,14 +7,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
+	"strings"
 
 	issues_model "code.gitea.io/gitea/models/issues"
 	moderation_model "code.gitea.io/gitea/models/moderation"
 	repo_model "code.gitea.io/gitea/models/repo"
 	user_model "code.gitea.io/gitea/models/user"
 	"code.gitea.io/gitea/modules/git"
-	"code.gitea.io/gitea/modules/gitrepo"
+	"code.gitea.io/gitea/modules/git/gitcmd"
 	"code.gitea.io/gitea/modules/markup/markdown"
 	"code.gitea.io/gitea/modules/timeutil"
 	"code.gitea.io/gitea/modules/util"
@@ -123,7 +125,8 @@ type CaseView struct {
 
 // BuildCaseView gathers the case page's data for a moderator. It runs the same queries whatever
 // the number of reports or open cases on the article, plus two reads of the README (the
-// reported revision and the current one).
+// reported revision and the current one) and, for a case opened by a whole-article report, one
+// git rev-list.
 func BuildCaseView(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, c *moderation_model.Case) (*CaseView, error) {
 	view := &CaseView{OpenedUnix: issue.CreatedUnix, IsClosed: issue.IsClosed}
 	if err := caseRowAndSwitcher(ctx, doer, issue, c, view); err != nil {
@@ -148,15 +151,15 @@ func BuildCaseView(ctx context.Context, doer *user_model.User, issue *issues_mod
 		return nil, err
 	}
 
-	subs, err := moderation_model.FindSubmissionsByCase(ctx, c.IssueID)
+	reports, subs, err := caseReportsAndSubmissions(ctx, c)
 	if err != nil {
-		return nil, fmt.Errorf("find case submissions: %w", err)
+		return nil, err
 	}
-	if view.Reports, err = caseReports(ctx, doer, c, view.Row, subs); err != nil {
+	if view.Reports, err = caseReports(ctx, doer, c, view.Row, reports, subs); err != nil {
 		return nil, err
 	}
 	if view.Row.Article != nil {
-		if err := fillCaseSection(ctx, c, view.Row.Article.Repo, subs, view); err != nil {
+		if err := fillCaseSection(ctx, c, view.Row.Article.Repo, firstSubmission(reports, subs), subs, view); err != nil {
 			return nil, err
 		}
 	}
@@ -178,12 +181,8 @@ func caseRowAndSwitcher(ctx context.Context, doer *user_model.User, issue *issue
 	for _, o := range open {
 		ids = append(ids, o.IssueID)
 	}
-	isOpenHere := false
-	for _, id := range ids {
-		isOpenHere = isOpenHere || id == issue.ID
-	}
-	if !isOpenHere {
-		ids = append(ids, issue.ID)
+	if !slices.Contains(ids, issue.ID) {
+		ids = append(ids, issue.ID) // closed: in the header, not in the switcher
 	}
 	issues, err := issues_model.GetIssuesByIDs(ctx, ids, true)
 	if err != nil {
@@ -223,22 +222,22 @@ func caseBanners(issue *issues_model.Issue, c *moderation_model.Case, row *Queue
 		b.Attention, b.Waiting = "", ""
 	}
 	b.Reopened = !issue.IsClosed && c.IsReexamining()
-	for i := len(audit) - 1; i >= 0; i-- {
+	for i := len(audit) - 1; b.Reopened && i >= 0; i-- {
 		if audit[i].Action == moderation_model.AuditReopened {
 			b.ReopenReason = audit[i].Summary
 			break
 		}
 	}
-	if !b.Reopened {
-		b.ReopenReason = ""
+	if row.Assignee != nil || issue.IsClosed {
+		return b
 	}
 	// the last change of holder: a take, an assignment or a return
-	for i := len(audit) - 1; i >= 0 && row.Assignee == nil && !issue.IsClosed; i-- {
+	for i := len(audit) - 1; i >= 0; i-- {
 		switch audit[i].Action {
 		case moderation_model.AuditTaken, moderation_model.AuditAssigned:
 			return b
 		case moderation_model.AuditReturnedToQueue:
-			b.ReturnedAfterTimeout = audit[i].Summary == "timeout"
+			b.ReturnedAfterTimeout = audit[i].Summary == moderation_model.AuditSummaryTimeout
 			return b
 		}
 	}
@@ -286,26 +285,51 @@ func caseOwner(ctx context.Context, issue *issues_model.Issue, c *moderation_mod
 	return owner, nil
 }
 
-// isOwnTarget reports whether the case is about the doer's article or the doer: then the
-// reporters are withheld from them. A case the doer only reported isn't.
-func isOwnTarget(doer *user_model.User, c *moderation_model.Case, row *QueueRow) bool {
-	if c.TargetUserID == doer.ID {
-		return true
+// reportersWithheld reports whether the case is about the doer's article or the doer: then its
+// reporters are withheld from them, on the page and in the article's highlights (reporters stay
+// anonymous to the author, outline 1.10). A case the doer only reported isn't. articleOwnerID
+// is 0 for a case that isn't about an article. Every place that names a case's reporters to a
+// moderator checks this one rule.
+func reportersWithheld(doer *user_model.User, c *moderation_model.Case, articleOwnerID int64) bool {
+	return c.TargetUserID == doer.ID || (articleOwnerID != 0 && articleOwnerID == doer.ID)
+}
+
+// caseReportsAndSubmissions loads a case's reports, oldest first, and their submissions.
+func caseReportsAndSubmissions(ctx context.Context, c *moderation_model.Case) ([]*moderation_model.Report, []*moderation_model.Submission, error) {
+	reports, err := moderation_model.FindReportsByCase(ctx, c.IssueID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("find case reports: %w", err)
 	}
-	return row.Article != nil && row.Article.Repo.OwnerID == doer.ID
+	subs, err := moderation_model.FindSubmissionsByCase(ctx, c.IssueID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("find case submissions: %w", err)
+	}
+	return reports, subs, nil
+}
+
+// firstSubmission returns the submission of the case's first report (reports oldest first):
+// the one that opened it. A case merged into another keeps its reports there, so the first may
+// come from either. nil when the case has no report.
+func firstSubmission(reports []*moderation_model.Report, subs []*moderation_model.Submission) *moderation_model.Submission {
+	if len(reports) == 0 {
+		return nil
+	}
+	for _, s := range subs {
+		if s.ID == reports[0].SubmissionID {
+			return s
+		}
+	}
+	return nil
 }
 
 // caseReports lists the case's reports, with their reporters, explanations and passages.
-func caseReports(ctx context.Context, doer *user_model.User, c *moderation_model.Case, row *QueueRow, subs []*moderation_model.Submission) (CaseReports, error) {
-	out := CaseReports{Reporters: row.Reporters, Withheld: isOwnTarget(doer, c, row)}
-	if out.Withheld {
-		return out, nil
+func caseReports(ctx context.Context, doer *user_model.User, c *moderation_model.Case, row *QueueRow, reports []*moderation_model.Report, subs []*moderation_model.Submission) (CaseReports, error) {
+	var ownerID int64
+	if row.Article != nil {
+		ownerID = row.Article.Repo.OwnerID
 	}
-	reports, err := moderation_model.FindReportsByCase(ctx, c.IssueID)
-	if err != nil {
-		return out, fmt.Errorf("find case reports: %w", err)
-	}
-	if len(reports) == 0 {
+	out := CaseReports{Reporters: row.Reporters, Withheld: reportersWithheld(doer, c, ownerID)}
+	if out.Withheld || len(reports) == 0 {
 		return out, nil
 	}
 	issueIDs := make([]int64, len(reports))
@@ -355,35 +379,36 @@ func caseReports(ctx context.Context, doer *user_model.User, c *moderation_model
 }
 
 // reportedCommit returns the revision a case was reported on: the commit of the submission that
-// opened it, else the first one with a commit. A whole-article report carries none: then it is
-// the last commit of the default branch before the case's first report (zero when the
-// branch has none that old).
-func reportedCommit(ctx context.Context, c *moderation_model.Case, subs []*moderation_model.Submission, head *git.Commit) (string, error) {
-	firsts, err := moderation_model.FirstReportSubmissionIDs(ctx, []int64{c.IssueID})
-	if err != nil {
-		return "", fmt.Errorf("find the case's first report: %w", err)
-	}
-	for _, s := range subs {
-		if s.ID == firsts[c.IssueID] && s.CommitSHA != "" {
-			return s.CommitSHA, nil
-		}
+// opened it (first), else the first submission with a commit. A whole-article report carries
+// none: then it is the last commit of the default branch at the time of that submission (""
+// when the branch has none that old), or the head when the case has no report.
+//
+// The time is git's committer date, and --before includes its bound: a commit made in the same
+// second as the report counts as reported, and so does one made before the report and pushed
+// after it.
+func reportedCommit(ctx context.Context, gitRepo *git.Repository, head *git.Commit, first *moderation_model.Submission, subs []*moderation_model.Submission) (string, error) {
+	if first != nil && first.CommitSHA != "" {
+		return first.CommitSHA, nil
 	}
 	for _, s := range subs {
 		if s.CommitSHA != "" {
 			return s.CommitSHA, nil
 		}
 	}
-	if len(subs) == 0 {
-		return head.ID.String(), nil
+	if first == nil {
+		if len(subs) == 0 {
+			return head.ID.String(), nil
+		}
+		first = subs[0]
 	}
-	before, err := head.SearchCommits(git.SearchCommitsOptions{Before: "@" + strconv.FormatInt(int64(subs[0].CreatedUnix), 10)})
+	out, _, err := gitcmd.NewCommand("rev-list", "--max-count=1").
+		AddOptionFormat("--before=@%d", int64(first.CreatedUnix)).
+		AddDynamicArguments(head.ID.String()).
+		RunStdString(ctx, &gitcmd.RunOpts{Dir: gitRepo.Path})
 	if err != nil {
 		return "", fmt.Errorf("find the article's revision at the first report: %w", err)
 	}
-	if len(before) == 0 {
-		return "", nil
-	}
-	return before[0].ID.String(), nil
+	return strings.TrimSpace(out), nil
 }
 
 // readArticleRevision reads the README at a commit of the article. ok is false when the
@@ -406,25 +431,18 @@ func readArticleRevision(gitRepo *git.Repository, sha string) (raw []byte, ok bo
 }
 
 // fillCaseSection fills the reported part as reported, its changes since, and Change part's
-// choices. An article without a README or a default branch leaves them empty.
-func fillCaseSection(ctx context.Context, c *moderation_model.Case, repo *repo_model.Repository, subs []*moderation_model.Submission, view *CaseView) error {
-	gitRepo, err := gitrepo.OpenRepository(ctx, repo)
-	if err != nil {
-		return fmt.Errorf("open the article's repository: %w", err)
-	}
-	defer gitRepo.Close()
-	head, err := gitRepo.GetBranchCommit(repo.DefaultBranch)
+// choices. An article without a README, a default branch or its git repository leaves them
+// empty: the moderator can still act on the case.
+func fillCaseSection(ctx context.Context, c *moderation_model.Case, repo *repo_model.Repository, first *moderation_model.Submission, subs []*moderation_model.Submission, view *CaseView) error {
+	a, err := openCaseArticle(ctx, repo, first, subs)
 	if errors.Is(err, util.ErrNotExist) {
-		return nil // an empty article: nothing to show
+		return nil // nothing to show
 	} else if err != nil {
-		return fmt.Errorf("get the article's %s: %w", repo.DefaultBranch, err)
-	}
-	headRaw, headOK, err := readArticleRevision(gitRepo, head.ID.String())
-	if err != nil {
 		return err
 	}
-
-	sha, err := reportedCommit(ctx, c, subs, head)
+	defer a.gitRepo.Close()
+	gitRepo, head, sha := a.gitRepo, a.head, a.reportedSHA
+	headRaw, headOK, err := readArticleRevision(gitRepo, head.ID.String())
 	if err != nil {
 		return err
 	}

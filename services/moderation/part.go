@@ -241,33 +241,29 @@ func mergeCase(ctx context.Context, doer *user_model.User, role moderation_model
 	return nil
 }
 
-// partTitle checks a part of the article and returns its title: "" for the whole article and
-// the introduction, or the text of the heading with the id in the current README.
+// partTitle checks a part against the article's parts now, the ones the case page offers
+// (ArticleParts), and returns its title: "" for the whole article and the introduction, or the
+// heading's text. The introduction is only a part when something comes before the first
+// heading; the whole article always is.
 func partTitle(ctx context.Context, repo *repo_model.Repository, section string) (string, error) {
-	if section == moderation_model.SectionWholeArticle || section == moderation_model.SectionIntro {
+	if section == moderation_model.SectionWholeArticle {
 		return "", nil
 	}
-	if err := checkSectionAnchor(section); err != nil {
-		return "", err
+	if section != moderation_model.SectionIntro {
+		if err := checkSectionAnchor(section); err != nil {
+			return "", err
+		}
 	}
-	gitRepo, err := gitrepo.OpenRepository(ctx, repo)
-	if err != nil {
-		return "", fmt.Errorf("open repository: %w", err)
-	}
-	defer gitRepo.Close()
-	commit, err := gitRepo.GetBranchCommit(repo.DefaultBranch)
-	if err != nil {
-		return "", fmt.Errorf("get the article's %s: %w", repo.DefaultBranch, err)
-	}
-	raw, _, err := readArticleOf(commit)
+	_, parts, err := ArticleFormParts(ctx, repo, "")
 	if err != nil {
 		return "", err
 	}
-	title := headingTitle(markdown.SourceBlocks(ctx, raw), section)
-	if title == "" {
-		return "", invalid("the article has no section %q", section)
+	for _, p := range parts {
+		if p.ID == section {
+			return p.Title, nil
+		}
 	}
-	return title, nil
+	return "", invalid("the article has no part %q", section)
 }
 
 // The kinds of part a report can be about.

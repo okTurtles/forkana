@@ -4,6 +4,7 @@
 package moderation
 
 import (
+	"sort"
 	"strings"
 
 	moderation_model "code.gitea.io/gitea/models/moderation"
@@ -30,6 +31,8 @@ type articleLines struct {
 }
 
 // newArticleLines splits a README, normalised as the report offsets are, and keeps its blocks.
+// With no blocks it can only give the whole article (the full compare), so the front matter
+// isn't looked for.
 func newArticleLines(raw []byte, blocks []markdown.SourceBlock) *articleLines {
 	full := util.NormalizeEOL(raw)
 	text := strings.TrimSuffix(string(full), "\n")
@@ -43,6 +46,9 @@ func newArticleLines(raw []byte, blocks []markdown.SourceBlock) *articleLines {
 		a.lineStart[i] = offset
 		offset += len(l) + 1
 	}
+	if blocks == nil {
+		return a
+	}
 	// a front matter that doesn't parse is left in the body, as the renderer leaves it
 	if body, err := markdown.ExtractMetadataBytes(full, &markdown.RenderConfig{}); err == nil {
 		a.bodyStart = a.lineOf(len(full) - len(body))
@@ -52,11 +58,8 @@ func newArticleLines(raw []byte, blocks []markdown.SourceBlock) *articleLines {
 
 // lineOf returns the number of the line holding the byte offset.
 func (a *articleLines) lineOf(offset int) int {
-	n := 0
-	for n < len(a.lineStart) && a.lineStart[n] <= offset {
-		n++
-	}
-	return max(n, 1)
+	// the number of lines that start at or before the offset
+	return max(sort.Search(len(a.lineStart), func(i int) bool { return a.lineStart[i] > offset }), 1)
 }
 
 // part returns the lines of a part of the README: a heading's id, the introduction or the whole
@@ -65,7 +68,8 @@ func (a *articleLines) lineOf(offset int) int {
 // runs from after the front matter to the first heading; the whole article is every line,
 // front matter included, as the report offsets count. ok is false when the README has no such
 // part (the heading was removed or renamed, or nothing comes before the first heading).
-// Blank lines at either end are left out.
+// Blank lines at either end of a section or the introduction are left out; the whole article
+// is every line as it is.
 func (a *articleLines) part(section string) (lines []CaseLine, ok bool) {
 	first, last := 1, len(a.lines)
 	switch section {
@@ -154,7 +158,7 @@ type DiffHunk struct {
 const diffContext = 3
 
 // lineDiff compares two runs of README lines, line by line, and returns the changes in hunks
-// with context unchanged lines around each. Changes closer than twice the context share a
+// with context unchanged lines around each. Changes at most twice the context apart share a
 // hunk. No hunks means no change.
 func lineDiff(before, after []CaseLine, context int) []DiffHunk {
 	join := func(lines []CaseLine) string {

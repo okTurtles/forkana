@@ -9,7 +9,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"code.gitea.io/gitea/models/db"
 	issues_model "code.gitea.io/gitea/models/issues"
 	moderation_model "code.gitea.io/gitea/models/moderation"
 	repo_model "code.gitea.io/gitea/models/repo"
@@ -50,7 +52,9 @@ func TestModerationCase(t *testing.T) {
 	_, err := moderation_service.EnsureSetup(ctx, moderation_service.SetupOptions{Owner: admin})
 	require.NoError(t, err)
 
-	writeReadme := func(t *testing.T, content string) string {
+	// The commits are dated an hour either side of the reports, so that "as reported" for a
+	// whole-article report (the last commit before it) doesn't depend on the clock's second.
+	writeReadme := func(t *testing.T, content string, when time.Time) string {
 		t.Helper()
 		gitRepo, err := gitrepo.OpenRepository(ctx, article)
 		require.NoError(t, err)
@@ -62,13 +66,14 @@ func TestModerationCase(t *testing.T) {
 			Message:      "edit",
 			OldBranch:    article.DefaultBranch,
 			LastCommitID: last,
+			Dates:        &files_service.CommitDateOptions{Author: when, Committer: when},
 			// no server runs the hooks in this test
 			InternalPush: true,
 		})
 		require.NoError(t, err)
 		return resp.Commit.SHA
 	}
-	reportedSHA := writeReadme(t, caseReadme)
+	reportedSHA := writeReadme(t, caseReadme, time.Now().Add(-time.Hour))
 	report := func(t *testing.T, reporterID int64, section string, reason moderation_model.Reason, explanation string) {
 		t.Helper()
 		_, err := moderation_service.SubmitReport(ctx, moderation_service.ReportInput{
@@ -99,7 +104,7 @@ func TestModerationCase(t *testing.T) {
 		Reasons: []moderation_service.ReasonInput{{Reason: moderation_model.ReasonNoSource, Explanation: "When?"}},
 	})
 	require.NoError(t, err)
-	headSHA := writeReadme(t, caseReadmeEdited)
+	headSHA := writeReadme(t, caseReadmeEdited, time.Now().Add(time.Hour))
 
 	career, err := moderation_model.FindOpenCase(ctx, article.ID, caseCareer, moderation_model.ReasonNoSource)
 	require.NoError(t, err)
@@ -130,7 +135,7 @@ func TestModerationCase(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, view.Section)
 		assert.Equal(t, reportedSHA, view.Section.CommitSHA)
-		assert.NotEqual(t, reportedSHA, view.Section.HeadSHA)
+		assert.Equal(t, headSHA, view.Section.HeadSHA)
 		assert.False(t, view.Section.Unchanged)
 		require.Len(t, view.Section.Changes, 1)
 		var changed []string
@@ -186,13 +191,14 @@ func TestModerationCase(t *testing.T) {
 
 	t.Run("OnlyModerators", func(t *testing.T) {
 		reader := loginUser(t, "user5")
-		for _, path := range []string{"/article", "/compare"} {
+		for _, path := range []string{"", "/article", "/compare"} {
 			reader.MakeRequest(t, NewRequest(t, "GET", caseURL+path), http.StatusNotFound)
 			adminSession.MakeRequest(t, NewRequest(t, "GET", "/-/moderation/cases/99999"+path), http.StatusNotFound)
 		}
 	})
 
-	// Last: it moves and merges cases.
+	// After Page, View, Article and Compare, which count the article's two cases: it opens,
+	// moves and merges others.
 	t.Run("ChangePart", func(t *testing.T) {
 		type refusal struct {
 			Code string `json:"code"`
@@ -294,5 +300,49 @@ func TestModerationCase(t *testing.T) {
 		assert.True(t, names["user1"], "the site admin, marked as one")
 		assert.NotContains(t, names, "user2")
 		loginUser(t, "user5").MakeRequest(t, NewRequest(t, "GET", "/-/moderation/moderators"), http.StatusNotFound)
+	})
+
+	t.Run("WholeArticleReport", func(t *testing.T) {
+		// a whole-article report carries no commit: as reported is the article's last commit
+		// before it, not the edit made since
+		_, err := moderation_service.SubmitReport(ctx, moderation_service.ReportInput{
+			Reporter: unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 11}), Repo: article,
+			ClientToken: uuid.NewString(), Anchor: moderation_model.AnchorWhole,
+			Reasons: []moderation_service.ReasonInput{{Reason: moderation_model.ReasonHateOrHarassment, Explanation: "Slurs."}},
+		})
+		require.NoError(t, err)
+		whole, err := moderation_model.FindOpenCase(ctx, article.ID, moderation_model.SectionWholeArticle, moderation_model.ReasonHateOrHarassment)
+		require.NoError(t, err)
+		require.NotNil(t, whole)
+		wholeIssue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: whole.IssueID})
+		view, err := moderation_service.BuildCaseView(ctx, admin, wholeIssue, whole)
+		require.NoError(t, err)
+		require.NotNil(t, view.Section)
+		assert.Equal(t, reportedSHA, view.Section.CommitSHA)
+		assert.Equal(t, headSHA, view.Section.HeadSHA)
+		assert.False(t, view.Section.Unchanged)
+
+		wholeURL := fmt.Sprintf("/-/moderation/cases/%d", wholeIssue.Index)
+		var cmp moderation_service.CaseCompare
+		DecodeJSON(t, adminSession.MakeRequest(t, NewRequest(t, "GET", wholeURL+"/compare"), http.StatusOK), &cmp)
+		assert.Equal(t, reportedSHA, cmp.From, "the page and the dialogs agree")
+
+		t.Run("ReportedMissing", func(t *testing.T) {
+			// the reported revision is gone (rewritten history): the page still opens
+			_, err := db.GetEngine(ctx).Exec("UPDATE moderation_submission SET commit_sha = ? WHERE id IN (SELECT submission_id FROM moderation_report WHERE case_issue_id = ?)",
+				strings.Repeat("0", 40), whole.IssueID)
+			require.NoError(t, err)
+			view, err := moderation_service.BuildCaseView(ctx, admin, wholeIssue, whole)
+			require.NoError(t, err)
+			assert.True(t, view.ReportedMissing)
+			assert.Nil(t, view.Section)
+			assert.NotEmpty(t, view.Parts, "Change part still works")
+
+			adminSession.MakeRequest(t, NewRequest(t, "GET", wholeURL), http.StatusOK)
+			adminSession.MakeRequest(t, NewRequest(t, "GET", wholeURL+"/article?at=reported"), http.StatusNotFound)
+			var cmp moderation_service.CaseCompare
+			DecodeJSON(t, adminSession.MakeRequest(t, NewRequest(t, "GET", wholeURL+"/compare"), http.StatusOK), &cmp)
+			assert.True(t, cmp.Unavailable)
+		})
 	})
 }
