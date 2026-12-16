@@ -31,3 +31,33 @@ func CountOpenAssignedCases(ctx context.Context, userID int64) (int64, error) {
 			Where(builder.Eq{"label.name": LabelTypeCase}.And(builder.In("label.org_id", repo_model.ModerationOrgIDCond()))))).
 		Count()
 }
+
+// CountOpenAssignedCasesByUsers is CountOpenAssignedCases for several users in one query: the
+// Assign to… picker's counts. A user with no open case isn't in the map.
+func CountOpenAssignedCasesByUsers(ctx context.Context, userIDs []int64) (map[int64]int64, error) {
+	counts := make(map[int64]int64, len(userIDs))
+	if len(userIDs) == 0 {
+		return counts, nil
+	}
+	var rows []struct {
+		AssigneeID int64
+		N          int64
+	}
+	if err := db.GetEngine(ctx).Table("issue_assignees").
+		Select("issue_assignees.assignee_id, COUNT(*) AS n").
+		Join("INNER", "issue", "issue.id = issue_assignees.issue_id").
+		Where(builder.In("issue_assignees.assignee_id", userIDs)).
+		And(builder.Eq{"issue.is_closed": false, "issue.is_pull": false}).
+		And(builder.In("issue.repo_id", repo_model.ModerationCasesRepoIDCond())).
+		And(builder.In("issue.id", builder.Select("issue_label.issue_id").From("issue_label").
+			InnerJoin("label", "label.id = issue_label.label_id").
+			Where(builder.Eq{"label.name": LabelTypeCase}.And(builder.In("label.org_id", repo_model.ModerationOrgIDCond()))))).
+		GroupBy("issue_assignees.assignee_id").
+		Find(&rows); err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		counts[r.AssigneeID] = r.N
+	}
+	return counts, nil
+}

@@ -250,8 +250,48 @@ func TestModerationCase(t *testing.T) {
 
 		post(t, loginUser(t, "user5"), ownIssue.Index, caseCareer, http.StatusNotFound)
 
-		// without the CSRF token
-		adminSession.MakeRequest(t, NewRequestWithValues(t, "POST", fmt.Sprintf("/-/moderation/cases/%d/part", ownIssue.Index),
+		// without the CSRF token (a session of its own: the refusal drops the token's cookie)
+		loginUser(t, admin.Name).MakeRequest(t, NewRequestWithValues(t, "POST", fmt.Sprintf("/-/moderation/cases/%d/part", ownIssue.Index),
 			map[string]string{"section": caseCareer}), http.StatusBadRequest)
+	})
+
+	t.Run("AssignTo", func(t *testing.T) {
+		url := caseURL + "/assign-to"
+		post := func(t *testing.T, s *TestSession, assignee string, status int) *httptest.ResponseRecorder {
+			t.Helper()
+			return s.MakeRequest(t, NewRequestWithValues(t, "POST", url,
+				map[string]string{"_csrf": GetUserCSRFToken(t, s), "assignee": assignee}), status)
+		}
+		var given routers_moderation.AssignToResponse
+		DecodeJSON(t, post(t, adminSession, "1", http.StatusOK), &given)
+		require.NotNil(t, given.Assignee)
+		assert.Equal(t, "user1", given.Assignee.Name)
+		assert.Nil(t, given.PreviousAssignee)
+		assert.Equal(t, 1, given.Mine)
+
+		var back routers_moderation.AssignToResponse
+		DecodeJSON(t, post(t, adminSession, "0", http.StatusOK), &back)
+		assert.Nil(t, back.Assignee)
+		require.NotNil(t, back.PreviousAssignee, "for Undo")
+		assert.Equal(t, int64(1), back.PreviousAssignee.ID)
+
+		for _, bad := range []string{"2", "abc", "-1", ""} {
+			resp := post(t, adminSession, bad, http.StatusUnprocessableEntity)
+			assert.Contains(t, resp.Body.String(), `"code":"not_moderator"`, bad)
+		}
+		post(t, loginUser(t, "user5"), "1", http.StatusNotFound)
+		loginUser(t, admin.Name).MakeRequest(t, NewRequestWithValues(t, "POST", url, map[string]string{"assignee": "1"}), http.StatusBadRequest)
+	})
+
+	t.Run("Moderators", func(t *testing.T) {
+		var list []routers_moderation.ModeratorEntry
+		DecodeJSON(t, adminSession.MakeRequest(t, NewRequest(t, "GET", "/-/moderation/moderators"), http.StatusOK), &list)
+		names := map[string]bool{}
+		for _, m := range list {
+			names[m.Name] = m.IsAdmin
+		}
+		assert.True(t, names["user1"], "the site admin, marked as one")
+		assert.NotContains(t, names, "user2")
+		loginUser(t, "user5").MakeRequest(t, NewRequest(t, "GET", "/-/moderation/moderators"), http.StatusNotFound)
 	})
 }

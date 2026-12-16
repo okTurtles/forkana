@@ -8,13 +8,15 @@ import (
 	"net/http"
 	"strconv"
 
+	user_model "code.gitea.io/gitea/models/user"
 	"code.gitea.io/gitea/modules/setting"
 	"code.gitea.io/gitea/modules/util"
 	"code.gitea.io/gitea/services/context"
 	moderation_service "code.gitea.io/gitea/services/moderation"
 )
 
-// Refusal codes of the take, assign, unassign and Change part endpoints, for the page's copy.
+// Refusal codes of the take, assign, unassign, Assign to… and Change part endpoints, for the
+// page's copy.
 const (
 	codeAtLimit         = "at_limit"
 	codeNoneLeft        = "none_left"
@@ -26,6 +28,10 @@ const (
 	codeBadCount        = "bad_count"
 	codeCannotAct       = "cannot_act"
 	codeBadSection      = "bad_section"
+	codeNotModerator    = "not_moderator"
+	codeTargetAtLimit   = "target_at_limit"
+	codeTargetOwnCase   = "target_own_case"
+	codeTargetNotAdmin  = "target_not_admin"
 )
 
 // refusals maps the service's errors to their code. They are all 409: the case's or the
@@ -42,6 +48,9 @@ var refusals = []struct {
 	{moderation_service.ErrCaseClosed, codeClosed},
 	{moderation_service.ErrNotYours, codeNotYours},
 	{moderation_service.ErrCannotAct, codeCannotAct},
+	{moderation_service.ErrTargetAtLimit, codeTargetAtLimit},
+	{moderation_service.ErrTargetOwnCase, codeTargetOwnCase},
+	{moderation_service.ErrTargetNotAdmin, codeTargetNotAdmin},
 }
 
 // refusalCode returns the code of a refusal, or "" for any other error.
@@ -59,7 +68,7 @@ func refusalCode(err error) string {
 // its own copy instead.
 func refuse(ctx *context.Context, status int, code string) {
 	var msg string
-	if code == codeAtLimit {
+	if code == codeAtLimit || code == codeTargetAtLimit {
 		msg = ctx.Locale.TrString("moderation.take."+code, setting.Moderation.MaxAssignedCases)
 	} else {
 		msg = ctx.Locale.TrString("moderation.take." + code)
@@ -161,4 +170,79 @@ func UnassignMe(ctx *context.Context) {
 	}
 	result, err := moderation_service.UnassignMe(ctx, ctx.Doer, issue.ID)
 	answerAssign(ctx, "UnassignMe", result, err)
+}
+
+// AssignedUser is a moderator in the Assign to… answers.
+type AssignedUser struct {
+	ID     int64  `json:"id"`
+	Name   string `json:"name"`
+	Avatar string `json:"avatar"`
+}
+
+func assignedUser(ctx *context.Context, u *user_model.User) *AssignedUser {
+	if u == nil {
+		return nil
+	}
+	return &AssignedUser{ID: u.ID, Name: u.Name, Avatar: u.AvatarLink(ctx)}
+}
+
+// AssignToResponse is Assign to…'s answer: who holds the case now and who held it before
+// (Undo is Assign to… back to them), and the doer's counts.
+type AssignToResponse struct {
+	Assignee         *AssignedUser `json:"assignee"`
+	PreviousAssignee *AssignedUser `json:"previous_assignee"`
+	Mine             int           `json:"mine"`
+	RoomLeft         int           `json:"room_left"`
+}
+
+// AssignTo gives a case to a moderator, or to nobody with assignee 0, whoever holds it now
+// (POST /-/moderation/cases/{index}/assign-to, field assignee: a user id).
+func AssignTo(ctx *context.Context) {
+	assigneeID, err := strconv.ParseInt(ctx.FormString("assignee"), 10, 64)
+	if err != nil || assigneeID < 0 {
+		refuse(ctx, http.StatusUnprocessableEntity, codeNotModerator)
+		return
+	}
+	issue, _, err := caseIssueByIndex(ctx, ctx.PathParamInt64("index"))
+	if err != nil {
+		answerAssign(ctx, "AssignTo", nil, err)
+		return
+	}
+	result, err := moderation_service.AssignTo(ctx, ctx.Doer, issue.ID, assigneeID)
+	if errors.Is(err, moderation_service.ErrNotModerator) {
+		refuse(ctx, http.StatusUnprocessableEntity, codeNotModerator)
+		return
+	} else if err != nil {
+		answerAssign(ctx, "AssignTo", nil, err)
+		return
+	}
+	ctx.JSON(http.StatusOK, AssignToResponse{
+		Assignee:         assignedUser(ctx, result.Assignee),
+		PreviousAssignee: assignedUser(ctx, result.Previous),
+		Mine:             result.Mine,
+		RoomLeft:         result.RoomLeft,
+	})
+}
+
+// ModeratorEntry is one moderator of the Assign to… picker.
+type ModeratorEntry struct {
+	AssignedUser
+	Mine    int64 `json:"mine"`
+	AtLimit bool  `json:"at_limit"`
+	IsAdmin bool  `json:"is_admin"`
+}
+
+// Moderators lists the moderators a case can be given to, for the Assign to… picker
+// (GET /-/moderation/moderators).
+func Moderators(ctx *context.Context) {
+	choices, err := moderation_service.ListModerators(ctx)
+	if err != nil {
+		ctx.ServerError("ListModerators", err)
+		return
+	}
+	out := make([]ModeratorEntry, len(choices))
+	for i, m := range choices {
+		out[i] = ModeratorEntry{AssignedUser: *assignedUser(ctx, m.User), Mine: m.Mine, AtLimit: m.AtLimit, IsAdmin: m.User.IsAdmin}
+	}
+	ctx.JSON(http.StatusOK, out)
 }
