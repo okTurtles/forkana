@@ -15,6 +15,7 @@ import (
 	"code.gitea.io/gitea/models/unittest"
 	user_model "code.gitea.io/gitea/models/user"
 	"code.gitea.io/gitea/modules/gitrepo"
+	"code.gitea.io/gitea/modules/markup/markdown"
 	"code.gitea.io/gitea/modules/setting"
 	"code.gitea.io/gitea/modules/test"
 	moderation_service "code.gitea.io/gitea/services/moderation"
@@ -79,7 +80,24 @@ func TestModerationCase(t *testing.T) {
 	report(t, 5, caseCareer, moderation_model.ReasonNoSource, "No source for <b>NASA</b>.")
 	report(t, 8, caseCareer, moderation_model.ReasonNoSource, "Unsourced.")
 	report(t, 5, caseEarlyLife, moderation_model.ReasonDoxxing, "A birth date.")
-	writeReadme(t, caseReadmeEdited)
+	// an exact passage on the reported revision, for the article's highlights; by another
+	// reader, as user8's section report already covers it (the duplicate rule)
+	var retired markdown.SourceBlock
+	for _, b := range markdown.SourceBlocks(ctx, []byte(caseReadme)) {
+		if b.Quote == "Retired." {
+			retired = b
+		}
+	}
+	require.NotZero(t, retired.End)
+	retiredRange := fmt.Sprintf("%d-%d", retired.Start, retired.End)
+	_, err = moderation_service.SubmitReport(ctx, moderation_service.ReportInput{
+		Reporter: unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 10}), Repo: article,
+		ClientToken: uuid.NewString(), Anchor: moderation_model.AnchorExact, CommitSHA: reportedSHA,
+		SourceStart: retired.Start, SourceEnd: retired.End,
+		Reasons: []moderation_service.ReasonInput{{Reason: moderation_model.ReasonNoSource, Explanation: "When?"}},
+	})
+	require.NoError(t, err)
+	headSHA := writeReadme(t, caseReadmeEdited)
 
 	career, err := moderation_model.FindOpenCase(ctx, article.ID, caseCareer, moderation_model.ReasonNoSource)
 	require.NoError(t, err)
@@ -91,9 +109,9 @@ func TestModerationCase(t *testing.T) {
 	t.Run("Page", func(t *testing.T) {
 		doc := NewHTMLParser(t, adminSession.MakeRequest(t, NewRequest(t, "GET", caseURL), http.StatusOK).Body)
 		reports := doc.Find(".moderation-case-reports")
-		assert.Equal(t, "2", reports.AttrOr("data-reporters", ""))
+		assert.Equal(t, "3", reports.AttrOr("data-reporters", ""))
 		items := reports.Find("li")
-		require.Equal(t, 2, items.Length())
+		require.Equal(t, 3, items.Length(), "user5's and user8's section reports, user10's passage")
 		assert.Equal(t, "user5", items.First().AttrOr("data-reporter", ""))
 		assert.Equal(t, "No source for <b>NASA</b>.", items.First().Text(), "plain text: the tag is escaped, not rendered")
 		assert.Zero(t, items.Find("b").Length())
@@ -126,5 +144,49 @@ func TestModerationCase(t *testing.T) {
 			parts = append(parts, p.ID)
 		}
 		assert.Equal(t, []string{moderation_model.SectionIntro, caseEarlyLife, caseCareer, moderation_model.SectionWholeArticle}, parts)
+	})
+
+	t.Run("Article", func(t *testing.T) {
+		get := func(t *testing.T, at string) *moderation_service.CaseArticle {
+			t.Helper()
+			resp := adminSession.MakeRequest(t, NewRequest(t, "GET", caseURL+"/article"+at), http.StatusOK)
+			var out moderation_service.CaseArticle
+			DecodeJSON(t, resp, &out)
+			return &out
+		}
+		now := get(t, "")
+		assert.Equal(t, headSHA, now.CommitSHA)
+		assert.Contains(t, string(now.HTML), "from 1950")
+		assert.Empty(t, now.Highlights, "the passage was reported on another revision")
+
+		then := get(t, "?at=reported")
+		assert.Equal(t, reportedSHA, then.CommitSHA)
+		assert.NotContains(t, string(then.HTML), "from 1950")
+		assert.Contains(t, string(then.HTML), `data-source-range="`+retiredRange+`"`)
+		assert.Equal(t, []moderation_service.CaseHighlight{{Range: retiredRange, Reporter: "user10"}}, then.Highlights)
+
+		// the article's owner, were they a moderator, would see the passage but not who quoted it
+		asOwner, err := moderation_service.RenderCaseArticle(ctx, article.Owner, career, true)
+		require.NoError(t, err)
+		assert.Equal(t, []moderation_service.CaseHighlight{{Range: retiredRange}}, asOwner.Highlights)
+	})
+
+	t.Run("Compare", func(t *testing.T) {
+		resp := adminSession.MakeRequest(t, NewRequest(t, "GET", caseURL+"/compare"), http.StatusOK)
+		var out moderation_service.CaseCompare
+		DecodeJSON(t, resp, &out)
+		assert.Equal(t, reportedSHA, out.From)
+		assert.Equal(t, headSHA, out.To)
+		assert.False(t, out.Unavailable)
+		require.Len(t, out.Hunks, 1, "one change")
+		assert.Equal(t, 6, out.Hunks[0].OldStart, "three lines of context before line 9")
+	})
+
+	t.Run("OnlyModerators", func(t *testing.T) {
+		reader := loginUser(t, "user5")
+		for _, path := range []string{"/article", "/compare"} {
+			reader.MakeRequest(t, NewRequest(t, "GET", caseURL+path), http.StatusNotFound)
+			adminSession.MakeRequest(t, NewRequest(t, "GET", "/-/moderation/cases/99999"+path), http.StatusNotFound)
+		}
 	})
 }
