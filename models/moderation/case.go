@@ -214,6 +214,38 @@ func HasPriorRemoval(ctx context.Context, repoID int64) (bool, error) {
 		Exist()
 }
 
+// CountUpheldViolations counts the cases that upheld a violation by the user: closed cases
+// about an article they own or about them, whose decision removed something, and that weren't
+// overturned. The case page's owner line shows it. Resolved and dismissed cases put nothing on
+// the record (foundations decisions 13); Story 3's record may count more.
+func CountUpheldViolations(ctx context.Context, userID int64) (int64, error) {
+	if userID <= 0 {
+		return 0, nil
+	}
+	return db.GetEngine(ctx).Table("moderation_case").
+		Join("INNER", "issue", "issue.id = moderation_case.issue_id").
+		Where(builder.Eq{
+			"moderation_case.decision": DecisionRemoved,
+			"issue.is_closed":          true,
+		}.And(builder.Neq{"moderation_case.resolution": ResolutionOverturned}).
+			And(builder.Or(
+				builder.In("moderation_case.target_repo_id",
+					builder.Select("repository.id").From("repository").Where(builder.Eq{"repository.owner_id": userID})),
+				builder.Eq{"moderation_case.target_user_id": userID},
+			))).
+		Count()
+}
+
+// CountEarlierCases counts the closed cases on a repository other than exceptIssueID, merged ones
+// left out (their reports went on in another case): the case page's "Earlier cases" marker.
+func CountEarlierCases(ctx context.Context, repoID, exceptIssueID int64) (int64, error) {
+	return db.GetEngine(ctx).Table("moderation_case").
+		Join("INNER", "issue", "issue.id = moderation_case.issue_id").
+		Where(builder.Eq{"moderation_case.target_repo_id": repoID, "issue.is_closed": true}.
+			And(builder.Neq{"moderation_case.resolution": ResolutionMerged, "moderation_case.issue_id": exceptIssueID})).
+		Count()
+}
+
 // SetCasePart moves a case to another part of its target (Change part). The caller holds the
 // target's lock and has checked that no other open case has the new key.
 func SetCasePart(ctx context.Context, caseIssueID int64, section, title string) error {

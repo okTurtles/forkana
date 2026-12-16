@@ -242,3 +242,41 @@ func TestCountReportsByReporter(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, [2]int64{0, 0}, [2]int64{filed, upheld})
 }
+
+func TestCaseRecordCounts(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	// Fixture issues stand for case issues; 1 to 3 are closed here. Repository 1 is user2's.
+	_, err := db.Exec(ctx, "UPDATE issue SET is_closed = ? WHERE id IN (1, 2, 3)", true)
+	require.NoError(t, err)
+	article := func(id int64, decision, resolution string) *moderation_model.Case {
+		return &moderation_model.Case{
+			IssueID: id, Kind: moderation_model.CaseKindArticle, TargetRepoID: 1,
+			Reason: moderation_model.ReasonNoSource, Decision: decision, Resolution: resolution,
+		}
+	}
+	for _, c := range []*moderation_model.Case{
+		article(1, moderation_model.DecisionRemoved, ""),
+		article(2, moderation_model.DecisionRemoved, moderation_model.ResolutionOverturned),
+		article(3, moderation_model.DecisionResolved, ""),
+		article(4, "", moderation_model.ResolutionMerged), // closed (fixture)
+		article(6, moderation_model.DecisionRemoved, ""),  // open
+		{IssueID: 5, Kind: moderation_model.CaseKindUser, TargetUserID: 2, Decision: moderation_model.DecisionRemoved}, // closed (fixture)
+	} {
+		require.NoError(t, moderation_model.InsertCase(ctx, c))
+	}
+
+	n, err := moderation_model.CountUpheldViolations(ctx, 2)
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, n, "the closed removal on their article and the one about them; not the overturned, resolved or open ones")
+	n, err = moderation_model.CountUpheldViolations(ctx, 4)
+	require.NoError(t, err)
+	assert.Zero(t, n)
+
+	n, err = moderation_model.CountEarlierCases(ctx, 1, 6)
+	require.NoError(t, err)
+	assert.EqualValues(t, 3, n, "closed cases 1 to 3; not the merged or the open one")
+	n, err = moderation_model.CountEarlierCases(ctx, 1, 1)
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, n, "not the case itself")
+}
