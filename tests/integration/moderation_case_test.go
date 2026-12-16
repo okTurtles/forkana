@@ -6,6 +6,7 @@ package integration
 import (
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -18,6 +19,7 @@ import (
 	"code.gitea.io/gitea/modules/markup/markdown"
 	"code.gitea.io/gitea/modules/setting"
 	"code.gitea.io/gitea/modules/test"
+	routers_moderation "code.gitea.io/gitea/routers/web/moderation"
 	moderation_service "code.gitea.io/gitea/services/moderation"
 	files_service "code.gitea.io/gitea/services/repository/files"
 	"code.gitea.io/gitea/tests"
@@ -188,5 +190,68 @@ func TestModerationCase(t *testing.T) {
 			reader.MakeRequest(t, NewRequest(t, "GET", caseURL+path), http.StatusNotFound)
 			adminSession.MakeRequest(t, NewRequest(t, "GET", "/-/moderation/cases/99999"+path), http.StatusNotFound)
 		}
+	})
+
+	// Last: it moves and merges cases.
+	t.Run("ChangePart", func(t *testing.T) {
+		type refusal struct {
+			Code string `json:"code"`
+		}
+		post := func(t *testing.T, s *TestSession, index int64, section string, status int) *httptest.ResponseRecorder {
+			t.Helper()
+			req := NewRequestWithValues(t, "POST", fmt.Sprintf("/-/moderation/cases/%d/part", index),
+				map[string]string{"_csrf": GetUserCSRFToken(t, s), "section": section})
+			return s.MakeRequest(t, req, status)
+		}
+		code := func(t *testing.T, resp *httptest.ResponseRecorder) string {
+			t.Helper()
+			var r refusal
+			DecodeJSON(t, resp, &r)
+			return r.Code
+		}
+
+		early, err := moderation_model.FindOpenCase(ctx, article.ID, caseEarlyLife, moderation_model.ReasonDoxxing)
+		require.NoError(t, err)
+		earlyIssue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: early.IssueID})
+		require.NoError(t, moderation_model.ReturnToModerator(ctx, early.IssueID, moderation_model.AttentionNeedsReply, 0))
+
+		assert.Equal(t, "bad_section", code(t, post(t, adminSession, earlyIssue.Index, "user-content-no-such-heading", http.StatusUnprocessableEntity)))
+
+		// no doxxing case on Career: the case moves, and the moderator's action clears its attention
+		var moved routers_moderation.ChangePartResponse
+		DecodeJSON(t, post(t, adminSession, earlyIssue.Index, caseCareer, http.StatusOK), &moved)
+		assert.False(t, moved.Merged)
+		assert.Equal(t, earlyIssue.Index, moved.Case.Index)
+		c, err := moderation_model.GetCase(ctx, early.IssueID)
+		require.NoError(t, err)
+		assert.Equal(t, caseCareer, c.SectionAnchor)
+		assert.Equal(t, "Career", c.SectionTitle)
+		assert.Empty(t, c.Attention)
+
+		// a no-source case on the introduction merges into the Career one
+		report(t, 9, moderation_model.SectionIntro, moderation_model.ReasonNoSource, "Unsourced intro.")
+		intro, err := moderation_model.FindOpenCase(ctx, article.ID, moderation_model.SectionIntro, moderation_model.ReasonNoSource)
+		require.NoError(t, err)
+		require.NotNil(t, intro)
+		introIssue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: intro.IssueID})
+		var merged routers_moderation.ChangePartResponse
+		DecodeJSON(t, post(t, adminSession, introIssue.Index, caseCareer, http.StatusOK), &merged)
+		assert.True(t, merged.Merged)
+		assert.Equal(t, careerIssue.Index, merged.Case.Index)
+		assert.Equal(t, fmt.Sprintf("%s/-/moderation/cases/%d", setting.AppSubURL, careerIssue.Index), merged.Case.Link)
+		assert.Equal(t, "closed", code(t, post(t, adminSession, introIssue.Index, moderation_model.SectionWholeArticle, http.StatusConflict)))
+
+		// a case the moderator reported is theirs: another moderator changes its part
+		report(t, 1, caseEarlyLife, moderation_model.ReasonGraphicViolence, "Gore.")
+		own, err := moderation_model.FindOpenCase(ctx, article.ID, caseEarlyLife, moderation_model.ReasonGraphicViolence)
+		require.NoError(t, err)
+		ownIssue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: own.IssueID})
+		assert.Equal(t, "cannot_act", code(t, post(t, adminSession, ownIssue.Index, caseCareer, http.StatusConflict)))
+
+		post(t, loginUser(t, "user5"), ownIssue.Index, caseCareer, http.StatusNotFound)
+
+		// without the CSRF token
+		adminSession.MakeRequest(t, NewRequestWithValues(t, "POST", fmt.Sprintf("/-/moderation/cases/%d/part", ownIssue.Index),
+			map[string]string{"section": caseCareer}), http.StatusBadRequest)
 	})
 }

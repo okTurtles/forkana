@@ -5,6 +5,7 @@ package moderation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -29,11 +30,21 @@ type ChangePartResult struct {
 	Merged bool
 }
 
+// ErrCannotAct refuses Change part on a case the doer can't act on: their own (about their
+// article or them, or reported by them), or an escalated one when they aren't a site admin.
+var ErrCannotAct = errors.New("you can't act on this case")
+
 // ChangeCasePart moves an open case reported on the wrong part of its article to another part
 // (Change part, foundations decisions 13). Section is a heading id of the article's current
 // README, moderation_model.SectionIntro or moderation_model.SectionWholeArticle. When the
 // article already has an open case for the same reason on that part, the case is merged into
 // it: its reports move there, and it closes with ResolutionMerged.
+//
+// Any moderator who can act on the case can change its part; they don't have to hold it. It
+// is refused with ErrCannotAct on the doer's own cases and, for a moderator who isn't a site
+// admin, on an escalated case; with ErrCaseClosed on a closed one. It clears the case's
+// attention (a moderator's action, foundations decisions 12) and doesn't restart its
+// assignment timer (an edit of the part, queue-take decisions).
 func ChangeCasePart(ctx context.Context, doer *user_model.User, caseIssueID int64, section string) (*ChangePartResult, error) {
 	isModerator, err := IsModerator(ctx, doer)
 	if err != nil {
@@ -85,7 +96,17 @@ func ChangeCasePart(ctx context.Context, doer *user_model.User, caseIssueID int6
 			return fmt.Errorf("get case issue: %w", err)
 		}
 		if issue.IsClosed {
-			return util.NewInvalidArgumentErrorf("case %d is closed", c.IssueID)
+			return ErrCaseClosed
+		}
+		if c.NeedsAdmin && !doer.IsAdmin {
+			return ErrCannotAct
+		}
+		own, err := moderation_model.OwnCaseIssueIDs(ctx, doer.ID, []int64{c.IssueID})
+		if err != nil {
+			return err
+		}
+		if own.Contains(c.IssueID) {
+			return ErrCannotAct
 		}
 		if c.SectionAnchor == section {
 			result = &ChangePartResult{Case: c}
@@ -117,6 +138,10 @@ func moveCase(ctx context.Context, doer *user_model.User, role moderation_model.
 		return fmt.Errorf("set case part: %w", err)
 	}
 	c.SectionAnchor, c.SectionTitle = section, title
+	if err := moderation_model.ClearAttention(ctx, c.IssueID); err != nil {
+		return fmt.Errorf("clear attention: %w", err)
+	}
+	c.Attention = ""
 	if err := repo.LoadOwner(ctx); err != nil {
 		return fmt.Errorf("load article owner: %w", err)
 	}

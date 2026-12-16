@@ -941,6 +941,7 @@ func registerWebRoutes(m *web.Router) {
 		m.Post("/take", moderation.TakeNext)
 		m.Post("/cases/{index}/assign", moderation.AssignToMe)
 		m.Post("/cases/{index}/unassign", moderation.UnassignMe)
+		m.Post("/cases/{index}/part", moderation.ChangePart)
 	}, moderation.RequireEnabled, reqSignIn, reqModerator)
 	// ***** END: Moderation *****
 

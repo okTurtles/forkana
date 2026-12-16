@@ -14,7 +14,7 @@ import (
 	moderation_service "code.gitea.io/gitea/services/moderation"
 )
 
-// Refusal codes of the take, assign and unassign endpoints, for the page's copy.
+// Refusal codes of the take, assign, unassign and Change part endpoints, for the page's copy.
 const (
 	codeAtLimit         = "at_limit"
 	codeNoneLeft        = "none_left"
@@ -24,6 +24,8 @@ const (
 	codeClosed          = "closed"
 	codeNotYours        = "not_yours"
 	codeBadCount        = "bad_count"
+	codeCannotAct       = "cannot_act"
+	codeBadSection      = "bad_section"
 )
 
 // refusals maps the service's errors to their code. They are all 409: the case's or the
@@ -39,6 +41,7 @@ var refusals = []struct {
 	{moderation_service.ErrOwnCase, codeOwnCase},
 	{moderation_service.ErrCaseClosed, codeClosed},
 	{moderation_service.ErrNotYours, codeNotYours},
+	{moderation_service.ErrCannotAct, codeCannotAct},
 }
 
 // refusalCode returns the code of a refusal, or "" for any other error.
