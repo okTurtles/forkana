@@ -40,6 +40,8 @@ func TestReopenCase(t *testing.T) {
 			{name: "withArticle", repo: 1, section: "b", reason: spam, created: 3, closed: 1},
 			{name: "theirs", repo: 4, reason: spam, created: 3, closed: 1}, // o's article
 			{name: "closed", repo: 1, section: "c", reason: spam, created: 3, closed: 1},
+			{name: "twin", repo: 1, section: "d", reason: spam, created: 3, closed: 1},
+			{name: "twinOpen", repo: 1, section: "d", reason: spam, created: 4},
 		})
 		_, err := db.Exec(ctx, "UPDATE moderation_case SET merged_into_issue_id = ?, resolution = ? WHERE issue_id = ?", c["open"].ID, moderation_model.ResolutionMerged, c["merged"].ID)
 		require.NoError(t, err)
@@ -55,6 +57,7 @@ func TestReopenCase(t *testing.T) {
 			"NotClosed":   {name: "open", reason: "Again.", want: ErrNotClosed},
 			"Merged":      {name: "merged", reason: "Again.", want: ErrMerged},
 			"WithArticle": {name: "withArticle", reason: "Again.", want: ErrMerged},
+			"OpenCase":    {name: "twin", reason: "Again.", want: ErrOpenCaseExists},
 			"CannotAct":   {name: "theirs", reason: "Again.", want: ErrCannotAct},
 			"NoReason":    {name: "closed", reason: "  ", want: ErrBadReason},
 			"LongReason":  {name: "closed", reason: strings.Repeat("é", moderation_model.MaxAuditSummaryLength+1), want: ErrBadReason},
