@@ -26,6 +26,9 @@ var (
 	// ErrMerged: the case was merged into another, or closed because another case removed the
 	// whole article. Either way it can't reopen on its own.
 	ErrMerged = errors.New("the case was merged or closed with its article")
+	// ErrOpenCaseExists: a newer open case has the case's part and reason, and the reports go
+	// there. One open case per part and reason.
+	ErrOpenCaseExists = errors.New("another open case has the case's part and reason")
 	// ErrBadReason: the reason is missing or longer than MaxAuditSummaryLength. A 422.
 	ErrBadReason = util.NewInvalidArgumentErrorf("a reopen needs a reason of at most %d characters", moderation_model.MaxAuditSummaryLength)
 )
@@ -37,7 +40,8 @@ var (
 // decision, its verdicts and the reason issues stay as they are until the new decision, which
 // supersedes them.
 //
-// Refusals come in this order: ErrNotClosed, ErrMerged, ErrCannotAct, ErrBadReason. It runs
+// Refusals come in this order: ErrNotClosed, ErrMerged, ErrOpenCaseExists, ErrCannotAct,
+// ErrBadReason. It runs
 // under the article's lock then the case's, in one transaction, and notifies nobody.
 func ReopenCase(ctx context.Context, doer *user_model.User, caseIssueID int64, reason string) (*issues_model.Issue, error) {
 	if err := requireModerator(ctx, doer); err != nil {
@@ -74,6 +78,16 @@ func ReopenCase(ctx context.Context, doer *user_model.User, caseIssueID int64, r
 		}
 		if c.MergedIntoIssueID != 0 || c.Resolution == moderation_model.ResolutionMerged || c.Resolution == moderation_model.ResolutionArticleRemoved {
 			return ErrMerged
+		}
+		// Under the article's lock, as SubmitReport looks for it.
+		if c.TargetRepoID != 0 {
+			open, err := moderation_model.FindOpenCase(ctx, c.TargetRepoID, c.SectionAnchor, c.Reason)
+			if err != nil {
+				return fmt.Errorf("find an open case on the part: %w", err)
+			}
+			if open != nil {
+				return ErrOpenCaseExists
+			}
 		}
 		if err := checkCanAct(ctx, doer, c); err != nil {
 			return err
