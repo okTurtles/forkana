@@ -56,7 +56,7 @@ func Decide(ctx *context.Context) {
 		answerError(ctx, "ApplyDecision", err, codeBadDecision)
 		return
 	}
-	// Only a whole-article removal (sprint 6) closes other cases: an empty list, not null.
+	// Only a whole-article removal closes other cases: an empty list, not null.
 	closedCases := result.ClosedCases
 	if closedCases == nil {
 		closedCases = []moderation_service.CaseRef{}

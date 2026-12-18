@@ -31,7 +31,7 @@ var (
 	ErrNoteTooLong          = util.NewInvalidArgumentErrorf("a note is longer than %d characters", MaxNoteLength)
 )
 
-// DecisionInput is a moderator's decision on a case (the decision box, #543). The notes are
+// DecisionInput is a moderator's decision on a case (the decision box). The notes are
 // plain text.
 type DecisionInput struct {
 	Decision string // a moderation_model.Decision* value
@@ -42,8 +42,6 @@ type DecisionInput struct {
 	ReporterNote string
 	// AdminNote goes with Escalate to the site admin: optional, internal.
 	AdminNote string
-	// Request sources' passages and deadline, Remove's scope and the action on the owner come
-	// with Story 1 sprint 6 (#522, PR 2).
 }
 
 // DecisionResult is what ApplyDecision did.
@@ -51,17 +49,17 @@ type DecisionResult struct {
 	Case   *moderation_model.Case
 	Issue  *issues_model.Issue
 	Closed bool // the decision closed the case
-	// ClosedCases are the other cases the decision closed (a whole-article removal, sprint 6).
+	// ClosedCases are the other cases the decision closed (a whole-article removal).
 	ClosedCases []CaseRef
-	// ReportIssueIDs are the reason issues the decision gave a verdict to: the reporters sprint
-	// 8 tells of the outcome.
+	// ReportIssueIDs are the reason issues the decision gave a verdict to: the reporters told of
+	// the outcome, once they are told.
 	ReportIssueIDs []int64
 	Mine           int // the doer's open cases after the decision
 	RoomLeft       int // cases the doer can still take
 }
 
-// decisionsNow are the decisions ApplyDecision applies. Request sources and Remove come with
-// sprint 6.
+// decisionsNow are the decisions ApplyDecision applies. Request sources and Remove aren't
+// applied yet.
 var decisionsNow = []string{
 	moderation_model.DecisionDismissed,
 	moderation_model.DecisionResolved,
@@ -93,7 +91,7 @@ func DecisionChoices(doer *user_model.User) []string {
 // the fields (ErrBadDecision, ErrOwnerNoteRequired, ErrReporterNoteRequired, ErrNoteTooLong).
 // Everything is written in one transaction, under the article's lock then the case's: a refused
 // decision writes nothing. Nothing is notified: the cases repository is unwatched, and
-// the reporters' and owner's notices are sprint 8's.
+// telling the reporters and the owner isn't built yet.
 func ApplyDecision(ctx context.Context, doer *user_model.User, caseIssueID int64, in DecisionInput) (*DecisionResult, error) {
 	if err := requireModerator(ctx, doer); err != nil {
 		return nil, err
@@ -155,8 +153,8 @@ func ApplyDecision(ctx context.Context, doer *user_model.User, caseIssueID int64
 	for _, id := range result.ReportIssueIDs {
 		issue_indexer.UpdateIssueIndexer(ctx, id)
 	}
-	// Sprint 8 (#523, #526): tell the reporters of result.ReportIssueIDs and the owner here,
-	// after the commit.
+	// Telling the reporters of result.ReportIssueIDs and the owner goes here, after the
+	// commit.
 	counts, err := assignResult(ctx, doer, nil)
 	if err != nil {
 		return nil, err

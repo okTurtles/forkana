@@ -47,7 +47,7 @@ const (
 const (
 	PriorityNormal         = 0
 	PriorityHigh           = 1 // a harmful reason, or three or more submissions on the case
-	PriorityDeadlinePassed = 2 // Request sources, and the deadline passed: after child safety, for every moderator (#519)
+	PriorityDeadlinePassed = 2 // Request sources, and the deadline passed: after child safety, for every moderator
 	PriorityChildSafety    = 3 // a child-safety case: reviewed first
 	highPrioritySubmits    = 3
 )
@@ -686,7 +686,7 @@ func anchorsOverlap(s *moderation_model.Submission, status moderation_model.Anch
 		return s.AnchorStatus == status
 	}
 	// A section report is about the whole part, and both submissions are in the case of that
-	// part: a reason already reported on the same part is a repeat (#515), whatever passage
+	// part: a reason already reported on the same part is a repeat, whatever passage
 	// the other submission pointed at.
 	if s.AnchorStatus == moderation_model.AnchorSection || status == moderation_model.AnchorSection {
 		return true
@@ -759,7 +759,7 @@ func updateCasePriority(ctx context.Context, issue *issues_model.Issue, c *moder
 	return nil
 }
 
-// casePriority is a case's priority (#519): child safety first, then an open Request sources
+// casePriority is a case's priority: child safety first, then an open Request sources
 // case whose deadline passed, then High, which is a harmful reason or three or more
 // submissions. submissions counts the case's submissions with a report not on hold: a
 // child-safety or harmful case with none is normal, but a passed deadline still counts.

@@ -39,7 +39,7 @@ const (
 	caseEarlyLife    = "user-content-early-life"
 )
 
-// TestModerationCase is the case page (#521) over a real article: the README is rewritten with
+// TestModerationCase is the case page over a real article: the README is rewritten with
 // two sections, reported, then edited, so the page has something to compare.
 func TestModerationCase(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()

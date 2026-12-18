@@ -329,8 +329,8 @@ func EndAssignment(ctx context.Context, caseIssueID int64) error {
 // notes, label, part or reason edits and other moderators' comments don't restart it, and
 // there is no "extend" action.
 //
-// Escalate calls it (ApplyDecision). TODO: Request sources (Story 1 sprint 6, #522) and the
-// messages to the owner and the reporters (sprints 10-11) must too.
+// Escalate calls it (ApplyDecision). TODO: Request sources and the messages to the owner and the
+// reporters must too.
 func RestartAssignmentTimer(ctx context.Context, caseIssueID int64, now timeutil.TimeStamp) error {
 	_, err := db.GetEngine(ctx).ID(caseIssueID).Cols("assigned_unix").Update(&Case{AssignedUnix: now})
 	return err

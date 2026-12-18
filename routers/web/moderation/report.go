@@ -42,7 +42,7 @@ type ReportRequest struct {
 // ReportResponse is the answer: Status is "filed", "existing" (the token was already used) or
 // "already_reported" (every reason is a repeat; nothing was written). Part is the part of the
 // article the report is on, for every status; Opened and Joined split Filed into the reasons
-// that opened a case and those that joined one already open, for the confirmation (#517).
+// that opened a case and those that joined one already open, for the confirmation.
 type ReportResponse struct {
 	Status       string                         `json:"status"`
 	SubmissionID int64                          `json:"submission_id,omitempty"`
@@ -51,7 +51,7 @@ type ReportResponse struct {
 	Repeated     []string                       `json:"repeated"`
 	Opened       []string                       `json:"opened"`
 	Joined       []string                       `json:"joined"`
-	// Counts are the reader's reports so far, this one included (#540); left out when they
+	// Counts are the reader's reports so far, this one included; left out when they
 	// couldn't be counted.
 	Counts *ReportCounts `json:"counts,omitempty"`
 }

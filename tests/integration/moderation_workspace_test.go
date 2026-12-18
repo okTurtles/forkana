@@ -85,7 +85,7 @@ func TestModerationWorkspace(t *testing.T) {
 			s.MakeRequest(t, NewRequest(t, "GET", "/-/moderation/cases/999"), http.StatusNotFound)
 		}
 
-		// #538: the account menu and the phone drawer show the role and Moderation, with
+		// The account menu and the phone drawer show the role and Moderation, with
 		// the count of the moderator's own open cases
 		doc := NewHTMLParser(t, moderatorSession.MakeRequest(t, NewRequest(t, "GET", "/"), http.StatusOK).Body)
 		entry := doc.Find("#navbar-moderation")

@@ -1,8 +1,8 @@
 {{template "moderation/layout_head" (dict "ctxData" . "pageClass" "moderation-queue")}}
-{{/* The moderation queue (#542; Figma 1.5 8703:28199, mobile 8703:28875, 1.5a 8703:29345 and
+{{/* The moderation queue (Figma 1.5 8703:28199, mobile 8703:28875, 1.5a 8703:29345 and
      8703:30024, 1.5b 8703:30511 and 8703:31197, 1.5b-a 8798:41692, 1.5c 8159:3267). Its data
      is .Queue, a moderation_service.QueueView, and .QueueOptions, the parsed parameters (the
-     contracts of #519 and #520). Times are filled in by web_src/js/features/moderation-queue.ts
+     queue's browse and take contracts). Times are filled in by web_src/js/features/moderation-queue.ts
      from the data-* Unix timestamps, with the server's relative time as the fallback. */}}
 {{$q := .Queue}}
 {{$s := $q.Summary}}

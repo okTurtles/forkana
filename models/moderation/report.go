@@ -54,8 +54,8 @@ func InsertReport(ctx context.Context, r *Report) error {
 }
 
 // CountReportsByReporter counts a reader's reports, one per reason reported, and how many of
-// them a moderator upheld: the "Your reports: N filed · M upheld." of the report confirmation
-// (#540). It is one query.
+// them a moderator upheld: the "Your reports: N filed · M upheld." of the report confirmation.
+// It is one query.
 func CountReportsByReporter(ctx context.Context, reporterID int64) (filed, upheld int64, err error) {
 	if reporterID <= 0 {
 		return 0, 0, nil
