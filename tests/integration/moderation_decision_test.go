@@ -1,0 +1,145 @@
+// Copyright 2026 okTurtles Foundation. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+package integration
+
+import (
+	"fmt"
+	"maps"
+	"net/http"
+	"testing"
+
+	issues_model "code.gitea.io/gitea/models/issues"
+	moderation_model "code.gitea.io/gitea/models/moderation"
+	repo_model "code.gitea.io/gitea/models/repo"
+	"code.gitea.io/gitea/models/unittest"
+	user_model "code.gitea.io/gitea/models/user"
+	"code.gitea.io/gitea/modules/setting"
+	"code.gitea.io/gitea/modules/test"
+	moderation_service "code.gitea.io/gitea/services/moderation"
+	"code.gitea.io/gitea/tests"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+type decideAnswer struct {
+	Case struct {
+		Index int64  `json:"index"`
+		Link  string `json:"link"`
+	} `json:"case"`
+	Closed       bool             `json:"closed"`
+	ClosedCases  []map[string]any `json:"closed_cases"`
+	Mine         int              `json:"mine"`
+	RoomLeft     int              `json:"room_left"`
+	Code         string           `json:"code"`
+	ErrorMessage string           `json:"errorMessage"`
+}
+
+// TestModerationDecision is the decision endpoint (#522) over HTTP: access, a refusal of each
+// kind and a decision that closes the case.
+func TestModerationDecision(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	defer test.MockVariableValue(&setting.Moderation.Enabled, true)()
+
+	admin := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1}) // a site admin: a moderator
+	reader := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
+	article := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	require.NoError(t, article.LoadOwner(t.Context()))
+	require.NoError(t, article.LoadSubject(t.Context()))
+	_, err := moderation_service.EnsureSetup(t.Context(), moderation_service.SetupOptions{Owner: admin})
+	require.NoError(t, err)
+
+	adminSession := loginUser(t, admin.Name)
+	readerSession := loginUser(t, reader.Name)
+	req := NewRequestWithJSON(t, "POST", fmt.Sprintf("/subject/%s/%s/-/report", article.SubjectRelation.Slug, article.Owner.Name), reportBody{
+		ClientToken: uuid.NewString(), Anchor: "whole",
+		Reasons: []reportReason{{"no-source", "Explained."}},
+	})
+	req.SetHeader("X-Csrf-Token", GetUserCSRFToken(t, readerSession))
+	readerSession.MakeRequest(t, req, http.StatusOK)
+
+	c, err := moderation_model.FindOpenCase(t.Context(), article.ID, moderation_model.SectionWholeArticle, moderation_model.ReasonNoSource)
+	require.NoError(t, err)
+	require.NotNil(t, c)
+	caseIssue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: c.IssueID})
+	url := fmt.Sprintf("/-/moderation/cases/%d/decide", caseIssue.Index)
+
+	post := func(t *testing.T, s *TestSession, fields map[string]string, status int) *decideAnswer {
+		t.Helper()
+		values := map[string]string{"_csrf": GetUserCSRFToken(t, s)}
+		maps.Copy(values, fields)
+		resp := s.MakeRequest(t, NewRequestWithValues(t, "POST", url, values), status)
+		answer := new(decideAnswer)
+		if status != http.StatusNotFound {
+			DecodeJSON(t, resp, answer)
+		}
+		return answer
+	}
+	resolved := map[string]string{"decision": "resolved", "owner_note": "Thanks for the source."}
+
+	t.Run("Access", func(t *testing.T) {
+		post(t, readerSession, resolved, http.StatusNotFound)
+		// No CSRF token. A session of its own: the refusal clears the session's CSRF cookie.
+		loginUser(t, admin.Name).MakeRequest(t, NewRequestWithValues(t, "POST", url, resolved), http.StatusBadRequest)
+		adminSession.MakeRequest(t, NewRequestWithValues(t, "POST", "/-/moderation/cases/99999/decide",
+			map[string]string{"_csrf": GetUserCSRFToken(t, adminSession)}), http.StatusNotFound)
+		defer test.MockVariableValue(&setting.Moderation.Enabled, false)()
+		post(t, adminSession, resolved, http.StatusNotFound)
+	})
+
+	t.Run("NotYours", func(t *testing.T) {
+		answer := post(t, adminSession, resolved, http.StatusConflict)
+		assert.Equal(t, "not_yours", answer.Code)
+		assert.Equal(t, "This case isn't assigned to you.", answer.ErrorMessage)
+	})
+
+	// Assign to me, then decide.
+	adminSession.MakeRequest(t, NewRequestWithValues(t, "POST", fmt.Sprintf("/-/moderation/cases/%d/assign", caseIssue.Index),
+		map[string]string{"_csrf": GetUserCSRFToken(t, adminSession)}), http.StatusOK)
+
+	t.Run("Fields", func(t *testing.T) {
+		answer := post(t, adminSession, map[string]string{"decision": "resolved"}, http.StatusUnprocessableEntity)
+		assert.Equal(t, "owner_note_required", answer.Code)
+		assert.Equal(t, "Write a note to the article's owner.", answer.ErrorMessage, "the locale's text")
+		answer = post(t, adminSession, map[string]string{"decision": "dismissed", "owner_note": "Fine."}, http.StatusUnprocessableEntity)
+		assert.Equal(t, "reporter_note_required", answer.Code)
+		// a site admin can't escalate
+		answer = post(t, adminSession, map[string]string{"decision": "escalated"}, http.StatusUnprocessableEntity)
+		assert.Equal(t, "bad_decision", answer.Code)
+		assert.Empty(t, decisionAudit(t, c.IssueID), "a refused decision writes nothing")
+	})
+
+	t.Run("Resolved", func(t *testing.T) {
+		answer := post(t, adminSession, resolved, http.StatusOK)
+		assert.Equal(t, caseIssue.Index, answer.Case.Index)
+		assert.Equal(t, moderation_service.CaseLink(caseIssue.Index), answer.Case.Link)
+		assert.True(t, answer.Closed)
+		assert.NotNil(t, answer.ClosedCases, "an empty list, not null")
+		assert.Empty(t, answer.ClosedCases)
+		assert.Zero(t, answer.Mine)
+		assert.Equal(t, setting.Moderation.MaxAssignedCases, answer.RoomLeft)
+		require.Len(t, decisionAudit(t, c.IssueID), 1)
+
+		// the case page shows the decision in its timeline
+		resp := adminSession.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/%s/%s/issues/%d", setting.Moderation.Org, setting.Moderation.Repo, caseIssue.Index)), http.StatusOK)
+		assert.Contains(t, resp.Body.String(), "Thanks for the source.")
+
+		answer = post(t, adminSession, resolved, http.StatusConflict)
+		assert.Equal(t, "closed", answer.Code)
+	})
+}
+
+func decisionAudit(t *testing.T, caseIssueID int64) []*moderation_model.Audit {
+	t.Helper()
+	entries, err := moderation_model.FindAuditByCase(t.Context(), caseIssueID)
+	require.NoError(t, err)
+	out := make([]*moderation_model.Audit, 0, len(entries))
+	for _, e := range entries {
+		if e.Action == moderation_model.AuditDecided || e.Action == moderation_model.AuditEscalated {
+			out = append(out, e)
+		}
+	}
+	return out
+}
