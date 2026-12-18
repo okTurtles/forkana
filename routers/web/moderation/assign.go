@@ -15,8 +15,8 @@ import (
 	moderation_service "code.gitea.io/gitea/services/moderation"
 )
 
-// Refusal codes of the take, assign, unassign, Assign to… and Change part endpoints, for the
-// page's copy.
+// Refusal codes of the take, assign, unassign, Assign to…, Change part and decision endpoints,
+// for the page's copy.
 const (
 	codeAtLimit         = "at_limit"
 	codeNoneLeft        = "none_left"
@@ -32,6 +32,11 @@ const (
 	codeTargetAtLimit   = "target_at_limit"
 	codeTargetOwnCase   = "target_own_case"
 	codeTargetNotAdmin  = "target_not_admin"
+	// a decision's fields (422)
+	codeBadDecision          = "bad_decision"
+	codeOwnerNoteRequired    = "owner_note_required"
+	codeReporterNoteRequired = "reporter_note_required"
+	codeNoteTooLong          = "note_too_long"
 )
 
 // refusals maps the service's errors to their code. They are all 409: the case's or the
