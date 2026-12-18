@@ -127,13 +127,48 @@ func decisionsFor(doer *user_model.User) []string {
 }
 
 // DecisionChoices returns the decisions the doer can apply to the case now: the decision box's
-// choices. A site admin can't escalate, sources can be requested only once, and only a case
-// about an article can remove something.
-func DecisionChoices(doer *user_model.User, c *moderation_model.Case) []string {
+// choices. A site admin can't escalate, sources can be requested only once (requested, from
+// sourcesRequested), and only a case about an article can remove something.
+func DecisionChoices(doer *user_model.User, c *moderation_model.Case, requested bool) []string {
 	return slices.DeleteFunc(decisionsFor(doer), func(d string) bool {
-		return (d == moderation_model.DecisionSourcesRequested && c.Decision == moderation_model.DecisionSourcesRequested) ||
+		return (d == moderation_model.DecisionSourcesRequested && requested) ||
 			(d == moderation_model.DecisionRemoved && c.TargetRepoID == 0)
 	})
+}
+
+// sourcesRequested reports whether the case's sources were requested since it was opened or
+// last reopened: its latest decision is Request sources, or it is escalated and the last
+// decision before the escalation was. audit is the case's log, oldest first; only an escalated
+// case reads it.
+func sourcesRequested(c *moderation_model.Case, audit []*moderation_model.Audit) bool {
+	switch c.Decision {
+	case moderation_model.DecisionSourcesRequested:
+		return true
+	case moderation_model.DecisionEscalated:
+	default:
+		return false
+	}
+	for _, a := range slices.Backward(audit) {
+		switch a.Action {
+		case moderation_model.AuditReopened:
+			return false
+		case moderation_model.AuditDecided:
+			return a.Summary == moderation_model.DecisionSourcesRequested
+		}
+	}
+	return false
+}
+
+// loadSourcesRequested is sourcesRequested, reading the audit log only for an escalated case.
+func loadSourcesRequested(ctx context.Context, c *moderation_model.Case) (bool, error) {
+	if c.Decision != moderation_model.DecisionEscalated {
+		return sourcesRequested(c, nil), nil
+	}
+	audit, err := moderation_model.FindAuditByCase(ctx, c.IssueID)
+	if err != nil {
+		return false, fmt.Errorf("find case audit: %w", err)
+	}
+	return sourcesRequested(c, audit), nil
 }
 
 // ApplyDecision applies a moderator's decision to a case (report review, 1.6; foundations
@@ -275,6 +310,9 @@ func prepareDecision(ctx context.Context, doer *user_model.User, caseIssueID int
 		return nil, err
 	}
 	d := &decisionRun{doer: doer, issue: issue, c: c, in: in, now: timeutil.TimeStampNow()}
+	if d.requested, err = loadSourcesRequested(ctx, c); err != nil {
+		return nil, err
+	}
 	if err := d.checkCaseFields(ctx); err != nil {
 		return nil, err
 	}
@@ -354,6 +392,8 @@ type decisionRun struct {
 	in     DecisionInput
 	labels map[string]*issues_model.Label
 	now    timeutil.TimeStamp
+	// requested: the case's sources were already requested (sourcesRequested)
+	requested bool
 	// Request sources: the checked deadline and the blocks to flag
 	deadline timeutil.TimeStamp
 	blocks   []moderation_model.FlaggedBlock
@@ -386,7 +426,7 @@ func (d *decisionRun) checkCaseFields(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if d.c.Decision == moderation_model.DecisionSourcesRequested {
+	if d.requested {
 		return ErrAlreadyRequested
 	}
 	d.deadline, d.blocks = deadline, blocks
@@ -690,7 +730,7 @@ func (d *decisionRun) clearResolution(ctx context.Context) error {
 // sources were requested ends as sources-added when the owner fixed it (Resolved), and as
 // removed-after-deadline when it is removed once the deadline has passed.
 func (d *decisionRun) resolution() string {
-	if d.c.Decision != moderation_model.DecisionSourcesRequested {
+	if !d.requested {
 		return ""
 	}
 	switch {

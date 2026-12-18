@@ -278,7 +278,7 @@ func caseDecision(ctx context.Context, doer *user_model.User, issue *issues_mode
 	d := CaseDecision{DefaultDeadline: DefaultDeadline(time.Now()).Format(time.DateOnly)}
 	d.CanDecide = !issue.IsClosed && row.CanAct && (row.IsMine || (c.NeedsAdmin && doer.IsAdmin))
 	if d.CanDecide {
-		d.Choices = DecisionChoices(doer, c)
+		d.Choices = DecisionChoices(doer, c, sourcesRequested(c, audit))
 	}
 	d.CanReopen = issue.IsClosed && row.CanAct && c.MergedIntoIssueID == 0 &&
 		c.Resolution != moderation_model.ResolutionMerged && c.Resolution != moderation_model.ResolutionArticleRemoved

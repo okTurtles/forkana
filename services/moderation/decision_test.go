@@ -436,6 +436,29 @@ func TestApplyDecision(t *testing.T) {
 		assert.Equal(t, moderation_model.ActorAdmin, audit[1].ActorRole)
 	})
 
+	t.Run("RequestedThenEscalated", func(t *testing.T) {
+		// Request sources, then Escalate: the site admin can't request them again, and Resolved
+		// still ends the case as sources-added.
+		f.reset(t)
+		caseIssue := createQueueCases(t, f.casesRepo, []queueCase{{name: "r", repo: 1, reason: spam, created: 3, assignee: m.ID, assigned: 1}})["r"]
+		addReasonIssues(t, f.casesRepo, caseIssue, spam, []int64{8}, false)
+		_, err := ApplyDecision(ctx, m, caseIssue.ID, DecisionInput{Decision: moderation_model.DecisionSourcesRequested, OwnerNote: "Please source it."})
+		require.NoError(t, err)
+		_, err = ApplyDecision(ctx, m, caseIssue.ID, DecisionInput{Decision: moderation_model.DecisionEscalated})
+		require.NoError(t, err)
+
+		view, err := BuildCaseView(ctx, admin, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: caseIssue.ID}), getCase(t, caseIssue.ID))
+		require.NoError(t, err)
+		require.True(t, view.Decision.CanDecide)
+		assert.NotContains(t, view.Decision.Choices, moderation_model.DecisionSourcesRequested)
+		_, err = ApplyDecision(ctx, admin, caseIssue.ID, DecisionInput{Decision: moderation_model.DecisionSourcesRequested, OwnerNote: "Again."})
+		require.ErrorIs(t, err, ErrAlreadyRequested)
+
+		_, err = ApplyDecision(ctx, admin, caseIssue.ID, DecisionInput{Decision: moderation_model.DecisionResolved, OwnerNote: "Sourced."})
+		require.NoError(t, err)
+		assert.Equal(t, moderation_model.ResolutionSourcesAdded, getCase(t, caseIssue.ID).Resolution)
+	})
+
 	t.Run("Race", func(t *testing.T) {
 		// The holder's decision sent twice at once: one decision.
 		f.reset(t)
@@ -531,4 +554,29 @@ func TestSetReportVerdicts(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, decidable, 1)
 	assert.Equal(t, b.ID, decidable[0].IssueID)
+}
+
+func TestSourcesRequested(t *testing.T) {
+	decided := func(summary string) *moderation_model.Audit {
+		return &moderation_model.Audit{Action: moderation_model.AuditDecided, Summary: summary}
+	}
+	escalated := &moderation_model.Audit{Action: moderation_model.AuditEscalated}
+	reopened := &moderation_model.Audit{Action: moderation_model.AuditReopened}
+	for name, tc := range map[string]struct {
+		decision string
+		audit    []*moderation_model.Audit
+		want     bool
+	}{
+		"Undecided":            {decision: "", want: false},
+		"Requested":            {decision: moderation_model.DecisionSourcesRequested, want: true},
+		"Escalated":            {decision: moderation_model.DecisionEscalated, audit: []*moderation_model.Audit{escalated}, want: false},
+		"RequestedEscalated":   {decision: moderation_model.DecisionEscalated, audit: []*moderation_model.Audit{decided(moderation_model.DecisionSourcesRequested), escalated}, want: true},
+		"BeforeTheReopen":      {decision: moderation_model.DecisionEscalated, audit: []*moderation_model.Audit{decided(moderation_model.DecisionSourcesRequested), decided("1 upheld"), reopened, escalated}, want: false},
+		"ClosedSinceRequest":   {decision: moderation_model.DecisionEscalated, audit: []*moderation_model.Audit{decided(moderation_model.DecisionSourcesRequested), decided("1 upheld"), escalated}, want: false},
+		"ReopenedNotEscalated": {decision: moderation_model.DecisionResolved, audit: []*moderation_model.Audit{decided(moderation_model.DecisionSourcesRequested), decided("1 upheld"), reopened}, want: false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.want, sourcesRequested(&moderation_model.Case{Decision: tc.decision}, tc.audit))
+		})
+	}
 }
