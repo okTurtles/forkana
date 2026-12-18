@@ -117,13 +117,22 @@ func (a *articleLines) part(section string) (lines []CaseLine, ok bool) {
 }
 
 // without returns the README without its lines first to last (numbered from 1), with a final
-// newline. A blank line left on both sides of the cut becomes one.
+// newline. A blank line left on both sides of the cut becomes one, and lines joined by the cut
+// get one between them, so the text on either side parses as before (a setext heading or a
+// lazy continuation would take the line above it).
 func (a *articleLines) without(first, last int) string {
-	kept := make([]string, 0, len(a.lines))
+	kept := make([]string, 0, len(a.lines)+1)
 	kept = append(kept, a.lines[:first-1]...)
 	rest := a.lines[last:]
-	if len(kept) > 0 && len(rest) > 0 && strings.TrimSpace(kept[len(kept)-1]) == "" && strings.TrimSpace(rest[0]) == "" {
-		rest = rest[1:]
+	if len(kept) > 0 && len(rest) > 0 {
+		keptBlank := strings.TrimSpace(kept[len(kept)-1]) == ""
+		restBlank := strings.TrimSpace(rest[0]) == ""
+		switch {
+		case keptBlank && restBlank:
+			rest = rest[1:]
+		case !keptBlank && !restBlank:
+			kept = append(kept, "")
+		}
 	}
 	kept = append(kept, rest...)
 	for len(kept) > 0 && strings.TrimSpace(kept[len(kept)-1]) == "" {

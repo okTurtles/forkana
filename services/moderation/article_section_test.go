@@ -99,6 +99,15 @@ func numbered(first int, lines ...string) []CaseLine {
 	return out
 }
 
+func TestArticleWithout(t *testing.T) {
+	without := func(text string, first, last int) string {
+		return newArticleLines([]byte(text), nil).without(first, last)
+	}
+	assert.Equal(t, "A\n\nC\n", without("A\n\n## B\nb\n\nC\n", 3, 4), "two blank lines become one")
+	assert.Equal(t, "Text\n\nNext\n----\n", without("Text\n## B\nb\nNext\n----\n", 2, 3), "joined lines are kept apart")
+	assert.Equal(t, "A\n", without("A\n\n## B\nb\n", 3, 4), "no trailing blank line")
+}
+
 func TestLineDiff(t *testing.T) {
 	t.Run("Unchanged", func(t *testing.T) {
 		lines := numbered(5, "a", "b")
