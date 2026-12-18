@@ -84,6 +84,27 @@ func FindReportsByCase(ctx context.Context, caseIssueID int64) ([]*Report, error
 	return reports, db.GetEngine(ctx).Where(builder.Eq{"case_issue_id": caseIssueID}).Asc("issue_id").Find(&reports)
 }
 
+// FindDecidableReports returns the case's reports that a decision gives a verdict to: those
+// still pending and not on hold (held reports wait for Story 2.7's release), oldest first.
+func FindDecidableReports(ctx context.Context, caseIssueID int64) ([]*Report, error) {
+	reports := make([]*Report, 0, 4)
+	return reports, db.GetEngine(ctx).
+		Where(builder.Eq{"case_issue_id": caseIssueID, "verdict": VerdictPending, "on_hold": false}).
+		Asc("issue_id").Find(&reports)
+}
+
+// SetReportVerdicts gives the verdict to the case's reports whose verdict is one of from, held
+// reports left out, in one statement. It returns how many reports it changed.
+func SetReportVerdicts(ctx context.Context, caseIssueID int64, from []Verdict, to Verdict, by int64, now timeutil.TimeStamp) (int64, error) {
+	if len(from) == 0 {
+		return 0, nil
+	}
+	return db.GetEngine(ctx).
+		Where(builder.Eq{"case_issue_id": caseIssueID, "on_hold": false}.And(builder.In("verdict", from))).
+		Cols("verdict", "verdict_by", "verdict_unix").
+		Update(&Report{Verdict: to, VerdictBy: by, VerdictUnix: now})
+}
+
 // FirstReportSubmissionIDs returns, for each case, the submission of its first report: the one
 // that opened it. A case merged into another keeps its reports there, so the merged-into case's
 // first report may come from either.
