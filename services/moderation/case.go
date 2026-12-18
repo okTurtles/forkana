@@ -147,7 +147,10 @@ type CaseDecision struct {
 	// CanWarn: Remove can warn the owner: they are a person, not an organization, and the case
 	// gave no warning in force yet.
 	CanWarn bool
-	Current *CaseDecisionView
+	// CanReopen: the case is closed, not merged nor closed with its article, and the doer can
+	// act on it.
+	CanReopen bool
+	Current   *CaseDecisionView
 }
 
 // DecisionPassage is a reported passage Request sources can flag. The quote is plain text.
@@ -277,6 +280,8 @@ func caseDecision(ctx context.Context, doer *user_model.User, issue *issues_mode
 	if d.CanDecide {
 		d.Choices = DecisionChoices(doer, c)
 	}
+	d.CanReopen = issue.IsClosed && row.CanAct && c.MergedIntoIssueID == 0 &&
+		c.Resolution != moderation_model.ResolutionMerged && c.Resolution != moderation_model.ResolutionArticleRemoved
 	var commentID int64
 	for _, a := range slices.Backward(audit) {
 		if (a.Action == moderation_model.AuditDecided || a.Action == moderation_model.AuditEscalated) && a.CommentID > 0 {

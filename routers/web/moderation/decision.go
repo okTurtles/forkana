@@ -96,3 +96,24 @@ func Decide(ctx *context.Context) {
 		RoomLeft:    result.RoomLeft,
 	})
 }
+
+// ReopenResponse is Reopen's answer: the case.
+type ReopenResponse struct {
+	Case moderation_service.CaseRef `json:"case"`
+}
+
+// Reopen reopens a closed case (POST /-/moderation/cases/{index}/reopen, field reason).
+func Reopen(ctx *context.Context) {
+	issue, _, err := caseIssueByIndex(ctx, ctx.PathParamInt64("index"))
+	if err != nil {
+		answerError(ctx, "caseIssueByIndex", err, codeBadReason)
+		return
+	}
+	if _, err := moderation_service.ReopenCase(ctx, ctx.Doer, issue.ID, ctx.FormString("reason")); err != nil {
+		answerError(ctx, "ReopenCase", err, codeBadReason)
+		return
+	}
+	ctx.JSON(http.StatusOK, ReopenResponse{
+		Case: moderation_service.CaseRef{Index: issue.Index, Link: moderation_service.CaseLink(issue.Index)},
+	})
+}

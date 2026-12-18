@@ -286,6 +286,13 @@ func SetNeedsAdmin(ctx context.Context, caseIssueID int64, needsAdmin bool) erro
 	return err
 }
 
+// MarkReopened records a reopen: reopened_unix is now, and reopened_count goes up by one.
+func MarkReopened(ctx context.Context, caseIssueID int64, now timeutil.TimeStamp) error {
+	_, err := db.GetEngine(ctx).ID(caseIssueID).Incr("reopened_count").Cols("reopened_unix").
+		Update(&Case{ReopenedUnix: now})
+	return err
+}
+
 // IsReexamining reports whether the case was reopened after its last decision: the earlier
 // verdicts stay in place, and reporters are shown that the case is being re-examined, until
 // the new decision.

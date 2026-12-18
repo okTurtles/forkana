@@ -1108,6 +1108,22 @@ func CountComments(ctx context.Context, opts *FindCommentsOptions) (int64, error
 	return sess.Count(&Comment{})
 }
 
+// SetModerationDecisionSuperseded marks a moderation decision comment as superseded: a later
+// decision on the reopened case replaced it. It is the one change made to a comment's
+// metadata after it is inserted.
+func SetModerationDecisionSuperseded(ctx context.Context, commentID int64) error {
+	c, err := GetCommentByID(ctx, commentID)
+	if err != nil {
+		return err
+	}
+	if c.Type != CommentTypeModerationDecision || c.CommentMetaData == nil || c.CommentMetaData.ModerationDecision == nil {
+		return fmt.Errorf("comment %d isn't a moderation decision", commentID)
+	}
+	c.CommentMetaData.ModerationDecision.Superseded = true
+	_, err = db.GetEngine(ctx).ID(c.ID).Cols("comment_meta_data").NoAutoTime().Update(c)
+	return err
+}
+
 // UpdateCommentInvalidate updates comment invalidated column
 func UpdateCommentInvalidate(ctx context.Context, c *Comment) error {
 	_, err := db.GetEngine(ctx).ID(c.ID).Cols("invalidated").Update(c)

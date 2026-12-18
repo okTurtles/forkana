@@ -526,7 +526,17 @@ func (d *decisionRun) closeCase(ctx context.Context) (*DecisionResult, error) {
 	if d.in.Decision == moderation_model.DecisionDismissed {
 		verdict = moderation_model.VerdictDismissed
 	}
-	reportIssueIDs, err := d.giveVerdicts(ctx, verdict)
+	// On a reopened case, the decision this one supersedes, and the verdicts it gave: the new
+	// decision gives its own verdict to them too. Reports closed with an article stay closed.
+	prior, err := priorDecision(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	from := []moderation_model.Verdict{moderation_model.VerdictPending}
+	if prior != nil {
+		from = append(from, moderation_model.VerdictUpheld, moderation_model.VerdictDismissed)
+	}
+	reportIssueIDs, err := d.giveVerdicts(ctx, verdict, from)
 	if err != nil {
 		return nil, err
 	}
@@ -548,11 +558,21 @@ func (d *decisionRun) closeCase(ctx context.Context) (*DecisionResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	if prior != nil {
+		if err := d.supersede(ctx, prior); err != nil {
+			return nil, err
+		}
+	}
 	if resolution := d.resolution(); resolution != "" {
 		if err := moderation_model.SetResolution(ctx, c.IssueID, resolution); err != nil {
 			return nil, fmt.Errorf("set resolution: %w", err)
 		}
 		c.Resolution = resolution
+	} else if prior != nil && c.Resolution != "" {
+		// the earlier decision's resolution (sources-added…) no longer holds
+		if err := d.clearResolution(ctx); err != nil {
+			return nil, err
+		}
 	}
 	// Admin decided: the admin's decision replaces escalated.
 	if c.NeedsAdmin {
@@ -583,6 +603,87 @@ func (d *decisionRun) closeCase(ctx context.Context) (*DecisionResult, error) {
 		return nil, fmt.Errorf("close case: %w", err)
 	}
 	return result, nil
+}
+
+// priorDecision returns the decision comment that a new decision on a reopened case supersedes:
+// the last decision that closed the case before its last reopen, when none has closed it since.
+// nil when the case wasn't reopened, or was decided again since. The audit log orders them.
+func priorDecision(ctx context.Context, c *moderation_model.Case) (*issues_model.Comment, error) {
+	if c.ReopenedCount == 0 {
+		return nil, nil
+	}
+	audit, err := moderation_model.FindAuditByCase(ctx, c.IssueID)
+	if err != nil {
+		return nil, fmt.Errorf("find case audit: %w", err)
+	}
+	reopened := false
+	for _, a := range slices.Backward(audit) {
+		switch {
+		case a.Action == moderation_model.AuditReopened:
+			reopened = true
+		case a.Action == moderation_model.AuditDecided && a.CommentID > 0 && a.Summary != moderation_model.DecisionSourcesRequested:
+			if !reopened {
+				return nil, nil // decided again since the reopen
+			}
+			comment, err := issues_model.GetCommentByID(ctx, a.CommentID)
+			if issues_model.IsErrCommentNotExist(err) {
+				return nil, nil
+			} else if err != nil {
+				return nil, fmt.Errorf("get the earlier decision: %w", err)
+			}
+			if comment.CommentMetaData == nil || comment.CommentMetaData.ModerationDecision == nil {
+				return nil, nil
+			}
+			return comment, nil
+		}
+	}
+	return nil, nil
+}
+
+// supersede marks the reopened case's earlier decision as superseded. When it removed something
+// and the new decision doesn't, the removal is reversed: the case's active sanctions are
+// overturned and a moderation tombstone is lifted, so the removal stops counting on the owner's
+// record (HasPriorRemoval and CountUpheldViolations go by the case's decision, now the new
+// one). A removed section isn't put back: the owner restores it from the history.
+func (d *decisionRun) supersede(ctx context.Context, prior *issues_model.Comment) error {
+	if err := issues_model.SetModerationDecisionSuperseded(ctx, prior.ID); err != nil {
+		return fmt.Errorf("supersede the earlier decision: %w", err)
+	}
+	was := prior.CommentMetaData.ModerationDecision
+	if was.Decision != moderation_model.DecisionRemoved || d.in.Decision == moderation_model.DecisionRemoved {
+		return nil
+	}
+	if _, err := moderation_model.OverturnCaseSanctions(ctx, d.c.IssueID); err != nil {
+		return fmt.Errorf("overturn sanctions: %w", err)
+	}
+	if was.Scope == moderation_model.RemoveArticle {
+		repo, err := repo_model.GetRepositoryByID(ctx, d.c.TargetRepoID)
+		if err != nil && !repo_model.IsErrRepoNotExist(err) {
+			return fmt.Errorf("get case article: %w", err)
+		}
+		// an author's tombstone, made since, stays
+		if err == nil && repo.IsModerationTombstone() {
+			if err := repo_service.RestoreTombstonedRepository(ctx, repo); err != nil {
+				return err
+			}
+		}
+	}
+	return d.audit(ctx, moderation_model.AuditOverturned, "to:"+d.in.Decision, 0)
+}
+
+// clearResolution removes the case's resolution and its label.
+func (d *decisionRun) clearResolution(ctx context.Context) error {
+	c := d.c
+	if label := d.labels["resolution/"+c.Resolution]; label != nil && issues_model.HasIssueLabel(ctx, d.issue.ID, label.ID) {
+		if err := issues_model.DeleteIssueLabel(ctx, d.issue, label, d.doer); err != nil {
+			return fmt.Errorf("remove label %q: %w", label.Name, err)
+		}
+	}
+	if err := moderation_model.SetResolution(ctx, c.IssueID, ""); err != nil {
+		return fmt.Errorf("clear resolution: %w", err)
+	}
+	c.Resolution = ""
+	return nil
 }
 
 // resolution returns how a decision that closes the case ends it, "" for none: a case whose
@@ -808,10 +909,12 @@ func (d *decisionRun) requestSources(ctx context.Context) (*DecisionResult, erro
 	return &DecisionResult{Case: c, Issue: issue}, nil
 }
 
-// giveVerdicts sets the verdict of the case's pending reports not on hold, labels their reason
-// issues with their outcome and closes them, and returns their ids.
-func (d *decisionRun) giveVerdicts(ctx context.Context, verdict moderation_model.Verdict) ([]int64, error) {
-	reports, err := moderation_model.FindDecidableReports(ctx, d.c.IssueID)
+// giveVerdicts sets the verdict of the case's reports not on hold whose verdict is one of from
+// (pending, and on a reopened case the earlier verdicts too), labels their reason issues with
+// their outcome and closes them, and returns their ids. A reason issue an earlier decision
+// closed is reopened first, so it closes again with the new outcome.
+func (d *decisionRun) giveVerdicts(ctx context.Context, verdict moderation_model.Verdict, from []moderation_model.Verdict) ([]int64, error) {
+	reports, err := moderation_model.FindReportsWithVerdicts(ctx, d.c.IssueID, from)
 	if err != nil {
 		return nil, fmt.Errorf("find pending reports: %w", err)
 	}
@@ -822,14 +925,20 @@ func (d *decisionRun) giveVerdicts(ctx context.Context, verdict moderation_model
 	for i, r := range reports {
 		ids[i] = r.IssueID
 	}
-	if _, err := moderation_model.SetReportVerdicts(ctx, d.c.IssueID, []moderation_model.Verdict{moderation_model.VerdictPending}, verdict, d.doer.ID, d.now); err != nil {
+	if _, err := moderation_model.SetReportVerdicts(ctx, d.c.IssueID, from, verdict, d.doer.ID, d.now); err != nil {
 		return nil, fmt.Errorf("set verdicts: %w", err)
 	}
 	reportIssues, err := issues_model.GetIssuesByIDs(ctx, ids)
 	if err != nil {
 		return nil, fmt.Errorf("get reason issues: %w", err)
 	}
+	reverdict := len(from) > 1
 	for _, reportIssue := range reportIssues {
+		if reverdict && reportIssue.IsClosed {
+			if _, err := issues_model.ReopenIssue(ctx, reportIssue, d.doer); err != nil {
+				return nil, fmt.Errorf("reopen reason issue %d: %w", reportIssue.ID, err)
+			}
+		}
 		if err := syncReportOutcome(ctx, reportIssue, verdict, d.labels, d.doer); err != nil {
 			return nil, err
 		}

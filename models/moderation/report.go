@@ -87,9 +87,15 @@ func FindReportsByCase(ctx context.Context, caseIssueID int64) ([]*Report, error
 // FindDecidableReports returns the case's reports that a decision gives a verdict to: those
 // still pending and not on hold (held reports wait for Story 2.7's release), oldest first.
 func FindDecidableReports(ctx context.Context, caseIssueID int64) ([]*Report, error) {
+	return FindReportsWithVerdicts(ctx, caseIssueID, []Verdict{VerdictPending})
+}
+
+// FindReportsWithVerdicts returns the case's reports not on hold whose verdict is one of
+// verdicts, oldest first: what SetReportVerdicts with the same from changes.
+func FindReportsWithVerdicts(ctx context.Context, caseIssueID int64, verdicts []Verdict) ([]*Report, error) {
 	reports := make([]*Report, 0, 4)
 	return reports, db.GetEngine(ctx).
-		Where(builder.Eq{"case_issue_id": caseIssueID, "verdict": VerdictPending, "on_hold": false}).
+		Where(builder.Eq{"case_issue_id": caseIssueID, "on_hold": false}.And(builder.In("verdict", verdicts))).
 		Asc("issue_id").Find(&reports)
 }
 

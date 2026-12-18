@@ -225,6 +225,22 @@ func TestModerationDecision(t *testing.T) {
 			assert.NotEqual(t, section.ID, p.ID, "the section is gone")
 		}
 	})
+	t.Run("Reopen", func(t *testing.T) {
+		reopenURL := fmt.Sprintf("/-/moderation/cases/%d/reopen", caseIssue.Index)
+		reopen := func(t *testing.T, reason string, status int) map[string]any {
+			t.Helper()
+			resp := adminSession.MakeRequest(t, NewRequestWithValues(t, "POST", reopenURL,
+				map[string]string{"_csrf": GetUserCSRFToken(t, adminSession), "reason": reason}), status)
+			answer := map[string]any{}
+			DecodeJSON(t, resp, &answer)
+			return answer
+		}
+		assert.Equal(t, "bad_reason", reopen(t, " ", http.StatusUnprocessableEntity)["code"])
+		answer := reopen(t, "A reader found the source was copied.", http.StatusOK)
+		assert.Equal(t, map[string]any{"index": float64(caseIssue.Index), "link": moderation_service.CaseLink(caseIssue.Index)}, answer["case"])
+		assert.False(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: c.IssueID}).IsClosed)
+		assert.Equal(t, "not_closed", reopen(t, "Again.", http.StatusConflict)["code"])
+	})
 }
 
 func decisionAudit(t *testing.T, caseIssueID int64) []*moderation_model.Audit {
