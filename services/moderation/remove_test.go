@@ -5,6 +5,8 @@ package moderation
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -280,6 +282,9 @@ func TestRemoveSection(t *testing.T) {
 	spam := moderation_model.ReasonOffTopicOrSpam
 	article := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 	require.NoError(t, article.LoadOwner(ctx))
+	// The fixture's hooks run $GITEA_ROOT/gitea, which unit tests don't build: without them, a
+	// push works whether or not a binary was left there. The cleanup copies the repositories back.
+	require.NoError(t, os.RemoveAll(filepath.Join(article.RepoPath(), "hooks")))
 	org, err := user_model.GetUserByName(ctx, setting.Moderation.Org)
 	require.NoError(t, err)
 
