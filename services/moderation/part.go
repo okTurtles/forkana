@@ -244,7 +244,7 @@ func checkCanAct(ctx context.Context, doer *user_model.User, c *moderation_model
 	}
 	own, err := moderation_model.OwnCaseIssueIDs(ctx, doer.ID, []int64{c.IssueID})
 	if err != nil {
-		return err
+		return fmt.Errorf("find own cases: %w", err)
 	}
 	if own.Contains(c.IssueID) {
 		return ErrCannotAct
@@ -260,10 +260,8 @@ func partTitle(ctx context.Context, repo *repo_model.Repository, section string)
 	if section == moderation_model.SectionWholeArticle {
 		return "", nil
 	}
-	if section != moderation_model.SectionIntro {
-		if err := checkSectionAnchor(section); err != nil {
-			return "", err
-		}
+	if err := checkSectionAnchor(section); err != nil { // SectionIntro is never too long
+		return "", err
 	}
 	_, parts, err := ArticleFormParts(ctx, repo, "")
 	if err != nil {

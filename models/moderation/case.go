@@ -41,7 +41,7 @@ const (
 
 // How a case ended (Case.Resolution). Merged and article-removed close a case without a
 // decision of its own; sources-added and removed-after-deadline follow a decision on a case
-// whose sources were requested.
+// whose sources were requested; overturned marks a decision a later one reversed.
 const (
 	ResolutionSourcesAdded         = "sources-added"          // Resolved after Request sources
 	ResolutionRemovedAfterDeadline = "removed-after-deadline" // Remove after the sources deadline passed

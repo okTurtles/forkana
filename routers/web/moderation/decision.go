@@ -60,17 +60,16 @@ func Decide(ctx *context.Context) {
 		}
 		in.Passages = append(in.Passages, id)
 	}
-	deadline, deadlineErr := common.ParseDeadlineDateToEndOfDay(ctx.FormString("deadline"))
-	in.Deadline = deadline
+	var deadlineErr error
+	if in.Deadline, deadlineErr = common.ParseDeadlineDateToEndOfDay(ctx.FormString("deadline")); deadlineErr != nil {
+		// not a date: refused as a deadline out of range would be, after the case's checks
+		in.Deadline = moderation_service.InvalidDeadline
+	}
 
 	issue, _, err := caseIssueByIndex(ctx, ctx.PathParamInt64("index"))
 	if err != nil {
 		answerError(ctx, "caseIssueByIndex", err, codeBadDecision)
 		return
-	}
-	if deadlineErr != nil {
-		// not a date: refused as a deadline out of range would be, after the case's checks
-		in.Deadline = moderation_service.InvalidDeadline
 	}
 	result, err := moderation_service.ApplyDecision(ctx, ctx.Doer, issue.ID, in)
 	if err != nil {
