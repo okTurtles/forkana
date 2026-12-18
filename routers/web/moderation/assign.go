@@ -46,6 +46,10 @@ const (
 	codeAlreadyWarned    = "already_warned"
 	codeSectionGone      = "section_gone"
 	codeStale            = "stale"
+	// Reopen's
+	codeNotClosed = "not_closed"
+	codeMerged    = "merged"
+	codeBadReason = "bad_reason"
 )
 
 // refusals maps the service's errors to their code. They are all 409: the case's or the
@@ -69,6 +73,8 @@ var refusals = []struct {
 	{moderation_service.ErrAlreadyWarned, codeAlreadyWarned},
 	{moderation_service.ErrSectionGone, codeSectionGone},
 	{moderation_service.ErrStale, codeStale},
+	{moderation_service.ErrNotClosed, codeNotClosed},
+	{moderation_service.ErrMerged, codeMerged},
 }
 
 // refusalCode returns the code of a refusal, or "" for any other error.
