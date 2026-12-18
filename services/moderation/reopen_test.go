@@ -134,6 +134,12 @@ func TestReopenCase(t *testing.T) {
 		removed, err := moderation_model.HasPriorRemoval(ctx, 4, 0)
 		require.NoError(t, err)
 		assert.True(t, removed)
+		warned, err := moderation_model.CountActiveWarnings(ctx, 5, timeutil.TimeStampNow())
+		require.NoError(t, err)
+		assert.Equal(t, warningsBefore+1, warned, "the Remove warned")
+		violated, err := moderation_model.CountUpheldViolations(ctx, 5)
+		require.NoError(t, err)
+		assert.Equal(t, violationsBefore+1, violated, "and counts on the record")
 		view, err := BuildCaseView(ctx, admin, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: caseIssue.ID}), getCase(t, caseIssue.ID))
 		require.NoError(t, err)
 		assert.True(t, view.Decision.CanReopen)
@@ -183,6 +189,44 @@ func TestReopenCase(t *testing.T) {
 		}
 		require.NotNil(t, overturned, "%v", actions)
 		assert.Equal(t, "to:"+moderation_model.DecisionDismissed, overturned.Summary)
+	})
+
+	t.Run("RemoveAgain", func(t *testing.T) {
+		// Remove the article with Warn, reopen, then the same again: the warning and the
+		// tombstone are kept, nothing is overturned, and no second warning is given.
+		f.reset(t)
+		untombstone(t, 4)
+		caseIssue := createQueueCases(t, f.casesRepo, []queueCase{{name: "x", repo: 4, reason: spam, created: 3, assignee: m.ID, assigned: 1}})["x"]
+		_, err := db.Exec(ctx, "UPDATE moderation_case SET target_user_id = 5 WHERE issue_id = ?", caseIssue.ID)
+		require.NoError(t, err)
+		addReasonIssues(t, f.casesRepo, caseIssue, spam, []int64{8}, false)
+		removeWarn := DecisionInput{Decision: moderation_model.DecisionRemoved, OwnerNote: "Removed.", RemoveScope: moderation_model.RemoveArticle, OwnerAction: OwnerActionWarn}
+		_, err = ApplyDecision(ctx, m, caseIssue.ID, removeWarn)
+		require.NoError(t, err)
+		warned, err := moderation_model.CountActiveWarnings(ctx, 5, timeutil.TimeStampNow())
+		require.NoError(t, err)
+		backdateDecision(t, caseIssue.ID)
+		_, err = ReopenCase(ctx, admin, caseIssue.ID, "Check again.")
+		require.NoError(t, err)
+		_, err = AssignToMe(ctx, m, caseIssue.ID)
+		require.NoError(t, err)
+
+		view, err := BuildCaseView(ctx, m, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: caseIssue.ID}), getCase(t, caseIssue.ID))
+		require.NoError(t, err)
+		assert.True(t, view.Decision.CanWarn, "the earlier decision's warning can be kept")
+		_, err = ApplyDecision(ctx, m, caseIssue.ID, removeWarn)
+		require.NoError(t, err)
+
+		assert.True(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 4}).IsModerationTombstone())
+		after, err := moderation_model.CountActiveWarnings(ctx, 5, timeutil.TimeStampNow())
+		require.NoError(t, err)
+		assert.Equal(t, warned, after, "the warning is kept, not given again")
+		for _, a := range auditOf(t, caseIssue.ID) {
+			assert.NotEqual(t, moderation_model.AuditOverturned, a.Action)
+		}
+		comments := decisionComments(t, caseIssue.ID)
+		require.Len(t, comments, 2)
+		assert.True(t, comments[0].CommentMetaData.ModerationDecision.Superseded)
 	})
 
 	t.Run("ReopenedEscalatedThenDecided", func(t *testing.T) {

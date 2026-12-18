@@ -240,7 +240,10 @@ func canWarn(ctx context.Context, c *moderation_model.Case) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("check earlier warning: %w", err)
 	}
-	return !has, nil
+	if !has {
+		return true, nil
+	}
+	return warnedBefore(ctx, c) // the earlier decision's warning, which Warn keeps
 }
 
 // casePassages lists the case's reported passages, reports on hold left out, in article order.

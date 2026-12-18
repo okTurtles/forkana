@@ -408,6 +408,9 @@ type decisionRun struct {
 	now    timeutil.TimeStamp
 	// requested: the case's sources were already requested (sourcesRequested)
 	requested bool
+	// keepWarning: Remove with Warn on a reopened case whose earlier decision warned too, whose
+	// warning is still in force: it stays, and no second one is given
+	keepWarning bool
 	// Request sources: the checked deadline and the blocks to flag
 	deadline timeutil.TimeStamp
 	blocks   []moderation_model.FlaggedBlock
@@ -465,10 +468,27 @@ func (d *decisionRun) checkWarn(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("check earlier warning: %w", err)
 	}
-	if has {
+	if !has {
+		return nil
+	}
+	if d.keepWarning, err = warnedBefore(ctx, d.c); err != nil {
+		return err
+	}
+	if !d.keepWarning {
 		return ErrAlreadyWarned
 	}
 	return nil
+}
+
+// warnedBefore reports whether the decision a reopened case's new decision supersedes was Remove
+// with Warn: the warning in force is that decision's, which a new Remove with Warn keeps.
+func warnedBefore(ctx context.Context, c *moderation_model.Case) (bool, error) {
+	prior, err := priorDecision(ctx, c)
+	if err != nil || prior == nil {
+		return false, err
+	}
+	was := prior.CommentMetaData.ModerationDecision
+	return was.Decision == moderation_model.DecisionRemoved && was.OwnerAction == OwnerActionWarn, nil
 }
 
 // caseOwnerUser returns who a case's warning would go to: the article's owner, or the user a
@@ -601,8 +621,9 @@ func (d *decisionRun) closeCase(ctx context.Context) (*DecisionResult, error) {
 	if err := detachHeldReports(ctx, d.doer, d.issue); err != nil {
 		return nil, err
 	}
-	// Warn, under Remove: the case's lock keeps a second warning from it out.
-	if d.in.Decision == moderation_model.DecisionRemoved && d.in.OwnerAction == OwnerActionWarn {
+	// Warn, under Remove: the case's lock keeps a second warning from it out. A kept warning
+	// isn't given again.
+	if d.in.Decision == moderation_model.DecisionRemoved && d.in.OwnerAction == OwnerActionWarn && !d.keepWarning {
 		if _, err := issueWarningInTx(ctx, d.doer, c, 0, d.now.AsTime()); err != nil {
 			return nil, err
 		}
