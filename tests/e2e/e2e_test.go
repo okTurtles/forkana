@@ -42,6 +42,7 @@ var testE2eWebRoutes *web.Router
 var moderationSpecs = map[string]bool{
 	"article-report.test.e2e":   true,
 	"moderation-queue.test.e2e": true, // #542
+	"moderation-case.test.e2e":  true, // #543
 }
 
 func TestMain(m *testing.M) {

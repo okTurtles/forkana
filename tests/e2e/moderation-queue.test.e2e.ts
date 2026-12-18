@@ -94,7 +94,7 @@ test('the cards, the tabs and the table', async ({browser}, workerInfo) => {
   await expect(first.locator('.moderation-reason-label')).toHaveCSS('background-color', 'rgb(255, 235, 233)');
   await expect(first.locator('.moderation-cell-priority .moderation-high-label')).toHaveText('High');
   await expect(first.locator('.moderation-row-part')).toHaveText('The whole article · user2');
-  await expect(first.locator('.moderation-cell-source')).toHaveText('1 person');
+  await expect(first.locator('.moderation-cell-source')).toHaveText('1 user');
   await expect(first.locator('.moderation-waiting-text')).toHaveText(/^\d+m$/);
   await expect(first.locator('.moderation-row-link')).toHaveAttribute('href', /\/-\/moderation\/cases\/\d+$/);
   await expect(first.locator('.moderation-assign-button')).toBeEnabled();

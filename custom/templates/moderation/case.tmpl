@@ -224,7 +224,7 @@
 	<section class="moderation-box moderation-case-reports" data-reporters="{{$c.Reports.Reporters}}">
 		<div class="moderation-box-header">
 			{{svg "octicon-report" 18}}
-			<h2>{{if or $c.CanChangePart (and $a $r.Part.IsWhole)}}{{ctx.Locale.Tr "moderation.case.reported_part"}}{{else}}{{ctx.Locale.Tr "moderation.case.reported_section"}}{{end}}</h2>
+			<h2>{{if and $a $r.Part.IsWhole}}{{ctx.Locale.Tr "moderation.case.reported_part"}}{{else}}{{ctx.Locale.Tr "moderation.case.reported_section"}}{{end}}</h2>
 			<span class="moderation-box-subtitle">{{if and $a $r.Part.IsWhole}}{{ctx.Locale.Tr "moderation.case.whole_reported_ago" (DateUtils.TimeSince $c.OpenedUnix)}}{{else}}{{ctx.Locale.Tr "moderation.case.as_reported_ago" (DateUtils.TimeSince $c.OpenedUnix)}}{{end}}</span>
 			{{/* Change part (1.6o 8705:30266; open, 1.6p 8705:31331) */}}
 			{{if $c.CanChangePart}}
