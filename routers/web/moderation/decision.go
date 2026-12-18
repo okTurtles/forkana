@@ -6,7 +6,9 @@ package moderation
 import (
 	"errors"
 	"net/http"
+	"strconv"
 
+	"code.gitea.io/gitea/routers/common"
 	"code.gitea.io/gitea/services/context"
 	moderation_service "code.gitea.io/gitea/services/moderation"
 )
@@ -20,6 +22,8 @@ var decisionFieldRefusals = []struct {
 	{moderation_service.ErrOwnerNoteRequired, codeOwnerNoteRequired},
 	{moderation_service.ErrReporterNoteRequired, codeReporterNoteRequired},
 	{moderation_service.ErrNoteTooLong, codeNoteTooLong},
+	{moderation_service.ErrBadDeadline, codeBadDeadline},
+	{moderation_service.ErrBadPassages, codeBadPassages},
 }
 
 // DecideResponse is the decision's answer: the case, whether the decision closed it, the other
@@ -33,19 +37,37 @@ type DecideResponse struct {
 }
 
 // Decide applies a decision to a case (POST /-/moderation/cases/{index}/decide, fields
-// decision, owner_note, reporter_note, admin_note).
+// decision, owner_note, reporter_note, admin_note; for Request sources, passages (repeated
+// submission ids) and deadline (YYYY-MM-DD, empty for the default)).
 func Decide(ctx *context.Context) {
+	in := moderation_service.DecisionInput{
+		Decision:     ctx.FormString("decision"),
+		OwnerNote:    ctx.FormString("owner_note"),
+		ReporterNote: ctx.FormString("reporter_note"),
+		AdminNote:    ctx.FormString("admin_note"),
+	}
+	// A passage that isn't a number is a malformed request, not a refused decision.
+	for _, p := range ctx.Req.Form["passages"] {
+		id, err := strconv.ParseInt(p, 10, 64)
+		if err != nil || id <= 0 {
+			ctx.JSONError("passages must be submission ids")
+			return
+		}
+		in.Passages = append(in.Passages, id)
+	}
+	deadline, deadlineErr := common.ParseDeadlineDateToEndOfDay(ctx.FormString("deadline"))
+	in.Deadline = deadline
+
 	issue, _, err := caseIssueByIndex(ctx, ctx.PathParamInt64("index"))
 	if err != nil {
 		answerError(ctx, "caseIssueByIndex", err, codeBadDecision)
 		return
 	}
-	result, err := moderation_service.ApplyDecision(ctx, ctx.Doer, issue.ID, moderation_service.DecisionInput{
-		Decision:     ctx.FormString("decision"),
-		OwnerNote:    ctx.FormString("owner_note"),
-		ReporterNote: ctx.FormString("reporter_note"),
-		AdminNote:    ctx.FormString("admin_note"),
-	})
+	if deadlineErr != nil {
+		// not a date: refused as a deadline out of range would be, after the case's checks
+		in.Deadline = moderation_service.InvalidDeadline
+	}
+	result, err := moderation_service.ApplyDecision(ctx, ctx.Doer, issue.ID, in)
 	if err != nil {
 		for _, r := range decisionFieldRefusals {
 			if errors.Is(err, r.err) {

@@ -4,10 +4,13 @@
 package moderation
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	issues_model "code.gitea.io/gitea/models/issues"
@@ -15,12 +18,24 @@ import (
 	user_model "code.gitea.io/gitea/models/user"
 	"code.gitea.io/gitea/modules/globallock"
 	issue_indexer "code.gitea.io/gitea/modules/indexer/issues"
+	"code.gitea.io/gitea/modules/setting"
 	"code.gitea.io/gitea/modules/timeutil"
 	"code.gitea.io/gitea/modules/util"
 )
 
 // MaxNoteLength is the most characters a decision's note can have.
 const MaxNoteLength = 2000
+
+// Request sources' deadline: DefaultDeadlineDays from today when none is given, and at most
+// MaxDeadlineDays away. A deadline is the end of a day, in [time] DEFAULT_UI_LOCATION.
+const (
+	DefaultDeadlineDays = 14
+	MaxDeadlineDays     = 90
+)
+
+// InvalidDeadline is a DecisionInput.Deadline that isn't a date: the handler sends it so the
+// deadline is refused with ErrBadDeadline in its turn, after the case's own checks.
+const InvalidDeadline timeutil.TimeStamp = -1
 
 // Why a decision's fields were refused. Each is an invalid argument: the web handler maps it to
 // its code, with a 422.
@@ -29,7 +44,13 @@ var (
 	ErrOwnerNoteRequired    = util.NewInvalidArgumentErrorf("the decision needs a note to the owner")
 	ErrReporterNoteRequired = util.NewInvalidArgumentErrorf("a dismissal needs an explanation for the reporters")
 	ErrNoteTooLong          = util.NewInvalidArgumentErrorf("a note is longer than %d characters", MaxNoteLength)
+	ErrBadPassages          = util.NewInvalidArgumentErrorf("the passages aren't reported passages of this case")
+	ErrBadDeadline          = util.NewInvalidArgumentErrorf("the deadline must be after today and at most %d days away", MaxDeadlineDays)
 )
+
+// ErrAlreadyRequested refuses Request sources on a case whose sources were already requested.
+// It is checked after the fields, and the handler answers it with a 409.
+var ErrAlreadyRequested = errors.New("sources were already requested on this case")
 
 // DecisionInput is a moderator's decision on a case (the decision box). The notes are
 // plain text.
@@ -42,6 +63,13 @@ type DecisionInput struct {
 	ReporterNote string
 	// AdminNote goes with Escalate to the site admin: optional, internal.
 	AdminNote string
+	// Passages are Request sources' passages: submissions of the case's reports not on hold.
+	// At least one is needed when the case has a reported passage (an exact or quote-only
+	// report); a case without one flags its part instead.
+	Passages []int64
+	// Deadline is Request sources' deadline, the end of a day (routers/common's
+	// ParseDeadlineDateToEndOfDay); 0 means DefaultDeadlineDays from today.
+	Deadline timeutil.TimeStamp
 }
 
 // DecisionResult is what ApplyDecision did.
@@ -58,21 +86,31 @@ type DecisionResult struct {
 	RoomLeft       int // cases the doer can still take
 }
 
-// decisionsNow are the decisions ApplyDecision applies. Request sources and Remove aren't
-// applied yet.
+// decisionsNow are the decisions ApplyDecision applies, in the decision box's order. Remove
+// isn't applied yet.
 var decisionsNow = []string{
 	moderation_model.DecisionDismissed,
 	moderation_model.DecisionResolved,
+	moderation_model.DecisionSourcesRequested,
 	moderation_model.DecisionEscalated,
 }
 
-// DecisionChoices returns the decisions the doer can apply to the case now: the decision box's
-// choices. A site admin can't escalate.
-func DecisionChoices(doer *user_model.User) []string {
+// decisionsFor returns the decisions the doer can send: a site admin can't escalate.
+func decisionsFor(doer *user_model.User) []string {
 	if doer.IsAdmin {
-		return []string{moderation_model.DecisionDismissed, moderation_model.DecisionResolved}
+		return slices.DeleteFunc(slices.Clone(decisionsNow), func(d string) bool { return d == moderation_model.DecisionEscalated })
 	}
 	return slices.Clone(decisionsNow)
+}
+
+// DecisionChoices returns the decisions the doer can apply to the case now: the decision box's
+// choices. A site admin can't escalate, and sources can be requested only once.
+func DecisionChoices(doer *user_model.User, c *moderation_model.Case) []string {
+	choices := decisionsFor(doer)
+	if c.Decision == moderation_model.DecisionSourcesRequested {
+		choices = slices.DeleteFunc(choices, func(d string) bool { return d == moderation_model.DecisionSourcesRequested })
+	}
+	return choices
 }
 
 // ApplyDecision applies a moderator's decision to a case (report review, 1.6; foundations
@@ -81,14 +119,21 @@ func DecisionChoices(doer *user_model.User) []string {
 //   - No violation (dismissed) and Resolved give their verdict, dismissed or upheld, to every
 //     report of the case that is pending and not on hold, label and close their reason issues,
 //     and close the case. Held reports stay pending.
+//   - Request sources leaves the case open and with its moderator, waiting for the owner to
+//     source the flagged passages by the deadline, and restarts its assignment timer. The
+//     verdicts stay pending, and nothing is removed when the deadline passes. The case's next
+//     decision gives the verdicts: Resolved ends it as sources-added.
 //   - Escalate leaves the case open and with its moderator, waiting for a site admin
 //     (status/needs-admin), and restarts its assignment timer. The verdicts stay pending.
 //   - A site admin decides an escalated case without holding it (Admin decided): the decision
-//     replaces escalated and clears needs-admin. An admin can't escalate.
+//     replaces escalated and clears needs-admin. An admin can't escalate. Request sources by an
+//     admin gives the case back to its moderator (attention admin_decided) instead of waiting
+//     for the owner.
 //
 // The doer holds the case, or is a site admin deciding an escalated case, and can act on it
 // (checkCanAct). Refusals come in this order: ErrCaseClosed, ErrCannotAct, ErrNotYours, then
-// the fields (ErrBadDecision, ErrOwnerNoteRequired, ErrReporterNoteRequired, ErrNoteTooLong).
+// the fields (ErrBadDecision, ErrOwnerNoteRequired, ErrReporterNoteRequired, ErrNoteTooLong,
+// ErrBadDeadline, ErrBadPassages), then ErrAlreadyRequested.
 // Everything is written in one transaction, under the article's lock then the case's: a refused
 // decision writes nothing. Nothing is notified: the cases repository is unwatched, and
 // telling the reporters and the owner isn't built yet.
@@ -130,17 +175,22 @@ func ApplyDecision(ctx context.Context, doer *user_model.User, caseIssueID int64
 		if err := validateDecision(doer, in); err != nil {
 			return err
 		}
+		d := &decisionRun{doer: doer, issue: issue, c: c, in: in, now: timeutil.TimeStampNow()}
+		if err := d.checkCaseFields(ctx); err != nil {
+			return err
+		}
 		if err := issue.LoadRepo(ctx); err != nil {
 			return fmt.Errorf("load cases repository: %w", err)
 		}
-		labels, err := coreLabelsByName(ctx, issue.Repo.OwnerID)
-		if err != nil {
+		if d.labels, err = coreLabelsByName(ctx, issue.Repo.OwnerID); err != nil {
 			return err
 		}
-		d := &decisionRun{doer: doer, issue: issue, c: c, in: in, labels: labels, now: timeutil.TimeStampNow()}
-		if in.Decision == moderation_model.DecisionEscalated {
+		switch in.Decision {
+		case moderation_model.DecisionEscalated:
 			result, err = d.escalate(ctx)
-		} else {
+		case moderation_model.DecisionSourcesRequested:
+			result, err = d.requestSources(ctx)
+		default:
 			result, err = d.closeCase(ctx)
 		}
 		return err
@@ -196,7 +246,7 @@ func isAssignee(ctx context.Context, issue *issues_model.Issue, u *user_model.Us
 
 // validateDecision checks the decision's fields, after the case's own checks.
 func validateDecision(doer *user_model.User, in DecisionInput) error {
-	if !slices.Contains(DecisionChoices(doer), in.Decision) {
+	if !slices.Contains(decisionsFor(doer), in.Decision) {
 		return ErrBadDecision
 	}
 	for _, note := range []string{in.OwnerNote, in.ReporterNote, in.AdminNote} {
@@ -224,6 +274,118 @@ type decisionRun struct {
 	in     DecisionInput
 	labels map[string]*issues_model.Label
 	now    timeutil.TimeStamp
+	// Request sources: the checked deadline and the blocks to flag
+	deadline timeutil.TimeStamp
+	blocks   []moderation_model.FlaggedBlock
+}
+
+// checkCaseFields checks the fields that depend on the case, after validateDecision, then the
+// case's state for the decision. It writes nothing.
+func (d *decisionRun) checkCaseFields(ctx context.Context) error {
+	if d.in.Decision != moderation_model.DecisionSourcesRequested {
+		return nil
+	}
+	deadline, err := checkDeadline(d.in.Deadline, d.now.AsTime())
+	if err != nil {
+		return err
+	}
+	blocks, err := flaggedBlocks(ctx, d.c, d.in.Passages)
+	if err != nil {
+		return err
+	}
+	if d.c.Decision == moderation_model.DecisionSourcesRequested {
+		return ErrAlreadyRequested
+	}
+	d.deadline, d.blocks = deadline, blocks
+	return nil
+}
+
+// endOfDay returns the last second of t's day, in t's location.
+func endOfDay(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day(), 23, 59, 59, 0, t.Location())
+}
+
+// DefaultDeadline returns Request sources' default deadline: the end of the day
+// DefaultDeadlineDays after now's, in [time] DEFAULT_UI_LOCATION.
+func DefaultDeadline(now time.Time) time.Time {
+	return endOfDay(now.In(setting.DefaultUILocation).AddDate(0, 0, DefaultDeadlineDays))
+}
+
+// checkDeadline returns Request sources' deadline: DefaultDeadline when none is given. A given
+// one must be after today and at most MaxDeadlineDays away.
+func checkDeadline(deadline timeutil.TimeStamp, now time.Time) (timeutil.TimeStamp, error) {
+	if deadline == 0 {
+		return timeutil.TimeStamp(DefaultDeadline(now).Unix()), nil
+	}
+	today := now.In(setting.DefaultUILocation)
+	if int64(deadline) <= endOfDay(today).Unix() || int64(deadline) > endOfDay(today.AddDate(0, 0, MaxDeadlineDays)).Unix() {
+		return 0, ErrBadDeadline
+	}
+	return deadline, nil
+}
+
+// isPassage reports whether a submission points at a passage: Request sources can flag it.
+func isPassage(s *moderation_model.Submission) bool {
+	return s.AnchorStatus == moderation_model.AnchorExact || s.AnchorStatus == moderation_model.AnchorQuoteOnly
+}
+
+// decidableSubmissions returns the submissions of the case's reports not on hold, oldest first.
+func decidableSubmissions(reports []*moderation_model.Report, subs []*moderation_model.Submission) []*moderation_model.Submission {
+	notHeld := make(map[int64]bool, len(reports))
+	for _, r := range reports {
+		if !r.OnHold {
+			notHeld[r.SubmissionID] = true
+		}
+	}
+	out := make([]*moderation_model.Submission, 0, len(subs))
+	for _, s := range subs {
+		if notHeld[s.ID] {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// flaggedBlocks returns the blocks Request sources flags, in article order: the chosen
+// submissions, each of a report of the case not on hold. A whole-article report flags the
+// case's part. A case without a reported passage can choose none: it flags its part.
+func flaggedBlocks(ctx context.Context, c *moderation_model.Case, passages []int64) ([]moderation_model.FlaggedBlock, error) {
+	reports, subs, err := caseReportsAndSubmissions(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	decidable := decidableSubmissions(reports, subs)
+	if len(passages) == 0 {
+		if slices.ContainsFunc(decidable, isPassage) {
+			return nil, ErrBadPassages
+		}
+		return []moderation_model.FlaggedBlock{{SectionAnchor: c.SectionAnchor}}, nil
+	}
+	byID := make(map[int64]*moderation_model.Submission, len(decidable))
+	for _, s := range decidable {
+		byID[s.ID] = s
+	}
+	blocks := make([]moderation_model.FlaggedBlock, 0, len(passages))
+	seen := make(map[int64]bool, len(passages))
+	for _, id := range passages {
+		s := byID[id]
+		if s == nil {
+			return nil, ErrBadPassages
+		}
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		b := moderation_model.FlaggedBlock{SubmissionID: s.ID, SourceStart: s.SourceStart, SourceEnd: s.SourceEnd, Quote: s.Quote, SectionAnchor: s.SectionAnchor}
+		if s.AnchorStatus == moderation_model.AnchorWhole {
+			b.SectionAnchor = c.SectionAnchor
+		}
+		blocks = append(blocks, b)
+	}
+	slices.SortFunc(blocks, func(a, b moderation_model.FlaggedBlock) int {
+		return cmp.Or(cmp.Compare(a.SourceStart, b.SourceStart), cmp.Compare(a.SubmissionID, b.SubmissionID))
+	})
+	return blocks, nil
 }
 
 // closeCase applies No violation or Resolved: the verdicts, the reason issues, the decision
@@ -248,6 +410,13 @@ func (d *decisionRun) closeCase(ctx context.Context) (*DecisionResult, error) {
 	})
 	if err != nil {
 		return nil, err
+	}
+	// A case whose sources were requested ends as sources-added when the owner fixed it.
+	if c.Decision == moderation_model.DecisionSourcesRequested && d.in.Decision == moderation_model.DecisionResolved {
+		if err := moderation_model.SetResolution(ctx, c.IssueID, moderation_model.ResolutionSourcesAdded); err != nil {
+			return nil, fmt.Errorf("set resolution: %w", err)
+		}
+		c.Resolution = moderation_model.ResolutionSourcesAdded
 	}
 	// Admin decided: the admin's decision replaces escalated.
 	if c.NeedsAdmin {
@@ -305,6 +474,71 @@ func (d *decisionRun) escalate(ctx context.Context) (*DecisionResult, error) {
 		return nil, err
 	}
 	return &DecisionResult{Case: c, Issue: d.issue}, nil
+}
+
+// requestSources asks the owner to source the flagged passages by the deadline. The case stays
+// open and with its moderator; the verdicts stay pending until the next decision. The deadline
+// is the case issue's own, so the queue sorts and counts by it.
+func (d *decisionRun) requestSources(ctx context.Context) (*DecisionResult, error) {
+	c, issue := d.c, d.issue
+	blocks, err := moderation_model.MarshalFlaggedBlocks(d.blocks)
+	if err != nil {
+		return nil, fmt.Errorf("encode flagged blocks: %w", err)
+	}
+	if err := moderation_model.SetFlaggedBlocks(ctx, c.IssueID, blocks); err != nil {
+		return nil, fmt.Errorf("set flagged blocks: %w", err)
+	}
+	c.FlaggedBlocks = blocks
+	// The model-level update: a timeline entry, no notification.
+	if err := issues_model.UpdateIssueDeadline(ctx, issue, d.deadline, d.doer); err != nil {
+		return nil, fmt.Errorf("set deadline: %w", err)
+	}
+	issue.DeadlineUnix = d.deadline
+
+	comment, err := d.addComment(ctx, d.in.OwnerNote, &issues_model.ModerationDecisionMeta{
+		Decision:     d.in.Decision,
+		ReporterNote: d.in.ReporterNote,
+		Deadline:     d.deadline.AsTimeInLocation(setting.DefaultUILocation).Format(time.DateOnly),
+		FlaggedCount: len(d.blocks),
+	})
+	if err != nil {
+		return nil, err
+	}
+	adminDecided := c.NeedsAdmin
+	if adminDecided {
+		if err := moderation_model.SetNeedsAdmin(ctx, c.IssueID, false); err != nil {
+			return nil, fmt.Errorf("clear needs-admin: %w", err)
+		}
+		c.NeedsAdmin = false
+	}
+	if err := d.setDecision(ctx, d.in.ReporterNote); err != nil {
+		return nil, err
+	}
+	if err := d.audit(ctx, moderation_model.AuditDecided, moderation_model.DecisionSourcesRequested, comment.ID); err != nil {
+		return nil, err
+	}
+	if adminDecided {
+		// Admin decided: the case comes back to its moderator, who sees it first. That restarts
+		// its timer too.
+		if err := moderation_model.ReturnToModerator(ctx, c.IssueID, moderation_model.AttentionAdminDecided, d.now); err != nil {
+			return nil, fmt.Errorf("return to moderator: %w", err)
+		}
+		c.WaitingOn, c.Attention, c.AssignedUnix = "", moderation_model.AttentionAdminDecided, d.now
+		if err := d.audit(ctx, moderation_model.AuditReturnedToModerator, moderation_model.AttentionAdminDecided, 0); err != nil {
+			return nil, err
+		}
+		return &DecisionResult{Case: c, Issue: issue}, nil
+	}
+	// StartWaiting clears the case's attention too.
+	if err := moderation_model.StartWaiting(ctx, c.IssueID, moderation_model.WaitingOnOwner); err != nil {
+		return nil, fmt.Errorf("start waiting: %w", err)
+	}
+	c.WaitingOn, c.Attention = moderation_model.WaitingOnOwner, ""
+	if err := moderation_model.RestartAssignmentTimer(ctx, c.IssueID, d.now); err != nil {
+		return nil, fmt.Errorf("restart assignment timer: %w", err)
+	}
+	c.AssignedUnix = d.now
+	return &DecisionResult{Case: c, Issue: issue}, nil
 }
 
 // giveVerdicts sets the verdict of the case's pending reports not on hold, labels their reason
