@@ -72,7 +72,7 @@ func TestDeleteUserAnonymizesTombstoneOwner(t *testing.T) {
 	// has to outlive its author for repo 11 to keep an ancestor.
 	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 12})
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 10})
-	require.NoError(t, repo_service.TombstoneRepository(t.Context(), repo))
+	require.NoError(t, repo_service.TombstoneRepository(t.Context(), repo, repo_model.TombstoneByAuthor))
 
 	require.NoError(t, DeleteUser(t.Context(), user, true))
 
