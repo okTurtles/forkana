@@ -121,6 +121,28 @@ type CaseView struct {
 	Reports         CaseReports
 	Parts           []ArticlePart // Change part's choices: the article's parts now
 	CanChangePart   bool
+	Decision        CaseDecision
+}
+
+// CaseDecision is the decision box (#543): whether the doer can decide the case, the decisions
+// they can apply, and the case's current decision.
+type CaseDecision struct {
+	// CanDecide: the case is open, the doer can act on it, and they hold it or are a site
+	// admin and it is escalated.
+	CanDecide bool
+	Choices   []string // the decisions the doer can apply: a site admin can't escalate
+	Current   *CaseDecisionView
+}
+
+// CaseDecisionView is the case's latest decision, from its decision comment. The notes are
+// plain text: escape them, never render them as Markdown.
+type CaseDecisionView struct {
+	Decision     string
+	By           *user_model.User // ghost when deleted
+	CreatedUnix  timeutil.TimeStamp
+	OwnerNote    string
+	ReporterNote string
+	AdminNote    string // Escalate's note to the site admin
 }
 
 // BuildCaseView gathers the case page's data for a moderator. It runs the same queries whatever
@@ -164,7 +186,47 @@ func BuildCaseView(ctx context.Context, doer *user_model.User, issue *issues_mod
 		}
 	}
 	view.CanChangePart = !issue.IsClosed && view.Row.CanAct && view.Row.Article != nil && len(view.Parts) > 0
+	if view.Decision, err = caseDecision(ctx, doer, issue, c, view.Row, audit); err != nil {
+		return nil, err
+	}
 	return view, nil
+}
+
+// caseDecision builds the decision box. The current decision is the comment of the case's last
+// decided or escalated audit entry, which the page has already read.
+func caseDecision(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, c *moderation_model.Case, row *QueueRow, audit []*moderation_model.Audit) (CaseDecision, error) {
+	var d CaseDecision
+	d.CanDecide = !issue.IsClosed && row.CanAct && (row.IsMine || (c.NeedsAdmin && doer.IsAdmin))
+	if d.CanDecide {
+		d.Choices = DecisionChoices(doer)
+	}
+	var commentID int64
+	for _, a := range slices.Backward(audit) {
+		if (a.Action == moderation_model.AuditDecided || a.Action == moderation_model.AuditEscalated) && a.CommentID > 0 {
+			commentID = a.CommentID
+			break
+		}
+	}
+	if commentID == 0 {
+		return d, nil
+	}
+	comment, err := issues_model.GetCommentByID(ctx, commentID)
+	if issues_model.IsErrCommentNotExist(err) {
+		return d, nil
+	} else if err != nil {
+		return d, fmt.Errorf("get decision comment: %w", err)
+	}
+	if err := comment.LoadPoster(ctx); err != nil {
+		return d, fmt.Errorf("load decision comment's poster: %w", err)
+	}
+	view := &CaseDecisionView{By: comment.Poster, CreatedUnix: comment.CreatedUnix, OwnerNote: comment.Content}
+	if meta := comment.CommentMetaData; meta != nil && meta.ModerationDecision != nil {
+		view.Decision = meta.ModerationDecision.Decision
+		view.ReporterNote = meta.ModerationDecision.ReporterNote
+		view.AdminNote = meta.ModerationDecision.AdminNote
+	}
+	d.Current = view
+	return d, nil
 }
 
 // caseRowAndSwitcher builds the header's row and the switcher's rows in one queueRows call: the
