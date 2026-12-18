@@ -243,7 +243,8 @@ func (r RoleInRepo) LocaleHelper(lang translation.Locale) string {
 	return lang.TrString("repo.issues.role." + string(r) + "_helper")
 }
 
-// CommentMetaData stores metadata for a comment, these data will not be changed once inserted into database
+// CommentMetaData stores metadata for a comment, these data will not be changed once inserted into database,
+// except ModerationDecision.Superseded (SetModerationDecisionSuperseded)
 type CommentMetaData struct {
 	ProjectColumnID    int64  `json:"project_column_id,omitempty"`
 	ProjectColumnTitle string `json:"project_column_title,omitempty"`
@@ -809,7 +810,10 @@ func CreateComment(ctx context.Context, opts *CreateCommentOptions) (_ *Comment,
 			}
 		}
 		if opts.ModerationDecision != nil {
-			commentMetaData = &CommentMetaData{ModerationDecision: opts.ModerationDecision}
+			if commentMetaData == nil {
+				commentMetaData = &CommentMetaData{}
+			}
+			commentMetaData.ModerationDecision = opts.ModerationDecision
 		}
 
 		comment := &Comment{
@@ -1111,16 +1115,12 @@ func CountComments(ctx context.Context, opts *FindCommentsOptions) (int64, error
 // SetModerationDecisionSuperseded marks a moderation decision comment as superseded: a later
 // decision on the reopened case replaced it. It is the one change made to a comment's
 // metadata after it is inserted.
-func SetModerationDecisionSuperseded(ctx context.Context, commentID int64) error {
-	c, err := GetCommentByID(ctx, commentID)
-	if err != nil {
-		return err
-	}
+func SetModerationDecisionSuperseded(ctx context.Context, c *Comment) error {
 	if c.Type != CommentTypeModerationDecision || c.CommentMetaData == nil || c.CommentMetaData.ModerationDecision == nil {
-		return fmt.Errorf("comment %d isn't a moderation decision", commentID)
+		return fmt.Errorf("comment %d isn't a moderation decision", c.ID)
 	}
 	c.CommentMetaData.ModerationDecision.Superseded = true
-	_, err = db.GetEngine(ctx).ID(c.ID).Cols("comment_meta_data").NoAutoTime().Update(c)
+	_, err := db.GetEngine(ctx).ID(c.ID).Cols("comment_meta_data").NoAutoTime().Update(c)
 	return err
 }
 
