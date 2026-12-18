@@ -1527,6 +1527,15 @@
     padding: 18px 12px 2px;
   }
 
+  /* the subtitle keeps a readable width; Change part wraps under it when there's no room */
+  .moderation-box-subtitle {
+    flex: 1 1 140px;
+  }
+
+  .moderation-part-menu {
+    margin-left: auto;
+  }
+
   .moderation-box-body {
     padding: 12px 12px 8px;
   }
