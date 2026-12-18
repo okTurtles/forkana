@@ -4,12 +4,14 @@
 package moderation
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	issues_model "code.gitea.io/gitea/models/issues"
 	moderation_model "code.gitea.io/gitea/models/moderation"
@@ -130,8 +132,24 @@ type CaseDecision struct {
 	// CanDecide: the case is open, the doer can act on it, and they hold it or are a site
 	// admin and it is escalated.
 	CanDecide bool
-	Choices   []string // the decisions the doer can apply: a site admin can't escalate
-	Current   *CaseDecisionView
+	// Choices are the decisions the doer can apply: a site admin can't escalate, and sources
+	// can be requested only once.
+	Choices []string
+	// Passages are Request sources' choices, in article order: the case's reported passages,
+	// reports on hold left out. Empty when the doer can't decide, or the case has none (then
+	// Request sources flags its part).
+	Passages []DecisionPassage
+	// DefaultDeadline is Request sources' default deadline (YYYY-MM-DD): today + 14 days.
+	DefaultDeadline string
+	Current         *CaseDecisionView
+}
+
+// DecisionPassage is a reported passage Request sources can flag. The quote is plain text.
+type DecisionPassage struct {
+	SubmissionID int64
+	SectionTitle string // the heading of the part it's in now; "" for the introduction or a part gone since
+	Quote        string
+	Reports      int // the case's reports on it, held ones left out
 }
 
 // CaseDecisionView is the case's latest decision, from its decision comment. The notes are
@@ -189,16 +207,48 @@ func BuildCaseView(ctx context.Context, doer *user_model.User, issue *issues_mod
 	if view.Decision, err = caseDecision(ctx, doer, issue, c, view.Row, audit); err != nil {
 		return nil, err
 	}
+	if view.Decision.CanDecide {
+		view.Decision.Passages = casePassages(reports, subs, view.Parts)
+	}
 	return view, nil
+}
+
+// casePassages lists the case's reported passages, reports on hold left out, in article order.
+// The submissions are those BuildCaseView loaded; parts are the article's parts now.
+func casePassages(reports []*moderation_model.Report, subs []*moderation_model.Submission, parts []ArticlePart) []DecisionPassage {
+	titles := make(map[string]string, len(parts))
+	for _, p := range parts {
+		titles[p.ID] = p.Title
+	}
+	counts := make(map[int64]int, len(reports))
+	for _, r := range reports {
+		if !r.OnHold {
+			counts[r.SubmissionID]++
+		}
+	}
+	passages := make([]*moderation_model.Submission, 0, len(subs))
+	for _, s := range decidableSubmissions(reports, subs) {
+		if isPassage(s) {
+			passages = append(passages, s)
+		}
+	}
+	slices.SortFunc(passages, func(a, b *moderation_model.Submission) int {
+		return cmp.Or(cmp.Compare(a.SourceStart, b.SourceStart), cmp.Compare(a.ID, b.ID))
+	})
+	out := make([]DecisionPassage, 0, len(passages))
+	for _, s := range passages {
+		out = append(out, DecisionPassage{SubmissionID: s.ID, SectionTitle: titles[s.SectionAnchor], Quote: s.Quote, Reports: counts[s.ID]})
+	}
+	return out
 }
 
 // caseDecision builds the decision box. The current decision is the comment of the case's last
 // decided or escalated audit entry, which the page has already read.
 func caseDecision(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, c *moderation_model.Case, row *QueueRow, audit []*moderation_model.Audit) (CaseDecision, error) {
-	var d CaseDecision
+	d := CaseDecision{DefaultDeadline: DefaultDeadline(time.Now()).Format(time.DateOnly)}
 	d.CanDecide = !issue.IsClosed && row.CanAct && (row.IsMine || (c.NeedsAdmin && doer.IsAdmin))
 	if d.CanDecide {
-		d.Choices = DecisionChoices(doer)
+		d.Choices = DecisionChoices(doer, c)
 	}
 	var commentID int64
 	for _, a := range slices.Backward(audit) {

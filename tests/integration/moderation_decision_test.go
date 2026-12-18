@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/url"
 	"testing"
 
 	issues_model "code.gitea.io/gitea/models/issues"
@@ -64,13 +65,13 @@ func TestModerationDecision(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, c)
 	caseIssue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: c.IssueID})
-	url := fmt.Sprintf("/-/moderation/cases/%d/decide", caseIssue.Index)
+	decideURL := fmt.Sprintf("/-/moderation/cases/%d/decide", caseIssue.Index)
 
 	post := func(t *testing.T, s *TestSession, fields map[string]string, status int) *decideAnswer {
 		t.Helper()
 		values := map[string]string{"_csrf": GetUserCSRFToken(t, s)}
 		maps.Copy(values, fields)
-		resp := s.MakeRequest(t, NewRequestWithValues(t, "POST", url, values), status)
+		resp := s.MakeRequest(t, NewRequestWithValues(t, "POST", decideURL, values), status)
 		answer := new(decideAnswer)
 		if status != http.StatusNotFound {
 			DecodeJSON(t, resp, answer)
@@ -82,7 +83,7 @@ func TestModerationDecision(t *testing.T) {
 	t.Run("Access", func(t *testing.T) {
 		post(t, readerSession, resolved, http.StatusNotFound)
 		// No CSRF token. A session of its own: the refusal clears the session's CSRF cookie.
-		loginUser(t, admin.Name).MakeRequest(t, NewRequestWithValues(t, "POST", url, resolved), http.StatusBadRequest)
+		loginUser(t, admin.Name).MakeRequest(t, NewRequestWithValues(t, "POST", decideURL, resolved), http.StatusBadRequest)
 		adminSession.MakeRequest(t, NewRequestWithValues(t, "POST", "/-/moderation/cases/99999/decide",
 			map[string]string{"_csrf": GetUserCSRFToken(t, adminSession)}), http.StatusNotFound)
 		defer test.MockVariableValue(&setting.Moderation.Enabled, false)()
@@ -111,6 +112,40 @@ func TestModerationDecision(t *testing.T) {
 		assert.Empty(t, decisionAudit(t, c.IssueID), "a refused decision writes nothing")
 	})
 
+	t.Run("RequestSources", func(t *testing.T) {
+		postValues := func(t *testing.T, values url.Values, status int) *decideAnswer {
+			t.Helper()
+			values.Set("_csrf", GetUserCSRFToken(t, adminSession))
+			values.Set("decision", "sources-requested")
+			values.Set("owner_note", "Please add a source.")
+			resp := adminSession.MakeRequest(t, NewRequestWithURLValues(t, "POST", decideURL, values), status)
+			answer := new(decideAnswer)
+			if status != http.StatusBadRequest {
+				DecodeJSON(t, resp, answer)
+			}
+			return answer
+		}
+		postValues(t, url.Values{"passages": {"12", "x"}}, http.StatusBadRequest)
+		answer := postValues(t, url.Values{"passages": {"99998", "99999"}}, http.StatusUnprocessableEntity)
+		assert.Equal(t, "bad_passages", answer.Code, "repeated passages, none of this case")
+		answer = postValues(t, url.Values{"deadline": {"2026-13-40"}}, http.StatusUnprocessableEntity)
+		assert.Equal(t, "bad_deadline", answer.Code)
+		assert.Equal(t, "Choose a deadline after today and at most 90 days away.", answer.ErrorMessage)
+		assert.Empty(t, decisionAudit(t, c.IssueID))
+
+		// a whole-article report: no passage to choose, the part is flagged; the default deadline
+		answer = postValues(t, url.Values{}, http.StatusOK)
+		assert.False(t, answer.Closed)
+		assert.Equal(t, 1, answer.Mine)
+		got, err := moderation_model.GetCase(t.Context(), c.IssueID)
+		require.NoError(t, err)
+		assert.Equal(t, moderation_model.WaitingOnOwner, got.WaitingOn)
+		assert.NotZero(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: c.IssueID}).DeadlineUnix)
+
+		answer = postValues(t, url.Values{}, http.StatusConflict)
+		assert.Equal(t, "already_requested", answer.Code)
+	})
+
 	t.Run("Resolved", func(t *testing.T) {
 		answer := post(t, adminSession, resolved, http.StatusOK)
 		assert.Equal(t, caseIssue.Index, answer.Case.Index)
@@ -120,7 +155,10 @@ func TestModerationDecision(t *testing.T) {
 		assert.Empty(t, answer.ClosedCases)
 		assert.Zero(t, answer.Mine)
 		assert.Equal(t, setting.Moderation.MaxAssignedCases, answer.RoomLeft)
-		require.Len(t, decisionAudit(t, c.IssueID), 1)
+		require.Len(t, decisionAudit(t, c.IssueID), 2, "Request sources, then Resolved")
+		got, err := moderation_model.GetCase(t.Context(), c.IssueID)
+		require.NoError(t, err)
+		assert.Equal(t, moderation_model.ResolutionSourcesAdded, got.Resolution)
 
 		// the case page shows the decision in its timeline
 		resp := adminSession.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/%s/%s/issues/%d", setting.Moderation.Org, setting.Moderation.Repo, caseIssue.Index)), http.StatusOK)

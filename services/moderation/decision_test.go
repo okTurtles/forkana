@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"code.gitea.io/gitea/models/db"
 	issues_model "code.gitea.io/gitea/models/issues"
@@ -14,6 +15,8 @@ import (
 	repo_model "code.gitea.io/gitea/models/repo"
 	"code.gitea.io/gitea/models/unittest"
 	user_model "code.gitea.io/gitea/models/user"
+	"code.gitea.io/gitea/modules/setting"
+	"code.gitea.io/gitea/modules/timeutil"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -24,21 +27,41 @@ import (
 // by, as SubmitReport links them. It returns the reason issues, in the reporters' order.
 func addReasonIssues(t *testing.T, casesRepo *repo_model.Repository, caseIssue *issues_model.Issue, reason moderation_model.Reason, reporters []int64, held bool) []*issues_model.Issue {
 	t.Helper()
-	ctx := t.Context()
 	out := make([]*issues_model.Issue, 0, len(reporters))
 	for _, reporterID := range reporters {
-		reporter := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: reporterID})
-		issue := &issues_model.Issue{RepoID: casesRepo.ID, Repo: casesRepo, Title: "report", PosterID: reporterID, Poster: reporter, Content: "It's wrong."}
-		require.NoError(t, issues_model.NewIssue(ctx, casesRepo, issue, nil, nil))
-		sub := &moderation_model.Submission{ReporterID: reporterID, ClientToken: uuid.NewString(), TargetRepoID: 1}
-		require.NoError(t, moderation_model.InsertSubmission(ctx, sub))
-		require.NoError(t, moderation_model.InsertReport(ctx, &moderation_model.Report{
-			IssueID: issue.ID, SubmissionID: sub.ID, CaseIssueID: caseIssue.ID, ReporterID: reporterID, Reason: reason, OnHold: held,
-		}))
-		require.NoError(t, issues_model.CreateIssueDependency(ctx, reporter, caseIssue, issue))
+		issue, _ := addReport(t, casesRepo, caseIssue, reason, reporterID, &moderation_model.Submission{}, held)
 		out = append(out, issue)
 	}
 	return out
+}
+
+// addReport files one real report on a case, from a submission with the given anchor (a
+// whole-article one when sub is empty). It returns the reason issue and the submission.
+func addReport(t *testing.T, casesRepo *repo_model.Repository, caseIssue *issues_model.Issue, reason moderation_model.Reason, reporterID int64, sub *moderation_model.Submission, held bool) (*issues_model.Issue, *moderation_model.Submission) {
+	t.Helper()
+	ctx := t.Context()
+	reporter := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: reporterID})
+	issue := &issues_model.Issue{RepoID: casesRepo.ID, Repo: casesRepo, Title: "report", PosterID: reporterID, Poster: reporter, Content: "It's wrong."}
+	require.NoError(t, issues_model.NewIssue(ctx, casesRepo, issue, nil, nil))
+	sub.ReporterID, sub.ClientToken, sub.TargetRepoID = reporterID, uuid.NewString(), 1
+	require.NoError(t, moderation_model.InsertSubmission(ctx, sub))
+	require.NoError(t, moderation_model.InsertReport(ctx, &moderation_model.Report{
+		IssueID: issue.ID, SubmissionID: sub.ID, CaseIssueID: caseIssue.ID, ReporterID: reporterID, Reason: reason, OnHold: held,
+	}))
+	require.NoError(t, issues_model.CreateIssueDependency(ctx, reporter, caseIssue, issue))
+	return issue, sub
+}
+
+// exactSub is a submission on an exact passage of the section "career".
+func exactSub(start int64, quote string) *moderation_model.Submission {
+	return &moderation_model.Submission{AnchorStatus: moderation_model.AnchorExact, CommitSHA: "abc", SourceStart: start, SourceEnd: start + 10, Quote: quote, SectionAnchor: "career"}
+}
+
+func flaggedBlocksOf(t *testing.T, caseIssueID int64) []moderation_model.FlaggedBlock {
+	t.Helper()
+	blocks, err := moderation_model.ParseFlaggedBlocks(getCase(t, caseIssueID).FlaggedBlocks)
+	require.NoError(t, err)
+	return blocks
 }
 
 func labelNames(t *testing.T, issueID int64) []string {
@@ -270,6 +293,150 @@ func TestApplyDecision(t *testing.T) {
 		assert.Equal(t, moderation_model.ActorAdmin, audit[1].ActorRole)
 	})
 
+	t.Run("RequestSources", func(t *testing.T) {
+		f.reset(t)
+		c := createQueueCases(t, f.casesRepo, []queueCase{
+			{name: "s", repo: 1, section: "career", reason: spam, created: 3, assignee: m.ID, assigned: 40, attention: moderation_model.AttentionNeedsReply},
+			{name: "other", repo: 1, section: "early-life", reason: spam, created: 3},
+		})
+		caseIssue := c["s"]
+		p1Issue, p1 := addReport(t, f.casesRepo, caseIssue, spam, 8, exactSub(200, "late quote"), false)
+		_, p2 := addReport(t, f.casesRepo, caseIssue, spam, 9, &moderation_model.Submission{AnchorStatus: moderation_model.AnchorQuoteOnly, Quote: "a table", SectionAnchor: "career"}, false)
+		wIssue, w := addReport(t, f.casesRepo, caseIssue, spam, 10, &moderation_model.Submission{}, false)
+		_, held := addReport(t, f.casesRepo, caseIssue, spam, 11, exactSub(100, "held"), true)
+		_, elsewhere := addReport(t, f.casesRepo, c["other"], spam, 8, exactSub(50, "other"), false)
+		before := getCase(t, caseIssue.ID).AssignedUnix
+		today := time.Now().In(setting.DefaultUILocation)
+		req := func(passages []int64, deadline timeutil.TimeStamp) DecisionInput {
+			return DecisionInput{Decision: moderation_model.DecisionSourcesRequested, OwnerNote: "Please add sources.", Passages: passages, Deadline: deadline}
+		}
+
+		// the choices, before any decision
+		issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: caseIssue.ID})
+		view, err := BuildCaseView(ctx, m, issue, getCase(t, caseIssue.ID))
+		require.NoError(t, err)
+		require.Len(t, view.Decision.Passages, 2, "the passages, held and whole-article reports left out")
+		assert.Equal(t, p2.ID, view.Decision.Passages[0].SubmissionID, "article order")
+		assert.Equal(t, p1.ID, view.Decision.Passages[1].SubmissionID)
+		assert.Equal(t, "late quote", view.Decision.Passages[1].Quote)
+		assert.Equal(t, 1, view.Decision.Passages[1].Reports)
+
+		for name, tc := range map[string]struct {
+			in   DecisionInput
+			want error
+		}{
+			"NoPassage":      {in: req(nil, 0), want: ErrBadPassages},
+			"HeldPassage":    {in: req([]int64{p1.ID, held.ID}, 0), want: ErrBadPassages},
+			"OtherCase":      {in: req([]int64{elsewhere.ID}, 0), want: ErrBadPassages},
+			"DeadlineToday":  {in: req([]int64{p1.ID}, timeutil.TimeStamp(endOfDay(today).Unix())), want: ErrBadDeadline},
+			"DeadlineTooFar": {in: req([]int64{p1.ID}, timeutil.TimeStamp(endOfDay(today.AddDate(0, 0, MaxDeadlineDays+1)).Unix())), want: ErrBadDeadline},
+			"NotADate":       {in: req([]int64{p1.ID}, InvalidDeadline), want: ErrBadDeadline},
+			"NoOwnerNote":    {in: DecisionInput{Decision: moderation_model.DecisionSourcesRequested, Passages: []int64{p1.ID}}, want: ErrOwnerNoteRequired},
+		} {
+			t.Run(name, func(t *testing.T) {
+				_, err := ApplyDecision(ctx, m, caseIssue.ID, tc.in)
+				require.ErrorIs(t, err, tc.want)
+				assert.Empty(t, decisionComments(t, caseIssue.ID))
+				assert.Empty(t, getCase(t, caseIssue.ID).FlaggedBlocks)
+				assert.Zero(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: caseIssue.ID}).DeadlineUnix)
+			})
+		}
+
+		res, err := ApplyDecision(ctx, m, caseIssue.ID, req([]int64{p1.ID, w.ID, p1.ID}, 0))
+		require.NoError(t, err)
+		assert.False(t, res.Closed)
+		assert.Empty(t, res.ReportIssueIDs)
+		assert.Equal(t, 1, res.Mine, "the moderator keeps it")
+
+		got := getCase(t, caseIssue.ID)
+		assert.Equal(t, moderation_model.DecisionSourcesRequested, got.Decision)
+		assert.Equal(t, moderation_model.WaitingOnOwner, got.WaitingOn)
+		assert.Empty(t, got.Attention)
+		assert.Greater(t, got.AssignedUnix, before, "the timer restarts")
+		assert.False(t, isClosed(t, caseIssue.ID))
+		assert.Equal(t, []int64{m.ID}, assigneeIDs(t, caseIssue.ID))
+		for _, r := range reportsOf(t, caseIssue.ID) {
+			assert.Equal(t, moderation_model.VerdictPending, r.Verdict, "the verdicts wait for the next decision")
+		}
+		assert.False(t, isClosed(t, p1Issue.ID))
+		assert.Equal(t, []moderation_model.FlaggedBlock{
+			{SubmissionID: w.ID, SectionAnchor: "career"},
+			{SubmissionID: p1.ID, SourceStart: 200, SourceEnd: 210, Quote: "late quote", SectionAnchor: "career"},
+		}, flaggedBlocksOf(t, caseIssue.ID), "a whole-article report flags the case's part; article order; no repeat")
+		deadline := DefaultDeadline(time.Now())
+		assert.EqualValues(t, deadline.Unix(), unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: caseIssue.ID}).DeadlineUnix)
+		assert.Contains(t, labelNames(t, caseIssue.ID), moderation_model.LabelDecisionSourcesRequested)
+		comments := decisionComments(t, caseIssue.ID)
+		require.Len(t, comments, 1)
+		meta := comments[0].CommentMetaData.ModerationDecision
+		assert.Equal(t, deadline.Format(time.DateOnly), meta.Deadline)
+		assert.Equal(t, 2, meta.FlaggedCount)
+		audit := auditOf(t, caseIssue.ID)
+		require.Len(t, audit, 1)
+		assert.Equal(t, moderation_model.AuditDecided, audit[0].Action)
+		assert.Equal(t, moderation_model.DecisionSourcesRequested, audit[0].Summary)
+
+		// once
+		issue = unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: caseIssue.ID})
+		view, err = BuildCaseView(ctx, m, issue, getCase(t, caseIssue.ID))
+		require.NoError(t, err)
+		assert.NotContains(t, view.Decision.Choices, moderation_model.DecisionSourcesRequested)
+		_, err = ApplyDecision(ctx, m, caseIssue.ID, req([]int64{p1.ID}, 0))
+		require.ErrorIs(t, err, ErrAlreadyRequested)
+		_, err = ApplyDecision(ctx, m, caseIssue.ID, req([]int64{held.ID}, 0))
+		require.ErrorIs(t, err, ErrBadPassages, "the fields first")
+
+		// the owner added them
+		res, err = ApplyDecision(ctx, m, caseIssue.ID, DecisionInput{Decision: moderation_model.DecisionResolved, OwnerNote: "Thanks."})
+		require.NoError(t, err)
+		assert.Len(t, res.ReportIssueIDs, 3)
+		got = getCase(t, caseIssue.ID)
+		assert.Equal(t, moderation_model.ResolutionSourcesAdded, got.Resolution)
+		assert.Empty(t, got.WaitingOn)
+		assert.Contains(t, labelNames(t, caseIssue.ID), moderation_model.LabelResolutionSourcesAdded)
+		assert.Equal(t, moderation_model.VerdictUpheld, reportsOf(t, caseIssue.ID)[wIssue.ID].Verdict)
+	})
+
+	t.Run("RequestSourcesOnAPart", func(t *testing.T) {
+		// A case with no reported passage flags its part.
+		f.reset(t)
+		caseIssue := createQueueCases(t, f.casesRepo, []queueCase{{name: "p", repo: 1, section: moderation_model.SectionIntro, reason: spam, created: 3, assignee: m.ID, assigned: 1}})["p"]
+		addReport(t, f.casesRepo, caseIssue, spam, 8, &moderation_model.Submission{AnchorStatus: moderation_model.AnchorSection, SectionAnchor: moderation_model.SectionIntro}, false)
+		deadline := timeutil.TimeStamp(endOfDay(time.Now().In(setting.DefaultUILocation).AddDate(0, 0, MaxDeadlineDays)).Unix())
+		_, err := ApplyDecision(ctx, m, caseIssue.ID, DecisionInput{Decision: moderation_model.DecisionSourcesRequested, OwnerNote: "Source it.", Deadline: deadline})
+		require.NoError(t, err)
+		assert.Equal(t, []moderation_model.FlaggedBlock{{SectionAnchor: moderation_model.SectionIntro}}, flaggedBlocksOf(t, caseIssue.ID))
+		assert.Equal(t, deadline, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: caseIssue.ID}).DeadlineUnix, "90 days is allowed")
+	})
+
+	t.Run("AdminDecidedRequestSources", func(t *testing.T) {
+		f.reset(t)
+		caseIssue := createQueueCases(t, f.casesRepo, []queueCase{{
+			name: "a", repo: 1, reason: spam, created: 3, assignee: m.ID, assigned: 40,
+			needsAdmin: true, waitingOn: moderation_model.WaitingOnAdmin, decision: moderation_model.DecisionEscalated,
+		}})["a"]
+		addReasonIssues(t, f.casesRepo, caseIssue, spam, []int64{8}, false)
+		before := getCase(t, caseIssue.ID).AssignedUnix
+
+		res, err := ApplyDecision(ctx, admin, caseIssue.ID, DecisionInput{Decision: moderation_model.DecisionSourcesRequested, OwnerNote: "Please source it."})
+		require.NoError(t, err)
+		assert.False(t, res.Closed)
+		got := getCase(t, caseIssue.ID)
+		assert.False(t, got.NeedsAdmin)
+		assert.Equal(t, moderation_model.AttentionAdminDecided, got.Attention)
+		assert.Empty(t, got.WaitingOn, "back with its moderator, who sees it first")
+		assert.Greater(t, got.AssignedUnix, before)
+		assert.Equal(t, moderation_model.DecisionSourcesRequested, got.Decision)
+		assert.Equal(t, []int64{m.ID}, assigneeIDs(t, caseIssue.ID), "the moderator still holds it")
+		assert.NotContains(t, labelNames(t, caseIssue.ID), moderation_model.LabelStatusNeedsAdmin)
+		audit := auditOf(t, caseIssue.ID)
+		require.Len(t, audit, 2)
+		assert.Equal(t, moderation_model.AuditDecided, audit[0].Action)
+		assert.Equal(t, moderation_model.AuditReturnedToModerator, audit[1].Action)
+		assert.Equal(t, moderation_model.AttentionAdminDecided, audit[1].Summary)
+		assert.Equal(t, moderation_model.ActorAdmin, audit[1].ActorRole)
+	})
+
 	t.Run("Race", func(t *testing.T) {
 		// The holder's decision sent twice at once: one decision.
 		f.reset(t)
@@ -318,7 +485,8 @@ func TestCaseViewDecision(t *testing.T) {
 
 	d := build(t, f.m, "held")
 	assert.True(t, d.CanDecide, "the holder")
-	assert.Equal(t, []string{moderation_model.DecisionDismissed, moderation_model.DecisionResolved, moderation_model.DecisionEscalated}, d.Choices)
+	assert.Equal(t, []string{moderation_model.DecisionDismissed, moderation_model.DecisionResolved, moderation_model.DecisionSourcesRequested, moderation_model.DecisionEscalated}, d.Choices)
+	assert.Equal(t, DefaultDeadline(time.Now()).Format(time.DateOnly), d.DefaultDeadline)
 	assert.Nil(t, d.Current)
 	d = build(t, f.o, "held")
 	assert.False(t, d.CanDecide, "another moderator")
@@ -328,7 +496,7 @@ func TestCaseViewDecision(t *testing.T) {
 	assert.False(t, build(t, f.m, "esc").CanDecide, "the holder of an escalated case")
 	d = build(t, f.admin, "esc")
 	assert.True(t, d.CanDecide, "a site admin, on an escalated case")
-	assert.Equal(t, []string{moderation_model.DecisionDismissed, moderation_model.DecisionResolved}, d.Choices, "an admin can't escalate")
+	assert.Equal(t, []string{moderation_model.DecisionDismissed, moderation_model.DecisionResolved, moderation_model.DecisionSourcesRequested}, d.Choices, "an admin can't escalate")
 
 	_, err := ApplyDecision(ctx, f.m, cases["held"].ID, DecisionInput{Decision: moderation_model.DecisionResolved, OwnerNote: "Fixed.", ReporterNote: "Thanks."})
 	require.NoError(t, err)

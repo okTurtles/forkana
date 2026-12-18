@@ -39,12 +39,15 @@ const (
 	RemoveArticle = "article" // the whole article: the article's other open cases close with ResolutionArticleRemoved
 )
 
-// How a case ended without a decision of its own (Case.Resolution). The other resolutions
-// (sources added, removed after the deadline, overturned) follow a decision.
+// How a case ended (Case.Resolution). Merged and article-removed close a case without a
+// decision of its own; sources-added and removed-after-deadline follow a decision on a case
+// whose sources were requested.
 const (
-	ResolutionMerged         = "merged"          // Change part moved it onto an open case with the same key: Case.MergedIntoIssueID
-	ResolutionArticleRemoved = "article-removed" // another case on the article removed the whole article
-	ResolutionOverturned     = "overturned"      // the case's decision was reversed
+	ResolutionSourcesAdded         = "sources-added"          // Resolved after Request sources
+	ResolutionRemovedAfterDeadline = "removed-after-deadline" // Remove after the sources deadline passed
+	ResolutionMerged               = "merged"                 // Change part moved it onto an open case with the same key: Case.MergedIntoIssueID
+	ResolutionArticleRemoved       = "article-removed"        // another case on the article removed the whole article
+	ResolutionOverturned           = "overturned"             // the case's decision was reversed
 )
 
 // SectionWholeArticle and SectionIntro are the two Case.SectionAnchor values that aren't a
@@ -265,6 +268,18 @@ func SetDecision(ctx context.Context, caseIssueID int64, decision, scope, report
 	return err
 }
 
+// SetResolution records how the case ended (a Resolution* value).
+func SetResolution(ctx context.Context, caseIssueID int64, resolution string) error {
+	_, err := db.GetEngine(ctx).ID(caseIssueID).Cols("resolution").Update(&Case{Resolution: resolution})
+	return err
+}
+
+// SetFlaggedBlocks records the passages Request sources flagged (MarshalFlaggedBlocks).
+func SetFlaggedBlocks(ctx context.Context, caseIssueID int64, blocks string) error {
+	_, err := db.GetEngine(ctx).ID(caseIssueID).Cols("flagged_blocks").Update(&Case{FlaggedBlocks: blocks})
+	return err
+}
+
 // SetNeedsAdmin marks the case as escalated to a site admin, or clears it when the admin decides.
 func SetNeedsAdmin(ctx context.Context, caseIssueID int64, needsAdmin bool) error {
 	_, err := db.GetEngine(ctx).ID(caseIssueID).Cols("needs_admin").Update(&Case{NeedsAdmin: needsAdmin})
@@ -329,7 +344,7 @@ func EndAssignment(ctx context.Context, caseIssueID int64) error {
 // notes, label, part or reason edits and other moderators' comments don't restart it, and
 // there is no "extend" action.
 //
-// Escalate calls it (ApplyDecision). TODO: Request sources and the messages to the owner and the
+// Escalate and Request sources call it (ApplyDecision). TODO: the messages to the owner and the
 // reporters must too.
 func RestartAssignmentTimer(ctx context.Context, caseIssueID int64, now timeutil.TimeStamp) error {
 	_, err := db.GetEngine(ctx).ID(caseIssueID).Cols("assigned_unix").Update(&Case{AssignedUnix: now})
