@@ -51,7 +51,7 @@ var (
 	ErrNoteTooLong          = util.NewInvalidArgumentErrorf("a note is longer than %d characters", MaxNoteLength)
 	ErrBadPassages          = util.NewInvalidArgumentErrorf("the passages aren't reported passages of this case")
 	ErrBadDeadline          = util.NewInvalidArgumentErrorf("the deadline must be after today and at most %d days away", MaxDeadlineDays)
-	ErrBadScope             = util.NewInvalidArgumentErrorf("Remove needs a scope this case can take: section or article")
+	ErrBadScope             = util.NewInvalidArgumentErrorf("remove needs a scope this case can take: section or article")
 	ErrBadOwnerAction       = util.NewInvalidArgumentErrorf("the action on the owner can't be applied")
 )
 
@@ -129,10 +129,10 @@ func decisionsFor(doer *user_model.User) []string {
 
 // DecisionChoices returns the decisions the doer can apply to the case now: the decision box's
 // choices. A site admin can't escalate, sources can be requested only once (requested, from
-// sourcesRequested), and only a case about an article can remove something.
+// sourcesRequested), and only a case about an article can remove something or need sources.
 func DecisionChoices(doer *user_model.User, c *moderation_model.Case, requested bool) []string {
 	return slices.DeleteFunc(decisionsFor(doer), func(d string) bool {
-		return (d == moderation_model.DecisionSourcesRequested && requested) ||
+		return (d == moderation_model.DecisionSourcesRequested && (requested || c.TargetRepoID == 0)) ||
 			(d == moderation_model.DecisionRemoved && c.TargetRepoID == 0)
 	})
 }
@@ -372,6 +372,9 @@ func validateDecision(doer *user_model.User, in DecisionInput) error {
 	}
 	if in.Decision == moderation_model.DecisionEscalated {
 		return nil
+		if in.OwnerAction != "" {
+			return ErrBadOwnerAction
+		}
 	}
 	if in.OwnerNote == "" {
 		return ErrOwnerNoteRequired
@@ -429,6 +432,9 @@ func (d *decisionRun) checkCaseFields(ctx context.Context) error {
 		return nil
 	}
 	deadline, err := checkDeadline(d.in.Deadline, d.now.AsTime())
+	if d.c.TargetRepoID == 0 {
+		return ErrBadDecision // no article to source
+	}
 	if err != nil {
 		return err
 	}
