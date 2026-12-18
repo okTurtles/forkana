@@ -29,6 +29,16 @@ func UpdateRepositoryOwnerNames(ctx context.Context, ownerID int64, ownerName st
 	return nil
 }
 
+// SetOwnerTombstonesByAuthor makes the owner's moderation tombstones the author's: the owner
+// deleted their account, so a reversed decision must not restore them.
+func SetOwnerTombstonesByAuthor(ctx context.Context, ownerID int64) error {
+	_, err := db.GetEngine(ctx).
+		Where("owner_id = ? AND is_tombstoned = ? AND tombstone_reason = ?", ownerID, true, TombstoneByModeration).
+		Cols("tombstone_reason").NoAutoTime().
+		Update(&Repository{TombstoneReason: TombstoneByAuthor})
+	return err
+}
+
 // UpdateRepositoryUpdatedTime updates a repository's updated time, which renumbers articles
 func UpdateRepositoryUpdatedTime(ctx context.Context, repoID int64, updateTime time.Time) error {
 	_, err := db.GetEngine(ctx).Exec("UPDATE repository SET updated_unix = ? WHERE id = ?", updateTime.Unix(), repoID)

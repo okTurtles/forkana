@@ -70,7 +70,8 @@ func TestTombstoneRepository(t *testing.T) {
 	require.ErrorIs(t, err, util.ErrInvalidArgument)
 	assert.True(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 10}).IsTombstone())
 
-	require.Error(t, repo_service.TombstoneRepository(t.Context(), unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 11}), "someone"), "an unknown reason")
+	require.ErrorIs(t, repo_service.TombstoneRepository(t.Context(), unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 11}), "someone"), util.ErrInvalidArgument, "an unknown reason")
+	require.ErrorIs(t, repo_service.TombstoneRepository(t.Context(), stored, "someone"), util.ErrInvalidArgument, "an unknown reason, even on a tombstone")
 }
 
 func TestModerationTombstone(t *testing.T) {
@@ -89,6 +90,7 @@ func TestModerationTombstone(t *testing.T) {
 
 	// a live repository is left as it is
 	require.NoError(t, repo_service.RestoreTombstonedRepository(t.Context(), stored))
+	assert.False(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 11}).IsTombstone())
 }
 
 func TestDeleteRepositoryTombstonesWhenForked(t *testing.T) {
@@ -122,6 +124,23 @@ func TestDeleteRepositoryReportsTombstoneNoOp(t *testing.T) {
 
 	unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 10})
 	unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 11, ForkID: 10})
+}
+
+func TestDeleteRepositoryClaimsModerationTombstone(t *testing.T) {
+	unittest.PrepareTestEnv(t)
+
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 10})
+	require.NoError(t, repo_service.TombstoneRepository(t.Context(), repo, repo_model.TombstoneByModeration))
+
+	// The author deletes the removed article too, while forks keep it a tombstone: a reversed
+	// decision can't put it back any more.
+	outcome, err := repo_service.DeleteRepository(t.Context(), doer, repo, false)
+	require.NoError(t, err)
+	assert.Equal(t, repo_service.RepositoryAlreadyTombstoned, outcome)
+	stored := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 10})
+	assert.Equal(t, repo_model.TombstoneByAuthor, stored.TombstoneReason)
+	require.ErrorIs(t, repo_service.RestoreTombstonedRepository(t.Context(), stored), util.ErrInvalidArgument)
 }
 
 func TestDeleteRepositoryRemovesTombstoneWithoutForks(t *testing.T) {

@@ -26,13 +26,14 @@ import (
 // where they diverged. Everything that would expose the article itself (file
 // browser, raw files, archives, API contents, git transport) is blocked while the
 // repository is tombstoned, and the article no longer appears in any listing.
-// A repository that already is a tombstone keeps it, and its reason.
+// A repository that already is a tombstone keeps it, and its reason. A moderation tombstone
+// becomes the author's once the author deletes the article or their account too.
 func TombstoneRepository(ctx context.Context, repo *repo_model.Repository, reason string) error {
-	if repo.IsTombstoned {
-		return nil
-	}
 	if reason != repo_model.TombstoneByAuthor && reason != repo_model.TombstoneByModeration {
 		return util.NewInvalidArgumentErrorf("unknown tombstone reason %q", reason)
+	}
+	if repo.IsTombstoned {
+		return nil
 	}
 
 	return db.WithTx(ctx, func(ctx context.Context) error {
@@ -120,9 +121,24 @@ func deleteOrTombstoneRepository(ctx context.Context, repo *repo_model.Repositor
 		return RepositoryDeleted, DeleteRepositoryDirectly(ctx, repo.ID)
 	}
 	if repo.IsTombstoned {
-		return RepositoryAlreadyTombstoned, nil
+		// The author asked for the deletion too: a decision reversed later mustn't put back
+		// what they deleted.
+		return RepositoryAlreadyTombstoned, claimTombstone(ctx, repo)
 	}
 	return RepositoryTombstoned, TombstoneRepository(ctx, repo, repo_model.TombstoneByAuthor)
+}
+
+// claimTombstone turns a moderation tombstone into an author's, which RestoreTombstonedRepository
+// can't lift.
+func claimTombstone(ctx context.Context, repo *repo_model.Repository) error {
+	if repo.TombstoneReason != repo_model.TombstoneByModeration {
+		return nil
+	}
+	repo.TombstoneReason = repo_model.TombstoneByAuthor
+	if err := repo_model.UpdateRepositoryColsNoAutoTime(ctx, repo, "tombstone_reason"); err != nil {
+		return fmt.Errorf("claim tombstone of repository %d: %w", repo.ID, err)
+	}
+	return nil
 }
 
 // OwnsTombstones reports whether the owner still owns tombstoned repositories,
@@ -187,6 +203,11 @@ func AnonymizeTombstoneOwner(ctx context.Context, owner *user_model.User) error 
 
 	if err := repo_model.UpdateRepositoryOwnerNames(ctx, owner.ID, newName); err != nil {
 		return fmt.Errorf("update repository owner names of owner %d: %w", owner.ID, err)
+	}
+	// The owner deleted their articles with the account: a moderation decision reversed later
+	// mustn't put any of them back.
+	if err := repo_model.SetOwnerTombstonesByAuthor(ctx, owner.ID); err != nil {
+		return fmt.Errorf("claim tombstones of owner %d: %w", owner.ID, err)
 	}
 	return nil
 }
