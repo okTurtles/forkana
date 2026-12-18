@@ -53,14 +53,22 @@ type AssignResult struct {
 }
 
 // Locks, always taken in this order: the doer's take lock (it guards their limit), then the
-// case's assign lock (it guards its assignee). Nothing takes them the other way round. They
-// are global locks, so they hold across processes with a Redis locker.
+// case's assign lock (it guards its assignee). Nothing takes them the other way round. A
+// decision takes the article's lock (articleLockKey) then the case's; nothing that holds a
+// case's lock takes an article's. They are global locks, so they hold across processes with a
+// Redis locker.
 func takeLockKey(doerID int64) string {
 	return fmt.Sprintf("moderation:take:%d", doerID)
 }
 
 func assignLockKey(caseIssueID int64) string {
 	return fmt.Sprintf("moderation:assign:case:%d", caseIssueID)
+}
+
+// articleLockKey guards an article's open cases: a report filing into one, Change part moving
+// or merging one, a decision closing one.
+func articleLockKey(repoID int64) string {
+	return fmt.Sprintf("moderation:case:repo:%d", repoID)
 }
 
 func actorRole(doer *user_model.User) moderation_model.ActorRole {

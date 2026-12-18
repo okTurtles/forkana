@@ -70,7 +70,7 @@ func ChangeCasePart(ctx context.Context, doer *user_model.User, caseIssueID int6
 	}
 
 	// The same lock as SubmitReport: no report files into either case while it moves.
-	release, err := globallock.Lock(ctx, fmt.Sprintf("moderation:case:repo:%d", c.TargetRepoID))
+	release, err := globallock.Lock(ctx, articleLockKey(c.TargetRepoID))
 	if err != nil {
 		return nil, fmt.Errorf("lock the article's cases: %w", err)
 	}
