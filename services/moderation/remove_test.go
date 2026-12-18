@@ -341,6 +341,9 @@ func TestRemoveSection(t *testing.T) {
 		require.NoError(t, err)
 		assert.True(t, res.Closed)
 		assert.Equal(t, head(t), res.CommitSHA)
+		branch, err := git_model.GetBranch(ctx, article.ID, article.DefaultBranch)
+		require.NoError(t, err)
+		assert.Equal(t, res.CommitSHA, branch.CommitID, "the branch's row follows the commit")
 		assert.Equal(t, "---\ntitle: Ada\n---\n\nIntro text.\n\n## Career\n\nWorked at NASA.\n", readme(t), "the section and its subsection")
 
 		gitRepo, err := gitrepo.OpenRepository(ctx, article)
