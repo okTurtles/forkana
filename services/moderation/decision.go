@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"code.gitea.io/gitea/models/db"
 	issues_model "code.gitea.io/gitea/models/issues"
 	moderation_model "code.gitea.io/gitea/models/moderation"
 	repo_model "code.gitea.io/gitea/models/repo"
@@ -202,9 +203,9 @@ func loadSourcesRequested(ctx context.Context, c *moderation_model.Case) (bool, 
 // ErrAlreadyWarned, ErrSectionGone and ErrStale.
 // Everything is written in one transaction, under the article's lock then the case's: a refused
 // decision writes nothing. Remove this section is the exception: its commit is made first,
-// after the same checks under the article's lock, and stays if the transaction then fails
-// (logged). Nothing is notified: the cases repository is unwatched, and telling the reporters
-// and the owner isn't built yet.
+// after the same checks under both locks, and stays if the transaction then fails (logged).
+// Nothing is notified: the cases repository is unwatched, and telling the reporters and the
+// owner isn't built yet.
 func ApplyDecision(ctx context.Context, doer *user_model.User, caseIssueID int64, in DecisionInput) (*DecisionResult, error) {
 	if err := requireModerator(ctx, doer); err != nil {
 		return nil, err
@@ -235,9 +236,18 @@ func ApplyDecision(ctx context.Context, doer *user_model.User, caseIssueID int64
 		defer release()
 	}
 
+	// The case's lock, held from the first check to the end of the transaction: nothing else
+	// on the case (a return, an unassign, Assign to…) can come between the section's commit
+	// and the decision.
+	release, err := globallock.Lock(ctx, assignLockKey(caseIssueID))
+	if err != nil {
+		return nil, fmt.Errorf("lock the case: %w", err)
+	}
+	defer release()
+
 	// Remove this section: the commit, before the transaction. The decision's checks run first,
-	// under the article's lock, so a refused decision leaves no commit behind; the transaction
-	// checks them again.
+	// under the locks, so a refused decision leaves no commit behind; the transaction checks
+	// them again.
 	var commitSHA string
 	if in.Decision == moderation_model.DecisionRemoved && in.RemoveScope == moderation_model.RemoveSection {
 		d, err := prepareDecision(ctx, doer, caseIssueID, in)
@@ -250,7 +260,7 @@ func ApplyDecision(ctx context.Context, doer *user_model.User, caseIssueID int64
 	}
 
 	var result *DecisionResult
-	err = inCaseLock(ctx, caseIssueID, func(ctx context.Context) error {
+	err = db.WithTx(ctx, func(ctx context.Context) error {
 		result = nil
 		d, err := prepareDecision(ctx, doer, caseIssueID, in) // again, under the locks
 		if err != nil {
