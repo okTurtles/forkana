@@ -194,9 +194,10 @@ type Repository struct {
 	IsArchived bool `xorm:"INDEX"`
 	IsMirror   bool `xorm:"INDEX"`
 
-	// IsTombstoned marks an article that its author deleted while forks still existed.
-	// The database row and the on-disk git data are kept so that the surviving forks
-	// keep a valid ancestor, but the content is no longer served.
+	// IsTombstoned marks an article that its author deleted while forks still existed, or
+	// that a moderation decision removed (TombstoneReason). The database row and the on-disk
+	// git data are kept so that the surviving forks keep a valid ancestor, but the content is
+	// no longer served.
 	IsTombstoned bool `xorm:"INDEX NOT NULL DEFAULT false"`
 
 	Status RepositoryStatus `xorm:"NOT NULL DEFAULT 0"`
@@ -231,7 +232,16 @@ type Repository struct {
 	UpdatedUnix    timeutil.TimeStamp `xorm:"INDEX updated"`
 	ArchivedUnix   timeutil.TimeStamp `xorm:"DEFAULT 0"`
 	TombstonedUnix timeutil.TimeStamp `xorm:"DEFAULT 0"`
+	// TombstoneReason is who made the tombstone: TombstoneByAuthor or TombstoneByModeration.
+	// Only a moderation tombstone can be lifted (a reversed decision).
+	TombstoneReason string `xorm:"VARCHAR(16) NOT NULL DEFAULT ''"`
 }
+
+// Why an article is a tombstone (Repository.TombstoneReason).
+const (
+	TombstoneByAuthor     = "author"     // its author deleted it while forks still existed
+	TombstoneByModeration = "moderation" // a moderation decision removed the whole article
+)
 
 func init() {
 	db.RegisterModel(new(Repository))
@@ -331,11 +341,17 @@ func (repo *Repository) IsBroken() bool {
 }
 
 // IsTombstone indicates that the article was deleted by its author but is kept
-// as a tombstone because other articles were forked from it. It reads the
+// as a tombstone because other articles were forked from it, or was removed by a
+// moderation decision. It reads the
 // IsTombstoned field through a nil-safe receiver; the names differ because Go
 // forbids a method and a field of the same name on one type.
 func (repo *Repository) IsTombstone() bool {
 	return repo != nil && repo.IsTombstoned
+}
+
+// IsModerationTombstone indicates that a moderation decision removed the article.
+func (repo *Repository) IsModerationTombstone() bool {
+	return repo.IsTombstone() && repo.TombstoneReason == TombstoneByModeration
 }
 
 // MarkAsBrokenEmpty marks the repo as broken and empty

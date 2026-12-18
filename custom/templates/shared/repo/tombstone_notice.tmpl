@@ -1,10 +1,17 @@
 {{define "shared/repo/tombstone_notice"}}
-{{/* A deleted article keeps its commit history for its forks, but neither its content
-nor its git metadata may be rendered, so only this notice is shown in its place.
+{{/* A deleted article (by its author, or removed by a moderation decision) keeps its commit
+history for its forks, but neither its content nor its git metadata may be rendered, so only
+this notice is shown in its place.
 Takes dict "Repository" and an optional "ExtraClass" for the wrapper. */}}
 <div class="ui warning message {{.ExtraClass}}">
     <p>
-        {{if .Repository.TombstonedUnix.IsZero}}
+        {{if .Repository.IsModerationTombstone}}
+            {{if .Repository.TombstonedUnix.IsZero}}
+                {{ctx.Locale.Tr "repo.tombstone.title_moderation"}}
+            {{else}}
+                {{ctx.Locale.Tr "repo.tombstone.title_moderation_date" (DateUtils.AbsoluteLong .Repository.TombstonedUnix)}}
+            {{end}}
+        {{else if .Repository.TombstonedUnix.IsZero}}
             {{ctx.Locale.Tr "repo.tombstone.title"}}
         {{else}}
             {{ctx.Locale.Tr "repo.tombstone.title_date" (DateUtils.AbsoluteLong .Repository.TombstonedUnix)}}
