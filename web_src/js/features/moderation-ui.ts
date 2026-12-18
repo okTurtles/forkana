@@ -16,9 +16,10 @@ export function isOutside(rect: {left: number, right: number, top: number, botto
    only one is open at a time. */
 export function initDetailsMenus(root: Element) {
   const openMenus = () => root.querySelectorAll<HTMLDetailsElement>('details.moderation-menu[open]');
+  // a tap on a phone sheet's scrim (the <details>' ::before) targets the <details> itself
   document.addEventListener('click', (e) => {
     for (const menu of openMenus()) {
-      if (!menu.contains(e.target as Node)) menu.open = false;
+      if (e.target === menu || !menu.contains(e.target as Node)) menu.open = false;
     }
   });
   document.addEventListener('keydown', (e) => {

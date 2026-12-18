@@ -39,7 +39,9 @@ test('a reader reports the article; the queue links to its case', async ({browse
   expect(resp.status()).toBe(200);
 
   const page = await moderatorPage(browser, workerInfo, '/-/moderation');
-  caseLink = await page.locator('.moderation-row-link').first().getAttribute('href');
+  // this spec's case: user2's whole article, reported for No source (not the first row by chance)
+  const row = page.locator('.moderation-row', {hasText: 'The whole article · user2'}).filter({hasText: 'No source'});
+  caseLink = await row.locator('.moderation-row-link').first().getAttribute('href');
   expect(caseLink).toMatch(/\/-\/moderation\/cases\/\d+$/);
 });
 
@@ -176,4 +178,11 @@ test('on a phone: one column, the − / + list and no horizontal scroll', async 
   const hero = await page.locator('.moderation-case-hero').boundingBox();
   expect(switcher.y).toBeGreaterThan(hero.y + hero.height);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+
+  // a menu is a bottom sheet; a tap on its scrim closes it
+  const owner = page.locator('.moderation-owner-menu');
+  await owner.locator('summary').click();
+  await expect(owner).toHaveAttribute('open', '');
+  await page.mouse.click(20, 20);
+  await expect(owner).not.toHaveAttribute('open', '');
 });

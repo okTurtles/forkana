@@ -8,7 +8,6 @@ import {pageMessages} from '../modules/page-i18n.ts';
 
 export const caseMessages = {
   'moderation.case.moved': 'You moved this case from %[1]s to %[2]s. It’s the same case, with the same reporters.',
-  'moderation.case.part_intro': 'Introduction',
   'moderation.case.remove_whole_article': 'The whole article',
   'moderation.case.loading': 'Loading…',
   'moderation.case.load_failed': 'This couldn’t be loaded. Close it and try again.',

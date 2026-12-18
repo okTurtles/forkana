@@ -359,5 +359,17 @@ func TestModerationCase(t *testing.T) {
 			DecodeJSON(t, adminSession.MakeRequest(t, NewRequest(t, "GET", wholeURL+"/compare"), http.StatusOK), &cmp)
 			assert.True(t, cmp.Unavailable)
 		})
+
+		t.Run("ClosedWithoutDecision", func(t *testing.T) {
+			// a case closed with no decision (no decider): the page says Closed, with no
+			// decision box (#543)
+			// (straight in the database: the case issue depends on its reason issues)
+			_, err := db.GetEngine(ctx).Exec("UPDATE issue SET is_closed = ?, closed_unix = ? WHERE id = ?", true, time.Now().Unix(), whole.IssueID)
+			require.NoError(t, err)
+			doc := NewHTMLParser(t, adminSession.MakeRequest(t, NewRequest(t, "GET", wholeURL), http.StatusOK).Body)
+			assert.Contains(t, doc.Find(".moderation-case-banner-closed").Text(), "Closed")
+			assert.Equal(t, "Closed", strings.TrimSpace(doc.Find(".moderation-case-status .moderation-status-label").Text()))
+			assert.Zero(t, doc.Find("#moderation-decision").Length())
+		})
 	})
 }

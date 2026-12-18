@@ -4,6 +4,7 @@
 package moderation
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -28,6 +29,22 @@ func texts(lines []CaseLine) []string {
 		out[i] = l.Text
 	}
 	return out
+}
+
+// TestMarkHeadings: only the parser's headings are marked, with their text (#543); a "#1" or
+// "#hashtag" paragraph and a "#" comment in a code block keep their whole text.
+func TestMarkHeadings(t *testing.T) {
+	raw := "## Career\n\n#1 single in 1969\n\n#hashtag\n\n```\n# comment\n```\n\n### C# and more ##\n"
+	a := newArticleLines([]byte(raw), markdown.SourceBlocks(t.Context(), []byte(raw)))
+	lines, ok := a.part(moderation_model.SectionWholeArticle)
+	require.True(t, ok)
+	var headings []string
+	for _, l := range a.markHeadings(lines) {
+		if l.Heading {
+			headings = append(headings, strings.Join([]string{strconv.Itoa(l.Number), l.HeadingText}, ":"))
+		}
+	}
+	assert.Equal(t, []string{"1:Career", "11:C# and more"}, headings)
 }
 
 func TestArticlePart(t *testing.T) {

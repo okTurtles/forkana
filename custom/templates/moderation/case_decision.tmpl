@@ -14,7 +14,7 @@
 <form class="moderation-box moderation-decision" id="moderation-decision" novalidate data-decide-url="{{$r.Link}}/decide" data-owner="{{$owner}}">
 	<div class="moderation-box-header">
 		<h2>{{ctx.Locale.Tr "moderation.case.decision_title"}}</h2>
-		<a class="moderation-box-link" href="{{$guidelines}}">{{ctx.Locale.Tr "moderation.case.decision_guidelines"}}</a>
+		<a class="moderation-box-link" href="{{$guidelines}}" target="_blank" rel="noopener">{{ctx.Locale.Tr "moderation.case.decision_guidelines"}}</a>
 	</div>
 	<div class="moderation-box-body">
 		<fieldset class="moderation-options">
@@ -119,7 +119,7 @@
 					<input type="radio" name="decision" value="escalate">
 					<span class="moderation-option-text">
 						<span class="moderation-option-title">{{ctx.Locale.Tr "moderation.case.decision.escalate"}}</span>
-						<span class="moderation-option-desc">{{ctx.Locale.Tr "moderation.case.decision.escalate_desc"}} <a class="forkana-link" href="{{$guidelines}}">{{ctx.Locale.Tr "moderation.case.decision.when_to_escalate"}}</a></span>
+						<span class="moderation-option-desc">{{ctx.Locale.Tr "moderation.case.decision.escalate_desc"}} <a class="forkana-link" href="{{$guidelines}}" target="_blank" rel="noopener">{{ctx.Locale.Tr "moderation.case.decision.when_to_escalate"}}</a></span>
 					</span>
 				</label>
 			</div>
