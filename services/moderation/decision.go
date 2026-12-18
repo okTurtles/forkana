@@ -727,7 +727,7 @@ func priorDecision(ctx context.Context, c *moderation_model.Case) (*issues_model
 // case's decision, now the new one). A removed section isn't put back: the owner restores it
 // from the history.
 func (d *decisionRun) supersede(ctx context.Context, prior *issues_model.Comment) error {
-	if err := issues_model.SetModerationDecisionSuperseded(ctx, prior.ID); err != nil {
+	if err := issues_model.SetModerationDecisionSuperseded(ctx, prior); err != nil {
 		return fmt.Errorf("supersede the earlier decision: %w", err)
 	}
 	was := prior.CommentMetaData.ModerationDecision
