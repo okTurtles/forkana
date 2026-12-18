@@ -690,23 +690,31 @@ func priorDecision(ctx context.Context, c *moderation_model.Case) (*issues_model
 	return nil, nil
 }
 
-// supersede marks the reopened case's earlier decision as superseded. When it removed something
-// and the new decision doesn't, the removal is reversed: the case's active sanctions are
-// overturned and a moderation tombstone is lifted, so the removal stops counting on the owner's
-// record (HasPriorRemoval and CountUpheldViolations go by the case's decision, now the new
-// one). A removed section isn't put back: the owner restores it from the history.
+// supersede marks the reopened case's earlier decision as superseded. What the earlier decision
+// did and the new one doesn't do is reversed, each effect on its own: the case's active
+// sanctions are overturned unless the new decision is Remove with Warn too, and a moderation
+// tombstone is lifted unless it removes the whole article again. A removal no longer upheld
+// stops counting on the owner's record (HasPriorRemoval and CountUpheldViolations go by the
+// case's decision, now the new one). A removed section isn't put back: the owner restores it
+// from the history.
 func (d *decisionRun) supersede(ctx context.Context, prior *issues_model.Comment) error {
 	if err := issues_model.SetModerationDecisionSuperseded(ctx, prior.ID); err != nil {
 		return fmt.Errorf("supersede the earlier decision: %w", err)
 	}
 	was := prior.CommentMetaData.ModerationDecision
-	if was.Decision != moderation_model.DecisionRemoved || d.in.Decision == moderation_model.DecisionRemoved {
+	if was.Decision != moderation_model.DecisionRemoved {
 		return nil
 	}
-	if _, err := moderation_model.OverturnCaseSanctions(ctx, d.c.IssueID); err != nil {
-		return fmt.Errorf("overturn sanctions: %w", err)
+	removes := d.in.Decision == moderation_model.DecisionRemoved
+	reversed := false
+	if !removes || d.in.OwnerAction != OwnerActionWarn {
+		n, err := moderation_model.OverturnCaseSanctions(ctx, d.c.IssueID)
+		if err != nil {
+			return fmt.Errorf("overturn sanctions: %w", err)
+		}
+		reversed = n > 0
 	}
-	if was.Scope == moderation_model.RemoveArticle {
+	if was.Scope == moderation_model.RemoveArticle && (!removes || d.in.RemoveScope != moderation_model.RemoveArticle) {
 		repo, err := repo_model.GetRepositoryByID(ctx, d.c.TargetRepoID)
 		if err != nil && !repo_model.IsErrRepoNotExist(err) {
 			return fmt.Errorf("get case article: %w", err)
@@ -716,9 +724,13 @@ func (d *decisionRun) supersede(ctx context.Context, prior *issues_model.Comment
 			if err := repo_service.RestoreTombstonedRepository(ctx, repo); err != nil {
 				return err
 			}
+			reversed = true
 		}
 	}
-	return d.audit(ctx, moderation_model.AuditOverturned, "to:"+d.in.Decision, 0)
+	if !removes || reversed {
+		return d.audit(ctx, moderation_model.AuditOverturned, "to:"+d.in.Decision, 0)
+	}
+	return nil
 }
 
 // clearResolution removes the case's resolution and its label.
