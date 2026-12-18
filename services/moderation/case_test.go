@@ -118,6 +118,16 @@ func TestBuildCaseView(t *testing.T) {
 			}))
 		}
 		assert.True(t, build(t, f.m, "timedout").Banners.ReturnedAfterTimeout)
+
+		// The deadline shows only while sources are requested: a reopened case keeps the
+		// issue's old one.
+		_, err := db.Exec(ctx, "UPDATE issue SET deadline_unix = ? WHERE id IN (?, ?)", 4102444800, cases["back"].ID, cases["reop"].ID)
+		require.NoError(t, err)
+		_, err = db.Exec(ctx, "UPDATE moderation_case SET decision = ? WHERE issue_id = ?", moderation_model.DecisionSourcesRequested, cases["back"].ID)
+		require.NoError(t, err)
+		cases["back"].DeadlineUnix, cases["reop"].DeadlineUnix = 4102444800, 4102444800
+		assert.EqualValues(t, 4102444800, build(t, f.m, "back").Banners.DeadlineUnix)
+		assert.Zero(t, build(t, f.m, "reop").Banners.DeadlineUnix)
 	})
 
 	t.Run("UserCase", func(t *testing.T) {

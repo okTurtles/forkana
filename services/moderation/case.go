@@ -355,7 +355,12 @@ func caseRowAndSwitcher(ctx context.Context, doer *user_model.User, issue *issue
 
 // caseBanners reads the banners from the case and its audit log (oldest entry first).
 func caseBanners(issue *issues_model.Issue, c *moderation_model.Case, row *QueueRow, audit []*moderation_model.Audit) CaseBanners {
-	b := CaseBanners{Attention: c.Attention, DeadlineUnix: issue.DeadlineUnix}
+	b := CaseBanners{Attention: c.Attention}
+	// The issue keeps its deadline after the case closes or is reopened: it holds only while
+	// sources are requested.
+	if !issue.IsClosed && sourcesRequested(c, audit) {
+		b.DeadlineUnix = issue.DeadlineUnix
+	}
 	switch {
 	case c.NeedsAdmin || c.WaitingOn == moderation_model.WaitingOnAdmin:
 		b.Waiting = moderation_model.WaitingOnAdmin
