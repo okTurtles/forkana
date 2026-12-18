@@ -72,7 +72,8 @@ func TestDeleteUserAnonymizesTombstoneOwner(t *testing.T) {
 	// has to outlive its author for repo 11 to keep an ancestor.
 	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 12})
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 10})
-	require.NoError(t, repo_service.TombstoneRepository(t.Context(), repo, repo_model.TombstoneByAuthor))
+	// a moderation decision removed it: the deleted account claims it
+	require.NoError(t, repo_service.TombstoneRepository(t.Context(), repo, repo_model.TombstoneByModeration))
 
 	require.NoError(t, DeleteUser(t.Context(), user, true))
 
@@ -84,6 +85,7 @@ func TestDeleteUserAnonymizesTombstoneOwner(t *testing.T) {
 	kept := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 10})
 	assert.True(t, kept.IsTombstoned)
 	assert.Equal(t, "deleted-user-12", kept.OwnerName)
+	assert.Equal(t, repo_model.TombstoneByAuthor, kept.TombstoneReason, "a reversed decision can't put it back")
 	unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 11})
 }
 
