@@ -229,6 +229,24 @@ func TestReopenCase(t *testing.T) {
 		assert.True(t, comments[0].CommentMetaData.ModerationDecision.Superseded)
 	})
 
+	t.Run("ArticleRemovedByAnother", func(t *testing.T) {
+		// Another case removed the article after this one closed: this one can't reopen.
+		f.reset(t)
+		untombstone(t, 4)
+		c := createQueueCases(t, f.casesRepo, []queueCase{
+			{name: "done", repo: 4, section: "a", reason: spam, created: 3, closed: 1},
+			{name: "remover", repo: 4, reason: spam, created: 3, assignee: m.ID, assigned: 1},
+		})
+		_, err := ApplyDecision(ctx, m, c["remover"].ID, removeArticle("Removed."))
+		require.NoError(t, err)
+		_, err = ReopenCase(ctx, admin, c["done"].ID, "Look again.")
+		require.ErrorIs(t, err, ErrArticleRemoved)
+		assert.True(t, isClosed(t, c["done"].ID))
+		backdateDecision(t, c["remover"].ID)
+		_, err = ReopenCase(ctx, admin, c["remover"].ID, "Look again.")
+		require.NoError(t, err, "the case that removed it can")
+	})
+
 	t.Run("ReopenedEscalatedThenDecided", func(t *testing.T) {
 		// An escalation between the reopen and the new decision doesn't end the re-examination.
 		f.reset(t)

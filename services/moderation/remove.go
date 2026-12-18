@@ -47,8 +47,8 @@ func removeSection(ctx context.Context, c *moderation_model.Case) (string, error
 	if err != nil {
 		return "", fmt.Errorf("get case article: %w", err)
 	}
-	// Its author deleted the article. A moderation tombstone is the reopened case's own removal,
-	// which this decision supersedes and lifts.
+	// Its author deleted the article. A moderation tombstone is the reopened case's own removal
+	// (ReopenCase refuses the article's other cases), which this decision supersedes and lifts.
 	if repo.IsTombstone() && !repo.IsModerationTombstone() {
 		return "", ErrSectionGone
 	}

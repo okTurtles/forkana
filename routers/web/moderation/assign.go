@@ -50,6 +50,7 @@ const (
 	codeNotClosed = "not_closed"
 	codeMerged    = "merged"
 	codeOpenCase  = "open_case_exists"
+	codeRemoved   = "article_removed"
 	codeBadReason = "bad_reason"
 )
 
@@ -77,6 +78,7 @@ var refusals = []struct {
 	{moderation_service.ErrNotClosed, codeNotClosed},
 	{moderation_service.ErrMerged, codeMerged},
 	{moderation_service.ErrOpenCaseExists, codeOpenCase},
+	{moderation_service.ErrArticleRemoved, codeRemoved},
 }
 
 // refusalCode returns the code of a refusal, or "" for any other error.
