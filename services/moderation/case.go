@@ -419,7 +419,7 @@ func caseOwner(ctx context.Context, issue *issues_model.Issue, c *moderation_mod
 	}
 	if row.Article != nil {
 		var err error
-		if owner.RemovedBefore, err = moderation_model.HasPriorRemoval(ctx, c.TargetRepoID); err != nil {
+		if owner.RemovedBefore, err = moderation_model.HasPriorRemoval(ctx, c.TargetRepoID, issue.ID); err != nil {
 			return nil, fmt.Errorf("check earlier removals: %w", err)
 		}
 		if owner.EarlierCases, err = moderation_model.CountEarlierCases(ctx, c.TargetRepoID, issue.ID); err != nil {

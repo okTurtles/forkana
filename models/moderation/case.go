@@ -203,17 +203,17 @@ func FindOpenCasesByTargetRepo(ctx context.Context, repoID int64) ([]*Case, erro
 		Asc("moderation_case.issue_id").Find(&cases)
 }
 
-// HasPriorRemoval reports whether a closed case on the repository removed a section or the
-// whole article: the case page's "Removed before" marker. A removal that was overturned
-// doesn't count.
-func HasPriorRemoval(ctx context.Context, repoID int64) (bool, error) {
+// HasPriorRemoval reports whether another closed case on the repository (not exceptIssueID)
+// removed a section or the whole article: the case page's "Removed before" marker. A removal
+// that was overturned doesn't count.
+func HasPriorRemoval(ctx context.Context, repoID, exceptIssueID int64) (bool, error) {
 	return db.GetEngine(ctx).Table("moderation_case").
 		Join("INNER", "issue", "issue.id = moderation_case.issue_id").
 		Where(builder.Eq{
 			"moderation_case.target_repo_id": repoID,
 			"moderation_case.decision":       DecisionRemoved,
 			"issue.is_closed":                true,
-		}.And(builder.Neq{"moderation_case.resolution": ResolutionOverturned})).
+		}.And(builder.Neq{"moderation_case.resolution": ResolutionOverturned, "moderation_case.issue_id": exceptIssueID})).
 		Exist()
 }
 
