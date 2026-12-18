@@ -142,7 +142,7 @@ func SubmitReport(ctx context.Context, in ReportInput) (*ReportResult, error) {
 	// requests (and across processes with a redis global lock); the transaction re-checks. It
 	// is per article, not per case, because Change part and a whole-article removal touch
 	// several of the article's cases.
-	release, err := globallock.Lock(ctx, fmt.Sprintf("moderation:case:repo:%d", in.Repo.ID))
+	release, err := globallock.Lock(ctx, articleLockKey(in.Repo.ID))
 	if err != nil {
 		return nil, fmt.Errorf("lock the article's case: %w", err)
 	}
