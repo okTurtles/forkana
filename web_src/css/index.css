@@ -50,6 +50,7 @@
 @import "./features/article-report.css";
 @import "./features/moderation.css";
 @import "./features/moderation-queue.css";
+@import "./features/moderation-case.css";
 @import "./features/subject-compare.css";
 @import "./features/changes-hub.css";
 @import "./features/help.css";

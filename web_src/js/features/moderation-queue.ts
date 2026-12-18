@@ -2,13 +2,12 @@ import {POST} from '../modules/fetch.ts';
 import {showErrorToast, showInfoToast} from '../modules/toast.ts';
 import {t, tn} from './moderation-queue-i18n.ts';
 import type {QueueMessageKey} from './moderation-queue-i18n.ts';
+import {initDetailsMenus, isOutside, phoneQuery} from './moderation-ui.ts';
 
 /* The moderation queue (#542, custom/templates/moderation/queue.tmpl): the greeting, the
-   times of the rows, Take next / Assign to me / Unassign me (the #520 contract), its menus
-   and the recent searches. */
+   times of the rows, Take next / Assign to me (the #520 contract), its menus and the recent
+   searches. Assign to… and Unassign me, in "You ▾", are moderation-assign.ts's (#543). */
 
-// the phone layout of the moderation workspace (web_src/css/features/moderation.css)
-const phoneQuery = '(max-width: 767.98px)';
 const toastKey = 'moderation-queue-toast';
 const maxRecent = 5;
 
@@ -182,11 +181,7 @@ async function runAction(btn: HTMLElement) {
   showErrorToast(outcome.error);
 }
 
-/* Whether a click at (x, y) is outside the rectangle: on a modal dialog's backdrop, whose
-   clicks have the dialog itself as their target, as do clicks on its padding. */
-export function isOutside(rect: {left: number, right: number, top: number, bottom: number}, x: number, y: number): boolean {
-  return x < rect.left || x > rect.right || y < rect.top || y > rect.bottom;
-}
+export {isOutside};
 
 function initTakeMenu(page: Element) {
   const toggle = page.querySelector<HTMLButtonElement>('[data-take-menu-toggle]');
@@ -224,22 +219,6 @@ function initTakeMenu(page: Element) {
       e.preventDefault(); // a modal dialog would close itself without the focus moving back
       close();
       toggle.focus();
-    }
-  });
-}
-
-function initMenus(page: Element) {
-  // the <details> menus close on a click outside them and on Escape, as a dropdown does
-  document.addEventListener('click', (e) => {
-    for (const menu of page.querySelectorAll<HTMLDetailsElement>('details.moderation-menu[open]')) {
-      if (!menu.contains(e.target as Node)) menu.open = false;
-    }
-  });
-  document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
-    for (const menu of page.querySelectorAll<HTMLDetailsElement>('details.moderation-menu[open]')) {
-      menu.open = false;
-      menu.querySelector('summary')?.focus();
     }
   });
 }
@@ -289,6 +268,6 @@ export function initModerationQueue() {
   });
 
   initTakeMenu(page);
-  initMenus(page);
+  initDetailsMenus(page);
   initSearch(page);
 }

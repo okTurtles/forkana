@@ -59,8 +59,16 @@
 				{{else}}
 					<details class="moderation-menu moderation-assignee-menu moderation-wide-only">
 						<summary class="moderation-assignee" aria-label="{{ctx.Locale.Tr "moderation.queue.assignee_menu"}}">{{ctx.AvatarUtils.Avatar $r.Assignee 20}}{{ctx.Locale.Tr "moderation.queue.you"}}{{svg "octicon-triangle-down"}}</summary>
+						{{/* 1.5d 8958:110778: Assign to… (when one can act on the case), then Unassign
+						     me, as at the end of the case's Actions ▾ (#543) */}}
 						<div class="moderation-menu-options">
-							<button type="button" class="moderation-menu-option" data-queue-action="{{$r.Link}}/unassign">
+							{{if $r.CanAct}}
+							<button type="button" class="moderation-menu-option" data-assign-picker data-case-link="{{$r.Link}}" data-case-title="{{$title}}" data-assignee-id="{{$r.Assignee.ID}}">
+								<span class="moderation-menu-check">{{svg "octicon-people"}}</span>
+								<span class="moderation-menu-option-text"><span>{{ctx.Locale.Tr "moderation.queue.assign_to"}}</span></span>
+							</button>
+							{{end}}
+							<button type="button" class="moderation-menu-option" data-assign-to="0" data-case-link="{{$r.Link}}" data-case-title="{{$title}}">
 								<span class="moderation-menu-check">{{svg "octicon-person"}}</span>
 								<span class="moderation-menu-option-text"><span>{{ctx.Locale.Tr "moderation.queue.unassign_me"}}</span></span>
 							</button>
@@ -76,7 +84,7 @@
 				{{end}}
 			</div>
 			{{if not $r.IsClosed}}
-				<button type="button" class="forkana-btn forkana-btn-secondary moderation-unassign-button moderation-phone-only" data-queue-action="{{$r.Link}}/unassign">{{svg "octicon-person"}}<span>{{ctx.Locale.Tr "moderation.queue.unassign_me"}}</span></button>
+				<button type="button" class="forkana-btn forkana-btn-secondary moderation-unassign-button moderation-phone-only" data-assign-to="0" data-case-link="{{$r.Link}}" data-case-title="{{$title}}">{{svg "octicon-person"}}<span>{{ctx.Locale.Tr "moderation.queue.unassign_me"}}</span></button>
 			{{end}}
 		{{else if $r.Assignee}}
 			<span class="moderation-assignee">{{ctx.AvatarUtils.Avatar $r.Assignee 20}}<span class="moderation-assignee-name">{{$r.Assignee.GetDisplayName}}</span></span>

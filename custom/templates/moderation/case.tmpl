@@ -1,17 +1,366 @@
 {{template "moderation/layout_head" (dict "ctxData" . "pageClass" "moderation-case")}}
-<h1 class="moderation-title">{{ctx.Locale.Tr "moderation.case.title" .CaseIndex}}</h1>
-<p>{{ctx.Locale.Tr "moderation.case.placeholder"}}</p>
-{{/* A bare render of the case's data until the case page's markup lands; explanations are plain text */}}
-{{with .Case}}
-<ul class="moderation-case-reports" data-reporters="{{.Reports.Reporters}}">
-	{{range .Reports.Items}}<li data-reporter="{{.Reporter.Name}}">{{.Explanation}}</li>{{end}}
-</ul>
-{{if .Section}}
-<pre class="moderation-case-section">{{range .Section.Lines}}<span data-line="{{.Number}}">{{.Text}}</span>
-{{end}}</pre>
-{{end}}
-{{end}}
-{{if .Passage}}
-<div class="markup moderation-passage-root" data-passage-highlight="{{.Passage.Range}}">{{.Passage.HTML}}</div>
-{{end}}
+{{/* The case page (#543; Figma 1.6 8703:31685, mobile 8703:32175, 1.6 Actions 8705:29393,
+     1.6a 8291:35413, 1.6a2 8543:113418, 1.6b 8291:36114, 1.6c 8291:36918, 1.6o–r 8705:30266,
+     8705:31047, 8705:31941, 8705:32742, 1.6w–y 8778:130839, 8778:131582, 8778:132342, 1.9d
+     8426:50841, 1.11 8703:32492, the decisions map 9049:233566 and the earlier-cases options
+     9176:156040). Its data is .Case, a moderation_service.CaseView (the contract of #521).
+     The changes, the dialogs, the menus and the decision are web_src/js/features/
+     moderation-case.ts; the reporters' explanations are plain text, escaped like any value. */}}
+{{$c := .Case}}
+{{$r := $c.Row}}
+{{$a := $r.Article}}
+{{$queueLink := print AppSubUrl "/-/moderation"}}
+{{$reasonKeys := dict "child-safety" "child_safety" "hate-or-harassment" "hate_or_harassment" "doxxing" "doxxing" "graphic-violence" "graphic_violence" "adult-sexual-content" "adult_sexual_content" "illegal-in-region" "illegal_in_region" "no-source" "no_reliable_source" "plagiarism-or-copyright" "plagiarism_or_copyright" "off-topic-or-spam" "off_topic_or_spam" "something-else" "something_else"}}
+{{$reasonName := ctx.Locale.Tr (print "help.report." (index $reasonKeys (print $r.Reason)) ".name")}}
+{{/* the article's name, and the part's: the heading, Introduction, or the article itself */}}
+{{$title := ctx.Locale.Tr "moderation.queue.case_number" $r.Index}}
+{{if $a}}{{$title = Iif $a.Subject $a.Subject $a.Repo.Name}}{{end}}
+{{$partTitle := $title}}
+{{if $a}}
+	{{if $r.Part.IsWhole}}{{$partTitle = $title}}{{else if $r.Part.IsIntro}}{{$partTitle = ctx.Locale.Tr "moderation.case.part_intro"}}{{else}}{{$partTitle = $r.Part.SectionTitle}}{{end}}
+{{else if $c.Owner}}{{$partTitle = $c.Owner.User.Name}}{{end}}
+{{$noun := ctx.Locale.Tr (Iif (and $a (not $r.Part.IsWhole)) "moderation.case.noun_section" "moderation.case.noun_article")}}
+{{$ownerName := ""}}
+{{if $c.Owner}}{{$ownerName = $c.Owner.User.Name}}{{end}}
+{{$canDecide := and (not $c.IsClosed) $r.CanAct}}
+{{$others := 0}}
+{{if and $c.Switcher.Position (gt (len $c.Switcher.Cases) 1)}}{{$others = Eval (len $c.Switcher.Cases) "-" 1}}{{end}}
+<div class="moderation-case-page{{if $canDecide}} has-decision{{end}}" data-user-id="{{.SignedUser.ID}}" data-case-link="{{$r.Link}}" data-case-index="{{$r.Index}}" data-case-title="{{$title}}" data-owner-name="{{$ownerName}}"
+	data-i18n="{{JsonUtils.EncodeToString (dict
+		"moderation.case.moved" (ctx.Locale.Tr "moderation.case.moved")
+		"moderation.case.part_intro" (ctx.Locale.Tr "moderation.case.part_intro")
+		"moderation.case.remove_whole_article" (ctx.Locale.Tr "moderation.case.remove_whole_article")
+		"moderation.case.loading" (ctx.Locale.Tr "moderation.case.loading")
+		"moderation.case.load_failed" (ctx.Locale.Tr "moderation.case.load_failed")
+		"moderation.case.article_gone" (ctx.Locale.Tr "moderation.case.article_gone")
+		"moderation.case.this_case" (ctx.Locale.Tr "moderation.case.this_case")
+		"moderation.case.change_n_of" (ctx.Locale.Tr "moderation.case.change_n_of")
+		"moderation.case.changes_1" (ctx.Locale.Tr "moderation.case.changes_1")
+		"moderation.case.changes_n" (ctx.Locale.Tr "moderation.case.changes_n")
+		"moderation.case.changes_where" (ctx.Locale.Tr "moderation.case.changes_where")
+		"moderation.case.compare_band" (ctx.Locale.Tr "moderation.case.compare_band")
+		"moderation.case.compare_none" (ctx.Locale.Tr "moderation.case.compare_none")
+		"moderation.case.compare_unavailable" (ctx.Locale.Tr "moderation.case.compare_unavailable")
+		"moderation.case.missing_decision" (ctx.Locale.Tr "moderation.case.missing_decision")
+		"moderation.case.missing_deadline" (ctx.Locale.Tr "moderation.case.missing_deadline")
+		"moderation.case.missing_scope" (ctx.Locale.Tr "moderation.case.missing_scope")
+		"moderation.case.missing_action" (ctx.Locale.Tr "moderation.case.missing_action")
+		"moderation.case.missing_note_owner" (ctx.Locale.Tr "moderation.case.missing_note_owner")
+		"moderation.case.missing_note_admin" (ctx.Locale.Tr "moderation.case.missing_note_admin")
+		"moderation.case.missing_note_reporters" (ctx.Locale.Tr "moderation.case.missing_note_reporters")
+		"moderation.case.decide_failed" (ctx.Locale.Tr "moderation.case.decide_failed")
+		"moderation.case.action_failed" (ctx.Locale.Tr "moderation.case.action_failed")
+	)}}">
+
+	{{/* Top row (8703:31724): back to the Queue */}}
+	<div class="moderation-case-top">
+		<a class="moderation-case-back" href="{{$queueLink}}">{{svg "octicon-chevron-left"}}<span>{{ctx.Locale.Tr "moderation.case.back_to_queue"}}</span></a>
+	</div>
+
+	{{/* the green confirmation of Assign to… and Unassign me, kept across the reload (Banner /
+	     Assigned 8703:31730), and the case's banners (1.9d 8426:50886, 1.11 8703:32537, 1.6r
+	     8705:32787) */}}
+	<div class="moderation-banner-slot" data-assign-banner-slot></div>
+	{{if $c.MergedInto}}
+		{{template "moderation/case_banner" (dict "Kind" "closed" "Icon" "octicon-info" "Text" (ctx.Locale.Tr "moderation.case.banner_merged" $c.MergedInto.Index) "Link" $c.MergedInto.Link "LinkText" (ctx.Locale.Tr "moderation.case.meta_number" $c.MergedInto.Index))}}
+	{{else if $c.IsClosed}}
+		{{$decision := Iif $r.Decision (ctx.Locale.Tr (print "moderation.queue.decision." $r.Decision)) (ctx.Locale.Tr "moderation.case.status_closed")}}
+		{{template "moderation/case_banner" (dict "Kind" "closed" "Icon" "octicon-info" "Text" (Iif $r.DecidedBy (ctx.Locale.Tr "moderation.case.banner_closed_by" $decision $r.DecidedBy.GetDisplayName) (ctx.Locale.Tr "moderation.case.banner_closed" $decision)))}}
+	{{end}}
+	{{with $c.Banners}}
+		{{if eq .Attention "needs_reply"}}
+			{{template "moderation/case_banner" (dict "Kind" "warning" "Icon" "octicon-comment" "Text" (ctx.Locale.Tr "moderation.case.banner_needs_reply" (Iif $ownerName $ownerName (ctx.Locale.Tr "moderation.case.owner"))))}}
+		{{else if eq .Attention "source_added"}}
+			{{template "moderation/case_banner" (dict "Kind" "warning" "Icon" "octicon-link" "Text" (ctx.Locale.Tr "moderation.case.banner_source_added"))}}
+		{{else if eq .Attention "deadline_passed"}}
+			{{template "moderation/case_banner" (dict "Kind" "warning" "Icon" "octicon-alert" "Text" (ctx.Locale.Tr "moderation.case.banner_deadline_passed" (DateUtils.AbsoluteShort .DeadlineUnix) $noun))}}
+		{{else if eq .Attention "admin_decided"}}
+			{{template "moderation/case_banner" (dict "Kind" "info" "Icon" "octicon-shield" "Text" (ctx.Locale.Tr "moderation.case.banner_admin_decided"))}}
+		{{else if eq .Waiting "owner"}}
+			{{template "moderation/case_banner" (dict "Kind" "info" "Icon" "octicon-clock" "Text" (ctx.Locale.Tr "moderation.case.banner_waiting_owner" (DateUtils.AbsoluteShort .DeadlineUnix)))}}
+		{{else if eq .Waiting "admin"}}
+			{{template "moderation/case_banner" (dict "Kind" "info" "Icon" "octicon-shield" "Text" (ctx.Locale.Tr "moderation.case.banner_waiting_admin"))}}
+		{{end}}
+		{{if and .Reopened (not $c.IsClosed)}}
+			{{template "moderation/case_banner" (dict "Kind" "info" "Icon" "octicon-issue-reopened" "Text" (Iif .ReopenReason (ctx.Locale.Tr "moderation.case.banner_reopened" .ReopenReason) (ctx.Locale.Tr "moderation.case.banner_reopened_plain")))}}
+		{{end}}
+		{{if .ReturnedAfterTimeout}}
+			{{template "moderation/case_banner" (dict "Kind" "info" "Icon" "octicon-clock" "Text" (ctx.Locale.TrN $.ReturnAfterHours "moderation.case.banner_returned_1" "moderation.case.banner_returned_n" $.ReturnAfterHours))}}
+		{{end}}
+	{{end}}
+
+	{{/* Case header (8703:31731) */}}
+	<header class="moderation-case-header">
+		{{/* Hero (8703:31732): the 48px bubble badge, the article and the part */}}
+		<div class="moderation-case-hero">
+			<span class="moderation-case-badge">{{if $a}}{{svg "forkana-bubble-16"}}{{else}}{{svg "octicon-person"}}{{end}}</span>
+			<div class="moderation-case-hero-text">
+				<p class="moderation-case-kicker">
+					{{if $a}}
+						{{$articleLink := HTMLFormat `<a href="%s">%s</a>` $a.Link $title}}
+						{{if $r.Part.IsWhole}}{{ctx.Locale.Tr "moderation.case.whole_of" $articleLink}}{{else}}{{ctx.Locale.Tr "moderation.case.part_of" $articleLink}}{{end}}
+					{{else if eq (print $r.Kind) "user"}}{{ctx.Locale.Tr "moderation.case.user_case"}}{{else}}{{ctx.Locale.Tr "moderation.case.subject_case"}}{{end}}
+				</p>
+				<h1 class="moderation-case-title">{{$partTitle}}</h1>
+			</div>
+		</div>
+
+		{{/* Case switcher (8703:31739; open, 1.6w 8778:131361): ‹ the article's open cases ›,
+		     plain links; Actions ▾ (8703:31744; open, 8705:29675) */}}
+		<div class="moderation-case-controls">
+			{{if and $a $c.Switcher.Position}}
+				{{$sw := $c.Switcher}}
+				<div class="moderation-case-switcher">
+					{{if gt $sw.Position 1}}
+						<a class="moderation-icon-button" href="{{(index $sw.Cases (Eval $sw.Position "-" 2)).Link}}" aria-label="{{ctx.Locale.Tr "moderation.case.previous_case"}}" data-tooltip-content="{{ctx.Locale.Tr "moderation.case.previous_case"}}">{{svg "octicon-chevron-left"}}</a>
+					{{else}}
+						<span class="moderation-icon-button disabled" aria-disabled="true" aria-label="{{ctx.Locale.Tr "moderation.case.previous_case"}}">{{svg "octicon-chevron-left"}}</span>
+					{{end}}
+					<details class="moderation-menu moderation-switcher-menu">
+						<summary class="forkana-btn forkana-btn-secondary"><span>{{ctx.Locale.Tr "moderation.case.switcher" $sw.Position (len $sw.Cases)}}</span>{{svg "octicon-triangle-down"}}</summary>
+						<div class="moderation-menu-options" aria-label="{{ctx.Locale.Tr "moderation.case.switcher_menu" $title}}">
+							<span class="moderation-sheet-title">{{ctx.Locale.Tr "moderation.case.switcher_menu" $title}}</span>
+							{{range $sw.Cases}}
+								{{$current := eq .Index $r.Index}}
+								{{$casePart := .Part.SectionTitle}}
+								{{if .Part.IsWhole}}{{$casePart = ctx.Locale.Tr "moderation.queue.whole_article"}}{{else if .Part.IsIntro}}{{$casePart = ctx.Locale.Tr "moderation.case.part_intro"}}{{end}}
+								<a class="moderation-menu-option{{if $current}} active{{end}}" href="{{.Link}}"{{if $current}} aria-current="page"{{end}}>
+									<span class="moderation-menu-check">{{if $current}}{{svg "octicon-check"}}{{end}}</span>
+									<span class="moderation-menu-option-text"><span>#{{.Index}} · {{$casePart}} · {{ctx.Locale.Tr (print "help.report." (index $reasonKeys (print .Reason)) ".name")}}</span></span>
+								</a>
+							{{end}}
+						</div>
+					</details>
+					{{if lt $sw.Position (len $sw.Cases)}}
+						<a class="moderation-icon-button" href="{{(index $sw.Cases $sw.Position).Link}}" aria-label="{{ctx.Locale.Tr "moderation.case.next_case"}}" data-tooltip-content="{{ctx.Locale.Tr "moderation.case.next_case"}}">{{svg "octicon-chevron-right"}}</a>
+					{{else}}
+						<span class="moderation-icon-button disabled" aria-disabled="true" aria-label="{{ctx.Locale.Tr "moderation.case.next_case"}}">{{svg "octicon-chevron-right"}}</span>
+					{{end}}
+				</div>
+			{{end}}
+			<details class="moderation-menu moderation-actions-menu">
+				<summary class="forkana-btn forkana-btn-secondary"><span>{{ctx.Locale.Tr "moderation.case.actions"}}</span>{{svg "octicon-triangle-down"}}</summary>
+				<div class="moderation-menu-options">
+					<span class="moderation-sheet-title">{{ctx.Locale.Tr "moderation.case.actions"}}</span>
+					<button type="button" class="moderation-menu-option" data-clipboard-text="{{$r.Link}}" data-clipboard-text-type="url">
+						<span class="moderation-menu-icon">{{svg "octicon-link" 20}}</span>
+						<span class="moderation-menu-option-text"><span>{{ctx.Locale.Tr "moderation.case.copy_link"}}</span></span>
+					</button>
+					{{/* who sees Assign to… (the #521 contract): anyone who can act on the case;
+					     its holder alone, Unassign me */}}
+					{{if and (not $c.IsClosed) $r.CanAct}}
+						<button type="button" class="moderation-menu-option" data-assign-picker data-case-link="{{$r.Link}}" data-case-title="{{$title}}" data-assignee-id="{{if $r.Assignee}}{{$r.Assignee.ID}}{{else}}0{{end}}">
+							<span class="moderation-menu-icon">{{svg "octicon-people" 20}}</span>
+							<span class="moderation-menu-option-text"><span>{{ctx.Locale.Tr "moderation.case.assign_to"}}</span></span>
+						</button>
+					{{end}}
+					{{if and (not $c.IsClosed) $r.IsMine}}
+						<button type="button" class="moderation-menu-option moderation-menu-option-last" data-assign-to="0" data-case-link="{{$r.Link}}" data-case-title="{{$title}}">
+							<span class="moderation-menu-icon">{{svg "octicon-person" 20}}</span>
+							<span class="moderation-menu-option-text"><span>{{ctx.Locale.Tr "moderation.queue.unassign_me"}}</span></span>
+						</button>
+					{{end}}
+				</div>
+			</details>
+		</div>
+
+		{{/* Reason (8703:31745): the IssueLabel; High as in the queue */}}
+		<div class="moderation-case-reason">
+			<span class="moderation-reason-label{{if eq (print $r.Reason) "child-safety"}} severe{{end}}">{{$reasonName}}</span>
+			{{if $r.High}}<span class="moderation-high-label" data-tooltip-content="{{ctx.Locale.Tr (print "moderation.queue.high_why." $r.HighWhy)}}">{{ctx.Locale.Tr "moderation.queue.high"}}</span>{{end}}
+		</div>
+
+		{{/* Status line (8703:31748): the status Label, who holds it, then the case's facts */}}
+		<div class="moderation-case-status">
+			<span class="moderation-status-label{{if $c.IsClosed}} closed{{else if $r.Status}} status-{{$r.Status}}{{end}}">
+				{{if $c.IsClosed}}{{ctx.Locale.Tr "moderation.case.status_closed"}}{{else if $r.Status}}{{ctx.Locale.Tr (print "moderation.queue.status." $r.Status)}}{{else if $r.Assignee}}{{ctx.Locale.Tr "moderation.case.status_in_review"}}{{else}}{{ctx.Locale.Tr "moderation.case.status_open"}}{{end}}
+			</span>
+			<span class="moderation-assignee">
+				{{if $r.Assignee}}{{ctx.AvatarUtils.Avatar $r.Assignee 20}}<span class="moderation-assignee-name">{{if $r.IsMine}}{{ctx.Locale.Tr "moderation.case.assigned_to_you"}}{{else}}{{ctx.Locale.Tr "moderation.case.assigned_to" $r.Assignee.GetDisplayName}}{{end}}</span>
+				{{else}}<span class="moderation-avatar-empty"></span><span>{{ctx.Locale.Tr "moderation.case.unassigned"}}</span>{{end}}
+			</span>
+			<span class="moderation-case-meta">
+				{{ctx.Locale.Tr "moderation.case.meta_number" $r.Index}}
+				· {{ctx.Locale.Tr "moderation.case.meta_opened" (DateUtils.TimeSince $c.OpenedUnix)}}
+				{{if $c.MergedInto}}· {{ctx.Locale.Tr "moderation.case.meta_merged" $c.MergedInto.Index}}{{else if $c.IsClosed}}· {{ctx.Locale.Tr "moderation.case.meta_closed" (DateUtils.TimeSince $r.ClosedUnix)}}{{end}}
+				· {{ctx.Locale.TrN $c.Reports.Reporters "moderation.case.meta_reporters_1" "moderation.case.meta_reporters_n" $c.Reports.Reporters}}
+				{{if and $c.Section (not $c.Section.Unchanged)}}· {{ctx.Locale.Tr "moderation.case.meta_changed"}}{{end}}
+			</span>
+		</div>
+
+		{{/* Owner (8703:31754; mobile 8703:32204): her record in short, then ⋯ (1.6x 8778:132104).
+		     Her record page and messages come later: their items are drawn, unavailable. */}}
+		{{with $c.Owner}}
+			<div class="moderation-case-owner">
+				<span class="moderation-case-owner-label">{{ctx.Locale.Tr "moderation.case.owner"}}</span>
+				{{ctx.AvatarUtils.Avatar .User 20}}
+				<span class="moderation-case-owner-name">{{.User.Name}}</span>
+				{{if eq .Status "warned"}}<span class="moderation-attention-label">{{ctx.Locale.Tr "moderation.case.owner_warned"}}</span>{{end}}
+				<span class="moderation-case-owner-record">
+					{{ctx.Locale.TrN .UpheldViolations "moderation.case.owner_violations_1" "moderation.case.owner_violations_n" .UpheldViolations}}
+					· {{ctx.Locale.TrN .ActiveWarnings "moderation.case.owner_warnings_1" "moderation.case.owner_warnings_n" .ActiveWarnings}}
+					· <span class="moderation-soon-link" aria-disabled="true" data-tooltip-content="{{ctx.Locale.Tr "moderation.case.coming_soon"}}">{{ctx.Locale.Tr "moderation.case.view_record"}}</span>
+				</span>
+				{{template "moderation/case_person_menu" (dict "Class" "moderation-owner-menu" "Label" (ctx.Locale.Tr "moderation.case.owner_menu") "Name" .User.Name "Role" (Iif $a (ctx.Locale.Tr "moderation.case.owner_of" $title) (ctx.Locale.Tr "moderation.case.the_user")) "Owner" true)}}
+			</div>
+			{{/* the earlier-cases marker (9176:156040): Plan A "Removed before" when it applies,
+			     Plan B "Earlier cases" otherwise; the owner's record isn't there yet */}}
+			{{if .RemovedBefore}}
+				{{template "moderation/case_banner" (dict "Kind" "warning" "Icon" "octicon-history" "Title" (ctx.Locale.Tr "moderation.case.removed_before") "Text" (ctx.Locale.Tr "moderation.case.removed_before_body" $title))}}
+			{{else if .EarlierCases}}
+				{{template "moderation/case_banner" (dict "Kind" "warning" "Icon" "octicon-history" "Title" (ctx.Locale.Tr "moderation.case.earlier_cases") "Text" (ctx.Locale.TrN .EarlierCases "moderation.case.earlier_cases_body_1" "moderation.case.earlier_cases_body_n" $title .EarlierCases) "SoonText" (ctx.Locale.Tr "moderation.case.see_earlier_cases"))}}
+			{{end}}
+		{{end}}
+	</header>
+
+	{{/* Article actions (8703:31762): Show current article opens 1.6a */}}
+	{{if $a}}
+		<div class="moderation-case-article-actions">
+			<button type="button" class="forkana-btn forkana-btn-secondary" data-case-dialog="article">{{svg "octicon-book"}}<span>{{ctx.Locale.Tr "moderation.case.show_article"}}</span></button>
+		</div>
+	{{end}}
+
+	{{/* Box/Reports (8703:31764): the part as reported, its changes, who reported it */}}
+	<section class="moderation-box moderation-case-reports" data-reporters="{{$c.Reports.Reporters}}">
+		<div class="moderation-box-header">
+			{{svg "octicon-report" 18}}
+			<h2>{{if or $c.CanChangePart (and $a $r.Part.IsWhole)}}{{ctx.Locale.Tr "moderation.case.reported_part"}}{{else}}{{ctx.Locale.Tr "moderation.case.reported_section"}}{{end}}</h2>
+			<span class="moderation-box-subtitle">{{if and $a $r.Part.IsWhole}}{{ctx.Locale.Tr "moderation.case.whole_reported_ago" (DateUtils.TimeSince $c.OpenedUnix)}}{{else}}{{ctx.Locale.Tr "moderation.case.as_reported_ago" (DateUtils.TimeSince $c.OpenedUnix)}}{{end}}</span>
+			{{/* Change part (1.6o 8705:30266; open, 1.6p 8705:31331) */}}
+			{{if $c.CanChangePart}}
+				<details class="moderation-menu moderation-part-menu">
+					<summary class="forkana-btn forkana-btn-secondary forkana-btn-sm"><span>{{ctx.Locale.Tr "moderation.case.change_part"}}</span>{{svg "octicon-triangle-down"}}</summary>
+					<div class="moderation-menu-options" aria-label="{{ctx.Locale.Tr "moderation.case.change_part_menu"}}">
+						<span class="moderation-sheet-title">{{ctx.Locale.Tr "moderation.case.change_part_menu"}}</span>
+						{{range $c.Parts}}
+							{{$name := .Title}}
+							{{if eq .Kind "intro"}}{{$name = ctx.Locale.Tr "moderation.case.part_intro"}}{{else if eq .Kind "whole"}}{{$name = ctx.Locale.Tr "moderation.case.part_whole_now"}}{{end}}
+							{{if eq .Kind "whole"}}<hr class="moderation-menu-divider">{{end}}
+							{{$current := or (and (eq .Kind "whole") $r.Part.IsWhole) (and (eq .Kind "intro") $r.Part.IsIntro) (and (eq .Kind "section") (not $r.Part.IsWhole) (not $r.Part.IsIntro) (eq .ID $r.Part.SectionAnchor))}}
+							<button type="button" class="moderation-menu-option{{if $current}} active{{end}}" data-part-id="{{.ID}}" data-part-name="{{$name}}"{{if $current}} aria-current="true" disabled{{end}}>
+								<span class="moderation-menu-option-text"><span>{{$name}}</span></span>
+							</button>
+						{{end}}
+					</div>
+				</details>
+			{{end}}
+		</div>
+		<div class="moderation-box-body">
+			{{if $c.Section}}
+				{{$s := $c.Section}}
+				{{/* 1 · As reported (8703:31776): the frozen copy, with the README's line numbers */}}
+				{{if $s.NotInReported}}
+					<p class="moderation-case-note">{{ctx.Locale.Tr "moderation.case.not_in_reported"}}</p>
+				{{else}}
+					<div class="moderation-case-frozen">
+						<div class="moderation-case-quote moderation-case-section{{if $r.Part.IsWhole}} whole{{end}}">
+							{{range $s.Lines}}
+								{{if StringUtils.HasPrefix .Text "#"}}
+									<p class="heading" data-line="{{.Number}}">{{index (StringUtils.Cut .Text " ") 1}}</p>
+								{{else if .Text}}
+									<p data-line="{{.Number}}">{{.Text}}</p>
+								{{end}}
+							{{end}}
+						</div>
+						<p class="moderation-case-caption">{{ctx.Locale.Tr "moderation.case.saved_with_report"}}</p>
+					</div>
+				{{end}}
+
+				{{/* Changes since the report (8703:31784): side by side, a − / + list on a phone
+				     (8703:32234); drawn from the hunks by the script */}}
+				<div class="moderation-case-changes">
+					<div class="moderation-case-changes-title">
+						<span class="moderation-wide-only">{{ctx.Locale.Tr "moderation.case.changes_title"}}</span>
+						<span class="moderation-phone-only">{{ctx.Locale.Tr "moderation.case.changes_title_short"}}</span>
+						<button type="button" class="forkana-btn forkana-btn-secondary" data-case-dialog="compare">{{svg "octicon-file-diff"}}<span>{{ctx.Locale.Tr "moderation.case.compare_full"}}</span></button>
+					</div>
+					{{if $s.SectionGone}}<p class="moderation-case-note">{{ctx.Locale.Tr "moderation.case.section_gone"}}</p>{{end}}
+					{{if $s.Unchanged}}
+						<p class="moderation-case-note">{{ctx.Locale.Tr "moderation.case.unchanged"}}</p>
+					{{else}}
+						<div class="moderation-diff" data-case-hunks="{{JsonUtils.EncodeToString $s.Changes}}">
+							{{template "moderation/case_diff_header" (dict "Ago" (DateUtils.TimeSince $c.OpenedUnix) "ReportedDesc" (ctx.Locale.Tr "moderation.case.col_reported_desc") "NowDesc" (ctx.Locale.Tr "moderation.case.col_now_desc"))}}
+						</div>
+					{{end}}
+				</div>
+			{{else if $a}}
+				<p class="moderation-case-note">{{if $c.ReportedMissing}}{{ctx.Locale.Tr "moderation.case.reported_missing"}}{{else}}{{ctx.Locale.Tr "moderation.case.section_unavailable"}}{{end}}</p>
+			{{end}}
+
+			{{/* Reported by (8703:31879; open, 1.6c 8291:37111): closed by default */}}
+			{{$rep := $c.Reports}}
+			<div class="moderation-case-reporters">
+				{{if and (not $rep.Withheld) $rep.Items}}
+					<button type="button" class="moderation-disclosure" aria-expanded="false" aria-controls="moderation-case-reporter-list">
+						{{svg "octicon-chevron-right"}}
+						<span class="moderation-disclosure-label">{{ctx.Locale.TrN $rep.Reporters "moderation.case.reported_by_1" "moderation.case.reported_by_n" $rep.Reporters}}</span>
+						<span class="moderation-avatar-stack">{{range $i, $item := $rep.Items}}{{if lt $i 3}}{{ctx.AvatarUtils.Avatar $item.Reporter 20}}{{end}}{{end}}</span>
+						<span class="moderation-disclosure-toggle" data-show="{{ctx.Locale.Tr "moderation.case.show_who"}}" data-hide="{{ctx.Locale.Tr "moderation.case.hide_who"}}">{{ctx.Locale.Tr "moderation.case.show_who"}}</span>
+					</button>
+					<ul class="moderation-case-reports-list" id="moderation-case-reporter-list" hidden>
+						{{range $rep.Items}}
+							<li class="moderation-case-report" data-reporter="{{.Reporter.Name}}">
+								<div class="moderation-case-report-line">
+									{{ctx.AvatarUtils.Avatar .Reporter 20}}
+									<span class="moderation-case-report-name">@{{.Reporter.Name}}</span>
+									{{if .OnHold}}<span class="moderation-status-label">{{ctx.Locale.Tr "moderation.case.on_hold"}}</span>{{end}}
+									<span class="moderation-case-report-time">{{DateUtils.TimeSince .CreatedUnix}}</span>
+									{{template "moderation/case_person_menu" (dict "Class" "moderation-reporter-menu" "Label" (ctx.Locale.Tr "moderation.case.reporter_menu") "Name" (print "@" .Reporter.Name) "Role" (ctx.Locale.Tr "moderation.case.reporter") "Owner" false)}}
+								</div>
+								<p class="moderation-case-report-explanation">“<span class="moderation-case-reporter-explanation">{{.Explanation}}</span>”</p>
+							</li>
+						{{end}}
+					</ul>
+				{{else}}
+					<p class="moderation-disclosure static"><span class="moderation-disclosure-label">{{ctx.Locale.TrN $rep.Reporters "moderation.case.reported_by_1" "moderation.case.reported_by_n" $rep.Reporters}}</span></p>
+					{{if $rep.Withheld}}<p class="moderation-case-caption">{{ctx.Locale.Tr "moderation.case.withheld"}}</p>{{end}}
+				{{end}}
+			</div>
+		</div>
+	</section>
+
+	{{/* Box/Decision (8703:31919), its Remove details (8625:2143) and the sticky bar (8703:31965) */}}
+	{{if $canDecide}}
+		{{template "moderation/case_decision" (dict "Case" $c "Title" $title "PartTitle" $partTitle "Noun" $noun "OwnerName" $ownerName "Others" $others)}}
+	{{else if not $c.IsClosed}}
+		<p class="moderation-case-note moderation-case-cannot-decide">{{ctx.Locale.Tr "moderation.case.cannot_decide"}}</p>
+	{{end}}
+
+	{{/* Current article (1.6a 8291:35693) and Compare full article (1.6a2 8543:113698): filled
+	     from the JSON routes when opened */}}
+	{{if $a}}
+		<dialog class="moderation-dialog moderation-article-dialog" id="moderation-article-dialog" aria-labelledby="moderation-article-dialog-title" data-section-anchor="{{$r.Part.SectionAnchor}}" data-part-whole="{{$r.Part.IsWhole}}" data-reason="{{$reasonName}}">
+			<div class="moderation-dialog-header">
+				<div class="moderation-dialog-heading">
+					<h2 id="moderation-article-dialog-title">{{ctx.Locale.Tr "moderation.case.current_article"}}</h2>
+					<p>{{ctx.Locale.Tr "moderation.case.current_article_desc" $title}}</p>
+				</div>
+				<a class="forkana-btn forkana-btn-tertiary" href="{{$a.Link}}" target="_blank" rel="noopener">{{svg "forkana-bubble-16"}}<span>{{ctx.Locale.Tr "moderation.case.open_article"}}</span></a>
+				<button type="button" class="moderation-icon-button plain" data-dialog-close aria-label="{{ctx.Locale.Tr "moderation.case.close"}}">{{svg "octicon-x"}}</button>
+			</div>
+			<div class="moderation-dialog-body">
+				<div class="moderation-article-reader markup" data-dialog-content></div>
+			</div>
+		</dialog>
+		<dialog class="moderation-dialog moderation-compare-dialog" id="moderation-compare-dialog" aria-labelledby="moderation-compare-dialog-title" data-part-title="{{$partTitle}}" data-part-whole="{{$r.Part.IsWhole}}"{{if $c.Section}} data-first-line="{{with $c.Section.Lines}}{{(index . 0).Number}}{{end}}" data-last-line="{{with $c.Section.Lines}}{{(index . (Eval (len .) "-" 1)).Number}}{{end}}"{{end}}>
+			<div class="moderation-dialog-header">
+				<div class="moderation-dialog-heading">
+					<h2 id="moderation-compare-dialog-title">{{ctx.Locale.Tr "moderation.case.compare_title" $title}}</h2>
+					<p>{{ctx.Locale.Tr "moderation.case.compare_desc" (DateUtils.TimeSince $c.OpenedUnix)}}</p>
+				</div>
+				<div class="moderation-change-nav" hidden>
+					<button type="button" class="moderation-icon-button" data-change-step="-1" aria-label="{{ctx.Locale.Tr "moderation.case.previous_change"}}">{{svg "octicon-chevron-left"}}</button>
+					<span class="forkana-btn forkana-btn-secondary moderation-change-count" aria-live="polite"></span>
+					<button type="button" class="moderation-icon-button" data-change-step="1" aria-label="{{ctx.Locale.Tr "moderation.case.next_change"}}">{{svg "octicon-chevron-right"}}</button>
+				</div>
+				<button type="button" class="moderation-icon-button plain" data-dialog-close aria-label="{{ctx.Locale.Tr "moderation.case.close"}}">{{svg "octicon-x"}}</button>
+			</div>
+			<div class="moderation-dialog-body moderation-diff" data-dialog-content>
+				{{template "moderation/case_diff_header" (dict "Ago" (DateUtils.TimeSince $c.OpenedUnix) "ReportedDesc" (ctx.Locale.Tr "moderation.case.compare_col_reported_desc") "NowDesc" (ctx.Locale.Tr "moderation.case.compare_col_now_desc"))}}
+			</div>
+		</dialog>
+	{{end}}
+
+	{{template "moderation/assign_picker" .}}
+</div>
 {{template "moderation/layout_footer" .}}
