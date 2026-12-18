@@ -257,6 +257,20 @@ func MarkMerged(ctx context.Context, caseIssueID, intoIssueID int64) error {
 	return err
 }
 
+// SetDecision records a moderator's decision on a case: what was decided, its scope (Remove
+// only), the note to the reporters, who decided and when. It doesn't close the case.
+func SetDecision(ctx context.Context, caseIssueID int64, decision, scope, reporterNote string, by int64, now timeutil.TimeStamp) error {
+	_, err := db.GetEngine(ctx).ID(caseIssueID).Cols("decision", "remove_scope", "reporter_note", "decided_by", "decided_unix").
+		Update(&Case{Decision: decision, RemoveScope: scope, ReporterNote: reporterNote, DecidedBy: by, DecidedUnix: now})
+	return err
+}
+
+// SetNeedsAdmin marks the case as escalated to a site admin, or clears it when the admin decides.
+func SetNeedsAdmin(ctx context.Context, caseIssueID int64, needsAdmin bool) error {
+	_, err := db.GetEngine(ctx).ID(caseIssueID).Cols("needs_admin").Update(&Case{NeedsAdmin: needsAdmin})
+	return err
+}
+
 // IsReexamining reports whether the case was reopened after its last decision: the earlier
 // verdicts stay in place, and reporters are shown that the case is being re-examined, until
 // the new decision.
@@ -277,6 +291,12 @@ func StartWaiting(ctx context.Context, caseIssueID int64, on string) error {
 func ReturnToModerator(ctx context.Context, caseIssueID int64, attention string, now timeutil.TimeStamp) error {
 	_, err := db.GetEngine(ctx).ID(caseIssueID).Cols("waiting_on", "attention", "assigned_unix").
 		Update(&Case{Attention: attention, AssignedUnix: now})
+	return err
+}
+
+// StopWaiting clears who the case waits for and its attention: a decision closed it.
+func StopWaiting(ctx context.Context, caseIssueID int64) error {
+	_, err := db.GetEngine(ctx).ID(caseIssueID).Cols("waiting_on", "attention").Update(&Case{})
 	return err
 }
 
@@ -309,8 +329,8 @@ func EndAssignment(ctx context.Context, caseIssueID int64) error {
 // notes, label, part or reason edits and other moderators' comments don't restart it, and
 // there is no "extend" action.
 //
-// TODO: nothing calls it yet. Request sources and Escalate (Story 1 sprints 5-6, #522) and the
-// messages to the owner and the reporters (sprints 10-11) must.
+// Escalate calls it (ApplyDecision). TODO: Request sources (Story 1 sprint 6, #522) and the
+// messages to the owner and the reporters (sprints 10-11) must too.
 func RestartAssignmentTimer(ctx context.Context, caseIssueID int64, now timeutil.TimeStamp) error {
 	_, err := db.GetEngine(ctx).ID(caseIssueID).Cols("assigned_unix").Update(&Case{AssignedUnix: now})
 	return err
