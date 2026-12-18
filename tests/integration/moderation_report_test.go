@@ -480,7 +480,7 @@ func labelNames(labels []*issues_model.Label) []string {
 	return names
 }
 
-// Reports on a part of the article without a passage (#515): a section by its heading, or the
+// Reports on a part of the article without a passage: a section by its heading, or the
 // introduction. The article's README is rewritten with an introduction and two sections, so
 // this has its own environment rather than changing the README TestModerationReport uses.
 func TestModerationReportSection(t *testing.T) {

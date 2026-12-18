@@ -348,7 +348,7 @@ type AssignToResult struct {
 	RoomLeft int
 }
 
-// AssignTo gives a case to a moderator, or to nobody with assigneeID 0 (Assign to…, #543),
+// AssignTo gives a case to a moderator, or to nobody with assigneeID 0 (Assign to…),
 // whoever holds it now. The doer must be able to act on the case, as for Change part
 // (checkCanAct): a moderator doesn't choose who reviews their own case, and only a site admin
 // moves an escalated one. Two moves are left to everyone, as Assign to me and Unassign me

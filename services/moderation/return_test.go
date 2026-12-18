@@ -35,7 +35,7 @@ func TestReturnStaleAssignments(t *testing.T) {
 			{name: "waiting", reason: spam, created: 60, assignee: m.ID, assigned: 49, waitingOn: moderation_model.WaitingOnOwner},
 			{name: "escalated", reason: spam, created: 60, assignee: m.ID, assigned: 49, needsAdmin: true},
 			{name: "closed", reason: spam, created: 60, assignee: m.ID, assigned: 49, closed: 1},
-			{name: "noTimer", reason: spam, created: 60, assignee: m.ID}, // assigned before #520 set the timer
+			{name: "noTimer", reason: spam, created: 60, assignee: m.ID}, // assigned before the assignment timer existed
 		})
 		comments := assignComments(c["stale"].ID)
 

@@ -31,7 +31,7 @@ const (
 type QueueSort string
 
 const (
-	QueueSortPriority QueueSort = "priority" // #519's order; closed cases newest first
+	QueueSortPriority QueueSort = "priority" // the queue's order (orderOpen); closed cases newest first
 	QueueSortOldest   QueueSort = "oldest"   // longest waiting first
 	QueueSortDeadline QueueSort = "deadline" // nearest sources deadline first, cases without one last
 )
@@ -201,7 +201,7 @@ func (opts *QueueOptions) listCond(withKind bool) builder.Cond {
 	return cond
 }
 
-// orderOpen orders open cases. By priority (#519): child safety, then deadline passed, then
+// orderOpen orders open cases. By priority: child safety, then deadline passed, then
 // the doer's own cases, then High, then the longest waiting.
 func (opts *QueueOptions) orderOpen(sess *xorm.Session) {
 	if !opts.DoerIsAdmin {

@@ -37,7 +37,7 @@ type decideAnswer struct {
 	ErrorMessage string           `json:"errorMessage"`
 }
 
-// TestModerationDecision is the decision endpoint (#522) over HTTP: access, a refusal of each
+// TestModerationDecision is the decision endpoint over HTTP: access, a refusal of each
 // kind and a decision that closes the case.
 func TestModerationDecision(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()

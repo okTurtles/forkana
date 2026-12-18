@@ -52,8 +52,8 @@ type CaseOwner struct {
 	Status           string           // OwnerWarned, or ""
 	UpheldViolations int64
 	ActiveWarnings   int64
-	// Two markers for an article with earlier cases, for the page to choose from (#543's
-	// Plan A and Plan B). Both are false and 0 for a case that isn't about an article.
+	// Two markers for an article with earlier cases, for the page to choose from (the
+	// case page's Plan A and Plan B). Both are false and 0 for a case that isn't about an article.
 	RemovedBefore bool  // an earlier case on the article removed something, not overturned
 	EarlierCases  int64 // the article's other closed cases, merged ones left out
 }
@@ -104,7 +104,7 @@ type CaseReports struct {
 	Items    []*CaseReport // oldest first
 }
 
-// CaseView is the case page's data (#521). Building it changes nothing: viewing a case doesn't
+// CaseView is the case page's data. Building it changes nothing: viewing a case doesn't
 // clear its attention or restart its assignment timer.
 type CaseView struct {
 	Row        *QueueRow // the header: article, part, reason, High, status, assignee, CanAct…
@@ -124,7 +124,7 @@ type CaseView struct {
 	Decision        CaseDecision
 }
 
-// CaseDecision is the decision box (#543): whether the doer can decide the case, the decisions
+// CaseDecision is the decision box: whether the doer can decide the case, the decisions
 // they can apply, and the case's current decision.
 type CaseDecision struct {
 	// CanDecide: the case is open, the doer can act on it, and they hold it or are a site
