@@ -8,10 +8,8 @@ import (
 	"fmt"
 	"time"
 
-	"code.gitea.io/gitea/models/db"
 	moderation_model "code.gitea.io/gitea/models/moderation"
 	user_model "code.gitea.io/gitea/models/user"
-	"code.gitea.io/gitea/modules/globallock"
 	"code.gitea.io/gitea/modules/timeutil"
 	"code.gitea.io/gitea/modules/util"
 )
@@ -51,18 +49,12 @@ func IssueWarning(ctx context.Context, opts WarningOptions) (*moderation_model.S
 		return nil, fmt.Errorf("get case %d: %w", opts.CaseIssueID, err)
 	}
 	if c == nil {
-		return nil, util.NewNotExistErrorf("case %d has no user to warn", opts.CaseIssueID)
+		return nil, util.NewNotExistErrorf("issue %d isn't a case", opts.CaseIssueID)
 	}
 
-	// Two moderators warning from one case at once: one warning.
-	release, err := globallock.Lock(ctx, fmt.Sprintf("moderation:sanction:case:%d", c.IssueID))
-	if err != nil {
-		return nil, fmt.Errorf("lock the case's sanctions: %w", err)
-	}
-	defer release()
-
+	// The case's lock, as a Remove decision with Warn takes it: one warning from the case.
 	var sanction *moderation_model.Sanction
-	err = db.WithTx(ctx, func(ctx context.Context) error {
+	err = inCaseLock(ctx, c.IssueID, func(ctx context.Context) error {
 		sanction, err = issueWarningInTx(ctx, opts.Doer, c, opts.ConversationIssueID, time.Now())
 		return err
 	})
@@ -73,8 +65,7 @@ func IssueWarning(ctx context.Context, opts WarningOptions) (*moderation_model.S
 }
 
 // issueWarningInTx gives the warning and writes its "warned" audit entry. The caller runs it in
-// a transaction and holds a lock that keeps a second warning from the case out: IssueWarning's
-// sanction lock, or the case's lock for a decision.
+// a transaction and holds the case's lock, which keeps a second warning from the case out.
 func issueWarningInTx(ctx context.Context, doer *user_model.User, c *moderation_model.Case, conversationIssueID int64, now time.Time) (*moderation_model.Sanction, error) {
 	if c.TargetUserID == 0 {
 		return nil, util.NewNotExistErrorf("case %d has no user to warn", c.IssueID)
