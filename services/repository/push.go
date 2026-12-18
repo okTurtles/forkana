@@ -71,6 +71,9 @@ func PushUpdates(opts []*repo_module.PushUpdateOptions) error {
 		}
 	}
 
+	if pushQueue == nil {
+		return errors.New("the push_update queue isn't running")
+	}
 	return pushQueue.Push(opts)
 }
 
