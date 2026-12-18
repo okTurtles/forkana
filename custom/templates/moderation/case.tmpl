@@ -1,7 +1,7 @@
 {{template "moderation/layout_head" (dict "ctxData" . "pageClass" "moderation-case")}}
 <h1 class="moderation-title">{{ctx.Locale.Tr "moderation.case.title" .CaseIndex}}</h1>
 <p>{{ctx.Locale.Tr "moderation.case.placeholder"}}</p>
-{{/* A bare render of the case's data until #543's page; explanations are plain text */}}
+{{/* A bare render of the case's data until the case page's markup lands; explanations are plain text */}}
 {{with .Case}}
 <ul class="moderation-case-reports" data-reporters="{{.Reports.Reporters}}">
 	{{range .Reports.Items}}<li data-reporter="{{.Reporter.Name}}">{{.Explanation}}</li>{{end}}

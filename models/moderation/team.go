@@ -21,8 +21,8 @@ func IsModeratorsTeamMember(ctx context.Context, userID int64) (bool, error) {
 	if userID <= 0 {
 		return false, nil
 	}
-	return db.GetEngine(ctx).Table("team_user").
-		Where(builder.Eq{"team_user.uid": userID}.And(builder.In("team_user.uid", moderatorsTeamMembersCond()))).
+	return db.GetEngine(ctx).Table("`user`").
+		Where(builder.Eq{"`user`.id": userID}.And(builder.In("`user`.id", moderatorsTeamMembersCond()))).
 		Exist()
 }
 

@@ -4,12 +4,14 @@
 package moderation
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	issues_model "code.gitea.io/gitea/models/issues"
 	moderation_model "code.gitea.io/gitea/models/moderation"
@@ -52,8 +54,8 @@ type CaseOwner struct {
 	Status           string           // OwnerWarned, or ""
 	UpheldViolations int64
 	ActiveWarnings   int64
-	// Two markers for an article with earlier cases, for the page to choose from (#543's
-	// Plan A and Plan B). Both are false and 0 for a case that isn't about an article.
+	// Two markers for an article with earlier cases, for the page to choose from (the
+	// case page's Plan A and Plan B). Both are false and 0 for a case that isn't about an article.
 	RemovedBefore bool  // an earlier case on the article removed something, not overturned
 	EarlierCases  int64 // the article's other closed cases, merged ones left out
 }
@@ -104,7 +106,7 @@ type CaseReports struct {
 	Items    []*CaseReport // oldest first
 }
 
-// CaseView is the case page's data (#521). Building it changes nothing: viewing a case doesn't
+// CaseView is the case page's data. Building it changes nothing: viewing a case doesn't
 // clear its attention or restart its assignment timer.
 type CaseView struct {
 	Row        *QueueRow // the header: article, part, reason, High, status, assignee, CanAct…
@@ -121,12 +123,60 @@ type CaseView struct {
 	Reports         CaseReports
 	Parts           []ArticlePart // Change part's choices: the article's parts now
 	CanChangePart   bool
+	Decision        CaseDecision
+}
+
+// CaseDecision is the decision box: whether the doer can decide the case, the decisions
+// they can apply, and the case's current decision.
+type CaseDecision struct {
+	// CanDecide: the case is open, the doer can act on it, and they hold it or are a site
+	// admin and it is escalated.
+	CanDecide bool
+	// Choices are the decisions the doer can apply: a site admin can't escalate, and sources
+	// can be requested only once.
+	Choices []string
+	// Passages are Request sources' choices, in article order: the case's reported passages,
+	// reports on hold left out. Empty when the doer can't decide, or the case has none (then
+	// Request sources flags its part).
+	Passages []DecisionPassage
+	// DefaultDeadline is Request sources' default deadline (YYYY-MM-DD): today + 14 days.
+	DefaultDeadline string
+	// CanRemoveSection: Remove can take the scope "section": the case's part is a section or
+	// the introduction, and it is in the article now. The whole article can always be removed.
+	CanRemoveSection bool
+	// CanWarn: Remove can warn the owner: they are a person, not an organization, and the case
+	// gave no warning in force yet.
+	CanWarn bool
+	// CanReopen: the case is closed, the doer can act on it, and ReopenCase would take it: not
+	// merged nor closed with its article, no newer open case on its part for its reason, and no
+	// other case removed the article.
+	CanReopen bool
+	Current   *CaseDecisionView
+}
+
+// DecisionPassage is a reported passage Request sources can flag. The quote is plain text.
+type DecisionPassage struct {
+	SubmissionID int64
+	SectionTitle string // the heading of the part it's in now; "" for the introduction or a part gone since
+	Quote        string
+	Reports      int // the case's reports on it, held ones left out
+}
+
+// CaseDecisionView is the case's latest decision, from its decision comment. The notes are
+// plain text: escape them, never render them as Markdown.
+type CaseDecisionView struct {
+	Decision     string
+	By           *user_model.User // ghost when deleted
+	CreatedUnix  timeutil.TimeStamp
+	OwnerNote    string
+	ReporterNote string
+	AdminNote    string // Escalate's note to the site admin
 }
 
 // BuildCaseView gathers the case page's data for a moderator. It runs the same queries whatever
-// the number of reports or open cases on the article, plus two reads of the README (the
-// reported revision and the current one) and, for a case opened by a whole-article report, one
-// git rev-list.
+// the number of reports or open cases on the article, plus at most two reads of the README (the
+// reported revision and the current one, one when they are the same) and, for a case opened by a
+// whole-article report, one git rev-list.
 func BuildCaseView(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, c *moderation_model.Case) (*CaseView, error) {
 	view := &CaseView{OpenedUnix: issue.CreatedUnix, IsClosed: issue.IsClosed}
 	if err := caseRowAndSwitcher(ctx, doer, issue, c, view); err != nil {
@@ -164,7 +214,110 @@ func BuildCaseView(ctx context.Context, doer *user_model.User, issue *issues_mod
 		}
 	}
 	view.CanChangePart = !issue.IsClosed && view.Row.CanAct && view.Row.Article != nil && len(view.Parts) > 0
+	if view.Decision, err = caseDecision(ctx, doer, issue, c, view.Row, audit); err != nil {
+		return nil, err
+	}
+	if view.Decision.CanDecide {
+		view.Decision.Passages = casePassages(reports, subs, view.Parts)
+		view.Decision.CanRemoveSection = slices.Contains(view.Decision.Choices, moderation_model.DecisionRemoved) &&
+			c.SectionAnchor != moderation_model.SectionWholeArticle &&
+			slices.ContainsFunc(view.Parts, func(p ArticlePart) bool { return p.ID == c.SectionAnchor })
+		if slices.Contains(view.Decision.Choices, moderation_model.DecisionRemoved) {
+			if view.Decision.CanWarn, err = canWarn(ctx, c); err != nil {
+				return nil, err
+			}
+		}
+	}
 	return view, nil
+}
+
+// canWarn reports whether a decision on the case can warn its owner (decisionRun.checkWarn).
+func canWarn(ctx context.Context, c *moderation_model.Case) (bool, error) {
+	owner, err := caseOwnerUser(ctx, c)
+	if err != nil || owner == nil || owner.IsOrganization() {
+		return false, err
+	}
+	has, err := moderation_model.HasActiveWarningForCase(ctx, owner.ID, c.IssueID, timeutil.TimeStampNow())
+	if err != nil {
+		return false, fmt.Errorf("check earlier warning: %w", err)
+	}
+	if !has {
+		return true, nil
+	}
+	return warnedBefore(ctx, c) // the earlier decision's warning, which Warn keeps
+}
+
+// casePassages lists the case's reported passages, reports on hold left out, in article order.
+// The submissions are those BuildCaseView loaded; parts are the article's parts now.
+func casePassages(reports []*moderation_model.Report, subs []*moderation_model.Submission, parts []ArticlePart) []DecisionPassage {
+	titles := make(map[string]string, len(parts))
+	for _, p := range parts {
+		titles[p.ID] = p.Title
+	}
+	counts := make(map[int64]int, len(reports))
+	for _, r := range reports {
+		if !r.OnHold {
+			counts[r.SubmissionID]++
+		}
+	}
+	passages := make([]*moderation_model.Submission, 0, len(subs))
+	for _, s := range decidableSubmissions(reports, subs) {
+		if isPassage(s) {
+			passages = append(passages, s)
+		}
+	}
+	slices.SortFunc(passages, func(a, b *moderation_model.Submission) int {
+		return cmp.Or(cmp.Compare(a.SourceStart, b.SourceStart), cmp.Compare(a.ID, b.ID))
+	})
+	out := make([]DecisionPassage, 0, len(passages))
+	for _, s := range passages {
+		out = append(out, DecisionPassage{SubmissionID: s.ID, SectionTitle: titles[s.SectionAnchor], Quote: s.Quote, Reports: counts[s.ID]})
+	}
+	return out
+}
+
+// caseDecision builds the decision box. The current decision is the comment of the case's last
+// decided or escalated audit entry, which the page has already read.
+func caseDecision(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, c *moderation_model.Case, row *QueueRow, audit []*moderation_model.Audit) (CaseDecision, error) {
+	d := CaseDecision{DefaultDeadline: DefaultDeadline(time.Now()).Format(time.DateOnly)}
+	d.CanDecide = !issue.IsClosed && row.CanAct && (row.IsMine || (c.NeedsAdmin && doer.IsAdmin))
+	if d.CanDecide {
+		d.Choices = DecisionChoices(doer, c, sourcesRequested(c, audit))
+	}
+	if issue.IsClosed && row.CanAct {
+		err := checkReopenable(ctx, c)
+		if err != nil && !errors.Is(err, ErrMerged) && !errors.Is(err, ErrOpenCaseExists) && !errors.Is(err, ErrArticleRemoved) {
+			return d, err
+		}
+		d.CanReopen = err == nil
+	}
+	var commentID int64
+	for _, a := range slices.Backward(audit) {
+		if (a.Action == moderation_model.AuditDecided || a.Action == moderation_model.AuditEscalated) && a.CommentID > 0 {
+			commentID = a.CommentID
+			break
+		}
+	}
+	if commentID == 0 {
+		return d, nil
+	}
+	comment, err := issues_model.GetCommentByID(ctx, commentID)
+	if issues_model.IsErrCommentNotExist(err) {
+		return d, nil
+	} else if err != nil {
+		return d, fmt.Errorf("get decision comment: %w", err)
+	}
+	if err := comment.LoadPoster(ctx); err != nil {
+		return d, fmt.Errorf("load decision comment's poster: %w", err)
+	}
+	view := &CaseDecisionView{By: comment.Poster, CreatedUnix: comment.CreatedUnix, OwnerNote: comment.Content}
+	if meta := comment.CommentMetaData; meta != nil && meta.ModerationDecision != nil {
+		view.Decision = meta.ModerationDecision.Decision
+		view.ReporterNote = meta.ModerationDecision.ReporterNote
+		view.AdminNote = meta.ModerationDecision.AdminNote
+	}
+	d.Current = view
+	return d, nil
 }
 
 // caseRowAndSwitcher builds the header's row and the switcher's rows in one queueRows call: the
@@ -211,7 +364,12 @@ func caseRowAndSwitcher(ctx context.Context, doer *user_model.User, issue *issue
 
 // caseBanners reads the banners from the case and its audit log (oldest entry first).
 func caseBanners(issue *issues_model.Issue, c *moderation_model.Case, row *QueueRow, audit []*moderation_model.Audit) CaseBanners {
-	b := CaseBanners{Attention: c.Attention, DeadlineUnix: issue.DeadlineUnix}
+	b := CaseBanners{Attention: c.Attention}
+	// The issue keeps its deadline after the case closes or is reopened: it holds only while
+	// sources are requested.
+	if !issue.IsClosed && sourcesRequested(c, audit) {
+		b.DeadlineUnix = issue.DeadlineUnix
+	}
 	switch {
 	case c.NeedsAdmin || c.WaitingOn == moderation_model.WaitingOnAdmin:
 		b.Waiting = moderation_model.WaitingOnAdmin
@@ -275,7 +433,7 @@ func caseOwner(ctx context.Context, issue *issues_model.Issue, c *moderation_mod
 	}
 	if row.Article != nil {
 		var err error
-		if owner.RemovedBefore, err = moderation_model.HasPriorRemoval(ctx, c.TargetRepoID); err != nil {
+		if owner.RemovedBefore, err = moderation_model.HasPriorRemoval(ctx, c.TargetRepoID, issue.ID); err != nil {
 			return nil, fmt.Errorf("check earlier removals: %w", err)
 		}
 		if owner.EarlierCases, err = moderation_model.CountEarlierCases(ctx, c.TargetRepoID, issue.ID); err != nil {
@@ -446,15 +604,21 @@ func fillCaseSection(ctx context.Context, c *moderation_model.Case, repo *repo_m
 	if err != nil {
 		return err
 	}
-	reportedRaw, reportedOK, err := readArticleRevision(gitRepo, sha)
-	if err != nil {
-		return err
+	// nothing changed since the report (a fresh case): the same README, read and parsed once
+	reportedRaw, reportedOK := headRaw, headOK
+	if sha != head.ID.String() {
+		if reportedRaw, reportedOK, err = readArticleRevision(gitRepo, sha); err != nil {
+			return err
+		}
 	}
-	var headLines *articleLines
+	var headLines, reportedLines *articleLines
 	if headOK {
 		headBlocks := markdown.SourceBlocks(ctx, headRaw)
 		headLines = newArticleLines(headRaw, headBlocks)
 		view.Parts = ArticleParts(headBlocks)
+		if sha == head.ID.String() {
+			reportedLines = headLines
+		}
 	}
 	if !reportedOK {
 		view.ReportedMissing = true
@@ -462,20 +626,23 @@ func fillCaseSection(ctx context.Context, c *moderation_model.Case, repo *repo_m
 	}
 
 	section := &CaseSection{Part: view.Row.Part, CommitSHA: sha, HeadSHA: head.ID.String()}
-	before, inReported := newArticleLines(reportedRaw, markdown.SourceBlocks(ctx, reportedRaw)).part(c.SectionAnchor)
+	if reportedLines == nil {
+		reportedLines = newArticleLines(reportedRaw, markdown.SourceBlocks(ctx, reportedRaw))
+	}
+	before, inReported := reportedLines.part(c.SectionAnchor)
 	section.NotInReported = !inReported
 	section.Lines = before
 	if section.Lines == nil {
 		section.Lines = []CaseLine{}
 	}
-	var after []CaseLine
-	inHead := false
-	if headLines != nil {
-		after, inHead = headLines.part(c.SectionAnchor)
+	view.Section = section
+	if headLines == nil {
+		// the README now can't be read (too large): neither gone nor changed, as far as we know
+		return nil
 	}
+	after, inHead := headLines.part(c.SectionAnchor)
 	section.SectionGone = !inHead
 	section.Changes = lineDiff(before, after, diffContext)
 	section.Unchanged = inReported && inHead && len(section.Changes) == 0
-	view.Section = section
 	return nil
 }

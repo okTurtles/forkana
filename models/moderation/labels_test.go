@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// The report form lists the reasons in this order, under these two groups (#515).
+// The report form lists the reasons in this order, under these two groups.
 func TestReportReasons(t *testing.T) {
 	want := []moderation_model.ReasonInfo{
 		{Reason: moderation_model.ReasonChildSafety, Group: moderation_model.ReasonGroupHarmful, LocaleKey: "child_safety"},

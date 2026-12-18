@@ -75,7 +75,7 @@ func TestCheckUnadoptedRepositoriesSkipsTombstones(t *testing.T) {
 	// A tombstone keeps its directory, so it must not be offered for adoption or
 	// for directory deletion.
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2})
-	require.NoError(t, TombstoneRepository(t.Context(), repo))
+	require.NoError(t, TombstoneRepository(t.Context(), repo, repo_model.TombstoneByAuthor))
 
 	unadopted := &unadoptedRepositories{start: 0, end: 100}
 	require.NoError(t, checkUnadoptedRepositories(t.Context(), "user2", []string{repo.LowerName}, unadopted))

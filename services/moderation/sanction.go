@@ -8,10 +8,8 @@ import (
 	"fmt"
 	"time"
 
-	"code.gitea.io/gitea/models/db"
 	moderation_model "code.gitea.io/gitea/models/moderation"
 	user_model "code.gitea.io/gitea/models/user"
-	"code.gitea.io/gitea/modules/globallock"
 	"code.gitea.io/gitea/modules/timeutil"
 	"code.gitea.io/gitea/modules/util"
 )
@@ -28,11 +26,16 @@ type WarningOptions struct {
 	ConversationIssueID int64
 }
 
+// ErrAlreadyWarned refuses a second warning in force from the same case. It is an AlreadyExist
+// error; the decision handler answers it with a 409.
+var ErrAlreadyWarned = util.NewAlreadyExistErrorf("the case already gave a warning in force")
+
 // IssueWarning warns the owner of a case's target: a warning sanction in force for
 // WarningMonths calendar months, and its "warned" audit entry, in one transaction
 // (foundations decisions 6–7). A warning only records: it never changes the user.
 // It refuses doers who aren't moderators, merged cases, and a second warning in force from the
-// same case.
+// same case (ErrAlreadyWarned). A Remove decision with Warn calls issueWarningInTx instead,
+// under the case's lock.
 func IssueWarning(ctx context.Context, opts WarningOptions) (*moderation_model.Sanction, error) {
 	isModerator, err := IsModerator(ctx, opts.Doer)
 	if err != nil {
@@ -45,8 +48,27 @@ func IssueWarning(ctx context.Context, opts WarningOptions) (*moderation_model.S
 	if err != nil {
 		return nil, fmt.Errorf("get case %d: %w", opts.CaseIssueID, err)
 	}
-	if c == nil || c.TargetUserID == 0 {
-		return nil, util.NewNotExistErrorf("case %d has no user to warn", opts.CaseIssueID)
+	if c == nil {
+		return nil, util.NewNotExistErrorf("issue %d isn't a case", opts.CaseIssueID)
+	}
+
+	// The case's lock, as a Remove decision with Warn takes it: one warning from the case.
+	var sanction *moderation_model.Sanction
+	err = inCaseLock(ctx, c.IssueID, func(ctx context.Context) error {
+		sanction, err = issueWarningInTx(ctx, opts.Doer, c, opts.ConversationIssueID, time.Now())
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return sanction, nil
+}
+
+// issueWarningInTx gives the warning and writes its "warned" audit entry. The caller runs it in
+// a transaction and holds the case's lock, which keeps a second warning from the case out.
+func issueWarningInTx(ctx context.Context, doer *user_model.User, c *moderation_model.Case, conversationIssueID int64, now time.Time) (*moderation_model.Sanction, error) {
+	if c.TargetUserID == 0 {
+		return nil, util.NewNotExistErrorf("case %d has no user to warn", c.IssueID)
 	}
 	// A merged case's reports are in the case it was merged into, which warns instead: one
 	// offence, one warning. Whether a closed case can still warn is the decision service's
@@ -54,53 +76,37 @@ func IssueWarning(ctx context.Context, opts WarningOptions) (*moderation_model.S
 	if c.MergedIntoIssueID != 0 {
 		return nil, util.NewInvalidArgumentErrorf("case %d was merged into case %d", c.IssueID, c.MergedIntoIssueID)
 	}
-
-	// Two moderators warning from one case at once: one warning.
-	release, err := globallock.Lock(ctx, fmt.Sprintf("moderation:sanction:case:%d", c.IssueID))
+	has, err := moderation_model.HasActiveWarningForCase(ctx, c.TargetUserID, c.IssueID, timeutil.TimeStamp(now.Unix()))
 	if err != nil {
-		return nil, fmt.Errorf("lock the case's sanctions: %w", err)
+		return nil, fmt.Errorf("check earlier warning: %w", err)
 	}
-	defer release()
-
-	now := time.Now()
+	if has {
+		return nil, ErrAlreadyWarned
+	}
 	sanction := &moderation_model.Sanction{
 		UserID:              c.TargetUserID,
 		Kind:                moderation_model.SanctionWarning,
 		Status:              moderation_model.SanctionActive,
 		EndsUnix:            timeutil.TimeStamp(now.AddDate(0, WarningMonths, 0).Unix()),
 		CaseIssueID:         c.IssueID,
-		ConversationIssueID: opts.ConversationIssueID,
-		CreatedBy:           opts.Doer.ID,
+		ConversationIssueID: conversationIssueID,
+		CreatedBy:           doer.ID,
 	}
-	role := moderation_model.ActorModerator
-	if opts.Doer.IsAdmin {
-		role = moderation_model.ActorAdmin
+	if err := moderation_model.InsertSanction(ctx, sanction); err != nil {
+		return nil, fmt.Errorf("insert warning: %w", err)
 	}
-	err = db.WithTx(ctx, func(ctx context.Context) error {
-		has, err := moderation_model.HasActiveWarningForCase(ctx, c.TargetUserID, c.IssueID, timeutil.TimeStamp(now.Unix()))
-		if err != nil {
-			return fmt.Errorf("check earlier warning: %w", err)
-		}
-		if has {
-			return util.NewAlreadyExistErrorf("the case already gave a warning in force")
-		}
-		if err := moderation_model.InsertSanction(ctx, sanction); err != nil {
-			return fmt.Errorf("insert warning: %w", err)
-		}
-		return moderation_model.InsertAudit(ctx, &moderation_model.Audit{
-			ActorID:             opts.Doer.ID,
-			ActorRole:           role,
-			Action:              moderation_model.AuditWarned,
-			CaseIssueID:         c.IssueID,
-			ConversationIssueID: opts.ConversationIssueID,
-			TargetUserID:        c.TargetUserID,
-			TargetRepoID:        c.TargetRepoID,
-			Reason:              c.Reason,
-			Summary:             "until:" + sanction.EndsUnix.AsTime().UTC().Format(time.DateOnly),
-		})
-	})
-	if err != nil {
-		return nil, err
+	if err := moderation_model.InsertAudit(ctx, &moderation_model.Audit{
+		ActorID:             doer.ID,
+		ActorRole:           actorRole(doer),
+		Action:              moderation_model.AuditWarned,
+		CaseIssueID:         c.IssueID,
+		ConversationIssueID: conversationIssueID,
+		TargetUserID:        c.TargetUserID,
+		TargetRepoID:        c.TargetRepoID,
+		Reason:              c.Reason,
+		Summary:             "until:" + sanction.EndsUnix.AsTime().UTC().Format(time.DateOnly),
+	}); err != nil {
+		return nil, fmt.Errorf("insert audit entry: %w", err)
 	}
 	return sanction, nil
 }

@@ -61,7 +61,7 @@ func TestDeleteOwnerRepositoriesDirectlyKeepsTombstones(t *testing.T) {
 	// repo 10 is the base of repo 11, so deleting it leaves a tombstone behind.
 	owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 12})
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 10})
-	require.NoError(t, repo_service.TombstoneRepository(t.Context(), repo))
+	require.NoError(t, repo_service.TombstoneRepository(t.Context(), repo, repo_model.TombstoneByAuthor))
 
 	require.NoError(t, repo_service.DeleteOwnerRepositoriesDirectly(t.Context(), owner))
 
@@ -79,7 +79,7 @@ func TestAnonymizeTombstoneOwner(t *testing.T) {
 
 	owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 12})
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 10})
-	require.NoError(t, repo_service.TombstoneRepository(t.Context(), repo))
+	require.NoError(t, repo_service.TombstoneRepository(t.Context(), repo, repo_model.TombstoneByAuthor))
 
 	require.NoError(t, repo_service.AnonymizeTombstoneOwner(t.Context(), owner))
 

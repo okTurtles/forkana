@@ -98,7 +98,7 @@ var reasonDescriptions = []struct {
 	{ReasonInfo{ReasonGraphicViolence, ReasonGroupHarmful, "graphic_violence"}, "Shows real gore or violence."},
 	{ReasonInfo{ReasonAdultSexualContent, ReasonGroupHarmful, "adult_sexual_content"}, "Sexually explicit text or images."},
 	{ReasonInfo{ReasonIllegalInRegion, ReasonGroupHarmful, "illegal_in_region"}, "Breaks the law where you live. It may be hidden only there."},
-	// The reason's locale key is still no_reliable_source; its name there is "No source" (#539).
+	// The reason's locale key is still no_reliable_source; its name there is "No source".
 	{ReasonInfo{ReasonNoSource, ReasonGroupAccuracy, "no_reliable_source"}, "A factual claim nobody else could go and check."},
 	{ReasonInfo{ReasonPlagiarism, ReasonGroupAccuracy, "plagiarism_or_copyright"}, "Copied from somewhere else without credit or permission."},
 	{ReasonInfo{ReasonOffTopicOrSpam, ReasonGroupAccuracy, "off_topic_or_spam"}, "Unrelated to the subject, advertising, or repeated content."},
