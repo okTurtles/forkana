@@ -150,13 +150,15 @@ func TestRemoveArticle(t *testing.T) {
 			in   DecisionInput
 			want error
 		}{
-			"NoScope":          {in: DecisionInput{Decision: moderation_model.DecisionRemoved, OwnerNote: "x"}, want: ErrBadScope},
-			"UnknownScope":     {in: DecisionInput{Decision: moderation_model.DecisionRemoved, OwnerNote: "x", RemoveScope: "page"}, want: ErrBadScope},
-			"SectionOfWhole":   {spec: queueCase{section: moderation_model.SectionWholeArticle}, in: DecisionInput{Decision: moderation_model.DecisionRemoved, OwnerNote: "x", RemoveScope: moderation_model.RemoveSection}, want: ErrBadScope},
-			"Suspend":          {in: DecisionInput{Decision: moderation_model.DecisionRemoved, OwnerNote: "x", RemoveScope: moderation_model.RemoveArticle, OwnerAction: "suspend"}, want: ErrBadOwnerAction},
-			"OutsideRemove":    {in: DecisionInput{Decision: moderation_model.DecisionResolved, OwnerNote: "x", OwnerAction: OwnerActionNone}, want: ErrBadOwnerAction},
-			"NoOwnerNote":      {in: DecisionInput{Decision: moderation_model.DecisionRemoved, RemoveScope: moderation_model.RemoveArticle}, want: ErrOwnerNoteRequired},
-			"NotAboutArticles": {spec: queueCase{kind: moderation_model.CaseKindUser, repo: -1}, in: removeArticle("x"), want: ErrBadDecision},
+			"NoScope":           {in: DecisionInput{Decision: moderation_model.DecisionRemoved, OwnerNote: "x"}, want: ErrBadScope},
+			"UnknownScope":      {in: DecisionInput{Decision: moderation_model.DecisionRemoved, OwnerNote: "x", RemoveScope: "page"}, want: ErrBadScope},
+			"SectionOfWhole":    {spec: queueCase{section: moderation_model.SectionWholeArticle}, in: DecisionInput{Decision: moderation_model.DecisionRemoved, OwnerNote: "x", RemoveScope: moderation_model.RemoveSection}, want: ErrBadScope},
+			"Suspend":           {in: DecisionInput{Decision: moderation_model.DecisionRemoved, OwnerNote: "x", RemoveScope: moderation_model.RemoveArticle, OwnerAction: "suspend"}, want: ErrBadOwnerAction},
+			"OutsideRemove":     {in: DecisionInput{Decision: moderation_model.DecisionResolved, OwnerNote: "x", OwnerAction: OwnerActionNone}, want: ErrBadOwnerAction},
+			"UnderEscalate":     {in: DecisionInput{Decision: moderation_model.DecisionEscalated, AdminNote: "x", OwnerAction: OwnerActionWarn}, want: ErrBadOwnerAction},
+			"NoOwnerNote":       {in: DecisionInput{Decision: moderation_model.DecisionRemoved, RemoveScope: moderation_model.RemoveArticle}, want: ErrOwnerNoteRequired},
+			"NotAboutArticles":  {spec: queueCase{kind: moderation_model.CaseKindUser, repo: -1}, in: removeArticle("x"), want: ErrBadDecision},
+			"NoArticleToSource": {spec: queueCase{kind: moderation_model.CaseKindUser, repo: -1}, in: DecisionInput{Decision: moderation_model.DecisionSourcesRequested, OwnerNote: "x"}, want: ErrBadDecision},
 		} {
 			t.Run(name, func(t *testing.T) {
 				f.reset(t)
