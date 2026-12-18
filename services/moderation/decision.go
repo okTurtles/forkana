@@ -199,7 +199,7 @@ func loadSourcesRequested(ctx context.Context, c *moderation_model.Case) (bool, 
 // (checkCanAct). Refusals come in this order: ErrCaseClosed, ErrCannotAct, ErrNotYours, then
 // the fields (ErrBadDecision, ErrOwnerNoteRequired, ErrReporterNoteRequired, ErrNoteTooLong,
 // ErrBadScope, ErrBadOwnerAction, ErrBadDeadline, ErrBadPassages), then ErrAlreadyRequested,
-// ErrAlreadyWarned, ErrSectionGone and ErrStale.
+// ErrAlreadyWarned, ErrSectionGone, ErrArticleTooLarge and ErrStale.
 // Everything is written in one transaction, under the article's lock then the case's: a refused
 // decision writes nothing. Remove this section is the exception: its commit is made first,
 // after the same checks under both locks, and stays if the transaction then fails (logged).
