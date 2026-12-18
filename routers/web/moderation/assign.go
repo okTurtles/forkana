@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 
+	moderation_model "code.gitea.io/gitea/models/moderation"
 	user_model "code.gitea.io/gitea/models/user"
 	"code.gitea.io/gitea/modules/setting"
 	"code.gitea.io/gitea/modules/util"
@@ -96,9 +97,17 @@ func refusalCode(err error) string {
 // its own copy instead.
 func refuse(ctx *context.Context, status int, code string) {
 	var msg string
-	if code == codeAtLimit || code == codeTargetAtLimit {
+	// the limits the text names come from the checks, so it can't drift from them
+	switch code {
+	case codeAtLimit, codeTargetAtLimit:
 		msg = ctx.Locale.TrString("moderation.take."+code, setting.Moderation.MaxAssignedCases)
-	} else {
+	case codeNoteTooLong:
+		msg = ctx.Locale.TrString("moderation.take."+code, moderation_service.MaxNoteLength)
+	case codeBadDeadline:
+		msg = ctx.Locale.TrString("moderation.take."+code, moderation_service.MaxDeadlineDays)
+	case codeBadReason:
+		msg = ctx.Locale.TrString("moderation.take."+code, moderation_model.MaxAuditSummaryLength)
+	default:
 		msg = ctx.Locale.TrString("moderation.take." + code)
 	}
 	ctx.JSON(status, map[string]any{"errorMessage": msg, "renderFormat": "text", "code": code})
