@@ -142,11 +142,10 @@ func DecisionChoices(doer *user_model.User, c *moderation_model.Case, requested 
 // decision before the escalation was. audit is the case's log, oldest first; only an escalated
 // case reads it.
 func sourcesRequested(c *moderation_model.Case, audit []*moderation_model.Audit) bool {
-	switch c.Decision {
-	case moderation_model.DecisionSourcesRequested:
+	if c.Decision == moderation_model.DecisionSourcesRequested {
 		return true
-	case moderation_model.DecisionEscalated:
-	default:
+	}
+	if c.Decision != moderation_model.DecisionEscalated {
 		return false
 	}
 	for _, a := range slices.Backward(audit) {
@@ -298,9 +297,11 @@ func ApplyDecision(ctx context.Context, doer *user_model.User, caseIssueID int64
 	}
 	// Telling the reporters of result.ReportIssueIDs and the owner goes here, after the
 	// commit.
+	// The decision is applied: a failed count leaves the counts at zero, not an error.
 	counts, err := assignResult(ctx, doer, nil)
 	if err != nil {
-		return nil, err
+		log.Error("ApplyDecision: case %d: count the doer's cases: %v", caseIssueID, err)
+		return result, nil
 	}
 	result.Mine, result.RoomLeft = counts.Mine, counts.RoomLeft
 	return result, nil
@@ -371,10 +372,10 @@ func validateDecision(doer *user_model.User, in DecisionInput) error {
 		}
 	}
 	if in.Decision == moderation_model.DecisionEscalated {
-		return nil
 		if in.OwnerAction != "" {
 			return ErrBadOwnerAction
 		}
+		return nil
 	}
 	if in.OwnerNote == "" {
 		return ErrOwnerNoteRequired
@@ -431,10 +432,10 @@ func (d *decisionRun) checkCaseFields(ctx context.Context) error {
 	if d.in.Decision != moderation_model.DecisionSourcesRequested {
 		return nil
 	}
-	deadline, err := checkDeadline(d.in.Deadline, d.now.AsTime())
 	if d.c.TargetRepoID == 0 {
 		return ErrBadDecision // no article to source
 	}
+	deadline, err := checkDeadline(d.in.Deadline, d.now.AsTime())
 	if err != nil {
 		return err
 	}
@@ -583,20 +584,21 @@ func (d *decisionRun) closeCase(ctx context.Context) (*DecisionResult, error) {
 		verdict = moderation_model.VerdictDismissed
 	}
 	// On a reopened case, the decision this one supersedes, and the verdicts it gave: the new
-	// decision gives its own verdict to them too. Reports closed with an article stay closed.
+	// decision gives its own verdict to those it changes. A report already given this verdict
+	// is left as it is. Reports closed with an article stay closed.
 	prior, err := priorDecision(ctx, c)
 	if err != nil {
 		return nil, err
 	}
 	from := []moderation_model.Verdict{moderation_model.VerdictPending}
 	if prior != nil {
-		from = append(from, moderation_model.VerdictUpheld, moderation_model.VerdictDismissed)
+		from = append(from, oppositeVerdict(verdict))
 	}
-	reportIssueIDs, err := d.giveVerdicts(ctx, verdict, from)
+	reportIssueIDs, err := d.giveVerdicts(ctx, verdict, from, prior != nil)
 	if err != nil {
 		return nil, err
 	}
-	if err := d.detachUndecidedReports(ctx); err != nil {
+	if err := detachHeldReports(ctx, d.doer, d.issue); err != nil {
 		return nil, err
 	}
 	// Warn, under Remove: the case's lock keeps a second warning from it out.
@@ -624,7 +626,7 @@ func (d *decisionRun) closeCase(ctx context.Context) (*DecisionResult, error) {
 			return nil, fmt.Errorf("set resolution: %w", err)
 		}
 		c.Resolution = resolution
-	} else if prior != nil && c.Resolution != "" {
+	} else if c.Resolution != "" {
 		// the earlier decision's resolution (sources-added…) no longer holds
 		if err := d.clearResolution(ctx); err != nil {
 			return nil, err
@@ -977,11 +979,19 @@ func (d *decisionRun) requestSources(ctx context.Context) (*DecisionResult, erro
 	return &DecisionResult{Case: c, Issue: issue}, nil
 }
 
+// oppositeVerdict returns the other verdict of a decided report.
+func oppositeVerdict(v moderation_model.Verdict) moderation_model.Verdict {
+	if v == moderation_model.VerdictUpheld {
+		return moderation_model.VerdictDismissed
+	}
+	return moderation_model.VerdictUpheld
+}
+
 // giveVerdicts sets the verdict of the case's reports not on hold whose verdict is one of from
-// (pending, and on a reopened case the earlier verdicts too), labels their reason issues with
-// their outcome and closes them, and returns their ids. A reason issue an earlier decision
-// closed is reopened first, so it closes again with the new outcome.
-func (d *decisionRun) giveVerdicts(ctx context.Context, verdict moderation_model.Verdict, from []moderation_model.Verdict) ([]int64, error) {
+// (pending, and on a reopened case the other verdict), labels their reason issues with their
+// outcome and closes them, and returns their ids. On a re-decision (reverdict), a reason issue
+// an earlier decision closed is reopened first, so it closes again with the new outcome.
+func (d *decisionRun) giveVerdicts(ctx context.Context, verdict moderation_model.Verdict, from []moderation_model.Verdict, reverdict bool) ([]int64, error) {
 	reports, err := moderation_model.FindReportsWithVerdicts(ctx, d.c.IssueID, from)
 	if err != nil {
 		return nil, fmt.Errorf("find pending reports: %w", err)
@@ -1000,7 +1010,6 @@ func (d *decisionRun) giveVerdicts(ctx context.Context, verdict moderation_model
 	if err != nil {
 		return nil, fmt.Errorf("get reason issues: %w", err)
 	}
-	reverdict := len(from) > 1
 	for _, reportIssue := range reportIssues {
 		if reverdict && reportIssue.IsClosed {
 			if _, err := issues_model.ReopenIssue(ctx, reportIssue, d.doer); err != nil {
@@ -1020,16 +1029,10 @@ func (d *decisionRun) giveVerdicts(ctx context.Context, verdict moderation_model
 	return ids, nil
 }
 
-// detachUndecidedReports removes the case's dependency on the reason issues that are still
-// open once the verdicts are given: the held reports (Story 2.7), which stay pending. The
+// detachHeldReports removes a case's dependency on its held reports' reason issues, which stay
+// open and pending once the verdicts are given (Story 2.7), so the case can close. The
 // dependency is only the cases repository's close guard (foundations decisions, structure);
 // moderation_report.case_issue_id still links them to the case.
-func (d *decisionRun) detachUndecidedReports(ctx context.Context) error {
-	return detachHeldReports(ctx, d.doer, d.issue)
-}
-
-// detachHeldReports removes a case's dependency on its held reports' reason issues, which stay
-// open, so the case can close.
 func detachHeldReports(ctx context.Context, doer *user_model.User, caseIssue *issues_model.Issue) error {
 	reports, err := moderation_model.FindReportsByCase(ctx, caseIssue.ID)
 	if err != nil {
