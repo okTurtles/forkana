@@ -10,8 +10,7 @@
 {{$r := $c.Row}}
 {{$a := $r.Article}}
 {{$queueLink := print AppSubUrl "/-/moderation"}}
-{{$reasonKeys := dict "child-safety" "child_safety" "hate-or-harassment" "hate_or_harassment" "doxxing" "doxxing" "graphic-violence" "graphic_violence" "adult-sexual-content" "adult_sexual_content" "illegal-in-region" "illegal_in_region" "no-source" "no_reliable_source" "plagiarism-or-copyright" "plagiarism_or_copyright" "off-topic-or-spam" "off_topic_or_spam" "something-else" "something_else"}}
-{{$reasonName := ctx.Locale.Tr (print "help.report." (index $reasonKeys (print $r.Reason)) ".name")}}
+{{$reasonName := ctx.Locale.Tr (print "help.report." $r.Reason.LocaleKey ".name")}}
 {{/* the article's name, and the part's: the heading, Introduction, or the article itself */}}
 {{$title := ctx.Locale.Tr "moderation.queue.case_number" $r.Index}}
 {{if $a}}{{$title = Iif $a.Subject $a.Subject $a.Repo.Name}}{{end}}
@@ -28,7 +27,6 @@
 <div class="moderation-case-page{{if $canDecide}} has-decision{{end}}" data-user-id="{{.SignedUser.ID}}" data-case-link="{{$r.Link}}" data-case-index="{{$r.Index}}" data-case-title="{{$title}}" data-owner-name="{{$ownerName}}"
 	data-i18n="{{JsonUtils.EncodeToString (dict
 		"moderation.case.moved" (ctx.Locale.Tr "moderation.case.moved")
-		"moderation.case.part_intro" (ctx.Locale.Tr "moderation.case.part_intro")
 		"moderation.case.remove_whole_article" (ctx.Locale.Tr "moderation.case.remove_whole_article")
 		"moderation.case.loading" (ctx.Locale.Tr "moderation.case.loading")
 		"moderation.case.load_failed" (ctx.Locale.Tr "moderation.case.load_failed")
@@ -65,7 +63,10 @@
 		{{template "moderation/case_banner" (dict "Kind" "closed" "Icon" "octicon-info" "Text" (ctx.Locale.Tr "moderation.case.banner_merged" $c.MergedInto.Index) "Link" $c.MergedInto.Link "LinkText" (ctx.Locale.Tr "moderation.case.meta_number" $c.MergedInto.Index))}}
 	{{else if $c.IsClosed}}
 		{{$decision := Iif $r.Decision (ctx.Locale.Tr (print "moderation.queue.decision." $r.Decision)) (ctx.Locale.Tr "moderation.case.status_closed")}}
-		{{template "moderation/case_banner" (dict "Kind" "closed" "Icon" "octicon-info" "Text" (Iif $r.DecidedBy (ctx.Locale.Tr "moderation.case.banner_closed_by" $decision $r.DecidedBy.GetDisplayName) (ctx.Locale.Tr "moderation.case.banner_closed" $decision)))}}
+		{{/* not Iif: its arguments are all evaluated, and DecidedBy is nil on an undecided case */}}
+		{{$closedText := ctx.Locale.Tr "moderation.case.banner_closed" $decision}}
+		{{if $r.DecidedBy}}{{$closedText = ctx.Locale.Tr "moderation.case.banner_closed_by" $decision $r.DecidedBy.GetDisplayName}}{{end}}
+		{{template "moderation/case_banner" (dict "Kind" "closed" "Icon" "octicon-info" "Text" $closedText)}}
 	{{end}}
 	{{with $c.Banners}}
 		{{if eq .Attention "needs_reply"}}
@@ -126,7 +127,7 @@
 								{{if .Part.IsWhole}}{{$casePart = ctx.Locale.Tr "moderation.queue.whole_article"}}{{else if .Part.IsIntro}}{{$casePart = ctx.Locale.Tr "moderation.case.part_intro"}}{{end}}
 								<a class="moderation-menu-option{{if $current}} active{{end}}" href="{{.Link}}"{{if $current}} aria-current="page"{{end}}>
 									<span class="moderation-menu-check">{{if $current}}{{svg "octicon-check"}}{{end}}</span>
-									<span class="moderation-menu-option-text"><span>#{{.Index}} · {{$casePart}} · {{ctx.Locale.Tr (print "help.report." (index $reasonKeys (print .Reason)) ".name")}}</span></span>
+									<span class="moderation-menu-option-text"><span>#{{.Index}} · {{$casePart}} · {{ctx.Locale.Tr (print "help.report." .Reason.LocaleKey ".name")}}</span></span>
 								</a>
 							{{end}}
 						</div>
@@ -255,8 +256,8 @@
 					<div class="moderation-case-frozen">
 						<div class="moderation-case-quote moderation-case-section{{if $r.Part.IsWhole}} whole{{end}}">
 							{{range $s.Lines}}
-								{{if StringUtils.HasPrefix .Text "#"}}
-									<p class="heading" data-line="{{.Number}}">{{index (StringUtils.Cut .Text " ") 1}}</p>
+								{{if .Heading}}
+									<p class="heading" data-line="{{.Number}}">{{.HeadingText}}</p>
 								{{else if .Text}}
 									<p data-line="{{.Number}}">{{.Text}}</p>
 								{{end}}

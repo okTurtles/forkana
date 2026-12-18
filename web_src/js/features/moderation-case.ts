@@ -154,10 +154,10 @@ function compareNav(dialog: HTMLDialogElement, total: number) {
     nav.querySelector<HTMLButtonElement>('[data-change-step="-1"]').disabled = current === 0;
     nav.querySelector<HTMLButtonElement>('[data-change-step="1"]').disabled = current === total - 1;
     for (const row of dialog.querySelectorAll('.moderation-diff-current')) row.classList.remove('moderation-diff-current');
-    for (const row of dialog.querySelectorAll<HTMLElement>(`[data-hunk="${current}"]`)) {
-      row.classList.add('moderation-diff-current');
-      if (row.offsetParent) row.scrollIntoView({block: 'center'});
-    }
+    const rows = Array.from(dialog.querySelectorAll<HTMLElement>(`[data-hunk="${current}"]`));
+    for (const row of rows) row.classList.add('moderation-diff-current');
+    // the first row of the layout shown (side by side, or the − / + list)
+    rows.find((row) => row.offsetParent)?.scrollIntoView({block: 'center'});
   };
   nav.hidden = total < 1;
   nav.addEventListener('click', (e) => {

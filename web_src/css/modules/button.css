@@ -551,7 +551,7 @@ It needs some tricks to tweak the left/right borders with active state */
 }
 
 .forkana-btn.forkana-btn-primary-unavailable,
-:is(#article-settings-root, .ui.modal.forkana-dialog) .forkana-btn.forkana-btn-primary:disabled {
+:is(#article-settings-root, .ui.modal.forkana-dialog, .moderation-sticky-bar) .forkana-btn.forkana-btn-primary:disabled {
   opacity: 1;
   color: rgb(255 255 255 / 80%);
   background: var(--color-primary-unavailable-bg);

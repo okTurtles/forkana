@@ -51,6 +51,17 @@
    an Inter 14/20 label, the counter at the end; the current one has the grey of
    "currentSelection" and the 4×24 primary indicator 8px left of the item. A phone has
    no sidebar (1.5 mobile 8703:28875): the section starts 16px from the edges. */
+/* The workspace's shared values (#542, #543): the 70% #d1d9e0 rules, the 12% #818b98 tint, the
+   #e0dcff brand tint (the brand at 18% on white) and the overlay shadows (Overlay, 12px
+   corners: 0 6 18 #25292e 12%, 0 6 12 -3 #25292e 4%, a 1px #d1d9e0 50% ring), through the
+   theme's variables so the dark theme gets its own */
+.page-content.moderation {
+  --moderation-rule: color-mix(in srgb, var(--color-border-light) 70%, transparent);
+  --moderation-tint: color-mix(in srgb, var(--color-button-text-disabled) 12%, transparent);
+  --moderation-brand-tint: color-mix(in srgb, var(--color-primary) 18%, var(--color-surface));
+  --moderation-overlay-shadow: 0 6px 18px var(--color-shadow), 0 6px 12px -3px color-mix(in srgb, var(--color-shadow) 30%, transparent), 0 0 0 1px color-mix(in srgb, var(--color-border-light) 50%, transparent);
+}
+
 /* the sidebar runs down to the window's bottom: the footer starts below it */
 .page-content.moderation > .moderation-workspace:first-child {
   display: flex;

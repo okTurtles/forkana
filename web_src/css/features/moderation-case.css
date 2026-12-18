@@ -14,15 +14,8 @@
   padding: 24px 32px 40px;
 }
 
-/* the queue's rule and overlay shadows (moderation-queue.css), the #e0dcff brand tint and the
-   danger button's #a40e26 (Button 8627:3140), through the theme's variables */
-.moderation-case-page,
-.moderation-assign-picker {
-  --moderation-rule: color-mix(in srgb, var(--color-border-light) 70%, transparent);
-  --moderation-overlay-shadow: 0 6px 18px var(--color-shadow), 0 6px 12px -3px color-mix(in srgb, var(--color-shadow) 30%, transparent), 0 0 0 1px color-mix(in srgb, var(--color-border-light) 50%, transparent);
-  --moderation-brand-tint: color-mix(in srgb, var(--color-primary) 18%, var(--color-surface));
-  --moderation-danger-emphasis: #a40e26;
-}
+/* the sticky bar (a page one can decide on) ends the page flush with the window: it pulls
+   itself down over the bottom padding; without it, the padding stays (on a phone too) */
 
 .moderation-case-page {
   display: flex;
@@ -83,7 +76,7 @@
 .moderation-case-banner-closed,
 .moderation-case-banner-info {
   border-color: color-mix(in srgb, var(--color-primary) 40%, transparent);
-  background: var(--moderation-brand-tint, var(--color-banner-bg));
+  background: var(--moderation-brand-tint);
 }
 
 .moderation-case-banner-closed .forkana-banner-icon,
@@ -226,7 +219,10 @@
 }
 
 .moderation-icon-button.disabled,
-.moderation-icon-button:disabled {
+.moderation-icon-button:disabled,
+.moderation-icon-button.disabled:hover,
+.moderation-icon-button:disabled:hover {
+  background: var(--color-button-secondary-bg);
   color: var(--color-button-text-disabled);
   box-shadow: none;
   cursor: default;
@@ -1027,13 +1023,6 @@
   box-shadow: 0 -4px 12px color-mix(in srgb, var(--color-text-primary) 8%, transparent);
 }
 
-.moderation-apply.forkana-btn-primary:disabled {
-  opacity: 1;
-  color: rgb(255 255 255 / 80%);
-  background: var(--color-primary-unavailable-bg);
-  border-color: var(--color-primary-unavailable-bg);
-}
-
 .moderation-case-cannot-decide {
   padding: 12px 16px;
   border: 1px solid var(--moderation-rule);
@@ -1218,13 +1207,13 @@
 
 .forkana-btn.moderation-danger-button {
   border-color: color-mix(in srgb, var(--color-text-primary) 15%, transparent);
-  background: var(--moderation-danger-emphasis);
+  background: var(--color-danger-emphasis-bg);
   color: var(--color-white);
   box-shadow: 0 1px 3px color-mix(in srgb, var(--color-text-primary) 8%, transparent), 0 1px 0 color-mix(in srgb, var(--color-text-primary) 6%, transparent);
 }
 
 .forkana-btn.moderation-danger-button:hover {
-  background: color-mix(in srgb, var(--moderation-danger-emphasis) 88%, var(--color-black));
+  background: color-mix(in srgb, var(--color-danger-emphasis-bg) 88%, var(--color-black));
   color: var(--color-white);
 }
 
@@ -1412,7 +1401,11 @@
    the table, the decision without its box, menus and dialogs as bottom sheets ──────────── */
 @media (max-width: 767.98px) {
   .page-content.moderation-case .moderation-main {
-    padding: 16px 16px 0;
+    padding: 16px;
+  }
+
+  .page-content.moderation-case .moderation-main:has(.moderation-case-page.has-decision) {
+    padding-bottom: 0;
   }
 
   .moderation-case-page {
@@ -1611,6 +1604,10 @@
     inset: auto 0 0;
     height: auto;
     border-radius: 16px 16px 0 0;
+  }
+
+  .moderation-confirm-dialog .moderation-confirm-footer {
+    padding-bottom: calc(12px + env(safe-area-inset-bottom));
   }
 
   .moderation-dialog-header {

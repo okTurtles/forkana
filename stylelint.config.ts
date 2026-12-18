@@ -7,6 +7,8 @@ const cssVarFiles = [
   fileURLToPath(new URL('web_src/css/themes/theme-gitea-dark.css', import.meta.url)),
   // Forkana's own design tokens (--color-text-primary, …), defined for every theme there
   fileURLToPath(new URL('custom/public/assets/css/colors.custom.css', import.meta.url)),
+  // the moderation workspace's shared rules, tints and shadows (the queue's and the case's)
+  fileURLToPath(new URL('web_src/css/features/moderation.css', import.meta.url)),
 ];
 
 export default {

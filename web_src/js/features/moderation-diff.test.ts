@@ -41,6 +41,9 @@ test('hunkInRange: by the lines as reported', () => {
   expect(hunkInRange(career, 7, 11)).toBe(true);
   expect(hunkInRange(career, 3, 5)).toBe(false);
   expect(hunkInRange(career, 0, 0)).toBe(false);
+  // only context lines in the range: the change (line 9) is outside it
+  expect(hunkInRange(career, 10, 20)).toBe(false);
+  expect(hunkInRange(career, 1, 8)).toBe(false);
   // a hunk that only adds counts where it adds
   expect(hunkInRange({old_start: 8, old_lines: 0, new_start: 9, new_lines: 1, lines: [added(9, 'new')]}, 7, 11)).toBe(true);
 });

@@ -59,14 +59,20 @@ export function unifiedLines(lines: DiffLine[]): DiffLine[] {
   return lines.filter((l) => !isBlank(l.text));
 }
 
-/* Whether a hunk touches the README lines first..last as reported (the reported part, in
-   "Compare full article"): one of its removed or unchanged lines is in the range, or, for a
-   hunk that only adds, the line it adds after is. */
+/* Whether a hunk changes the README lines first..last as reported (the reported part, in
+   "Compare full article"): one of its removed lines is in the range, or a line is added after
+   one that is. Its unchanged context lines don't count: an edit just before or after the
+   part isn't in it. */
 export function hunkInRange(hunk: DiffHunk, first: number, last: number): boolean {
   if (!first || !last) return false;
-  const olds = hunk.lines.filter((l) => l.op !== '+').map((l) => l.old);
-  if (!olds.length) return hunk.old_start >= first && hunk.old_start <= last;
-  return olds.some((n) => n >= first && n <= last);
+  // the old line an added line follows
+  let before = hunk.old_lines ? hunk.old_start - 1 : hunk.old_start;
+  for (const l of hunk.lines) {
+    if (l.op === '-' && l.old >= first && l.old <= last) return true;
+    if (l.op === '+' && before >= first && before <= last) return true;
+    if (l.op !== '+') before = l.old;
+  }
+  return false;
 }
 
 /* Two digits at least, as the side-by-side table numbers lines (02, 03, …). */

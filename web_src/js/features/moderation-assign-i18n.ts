@@ -16,7 +16,6 @@ export const assignMessages = {
   'moderation.assign.now_theirs': '%[1]s is now assigned to %[2]s.',
   'moderation.assign.unassigned_done': '%s is no longer assigned to you. It’s back in the Queue.',
   'moderation.assign.unassigned_theirs': '%s is no longer assigned to anyone. It’s back in the Queue.',
-  'moderation.assign.undo': 'Undo',
   'moderation.assign.failed': 'Something went wrong. Try again.',
 };
 

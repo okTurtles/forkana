@@ -19,6 +19,11 @@ import (
 type CaseLine struct {
 	Number int    `json:"number"`
 	Text   string `json:"text"`
+	// Heading is set on the line a Markdown heading starts on, as the parser reads it (not a
+	// "#" inside a code block or a "#hashtag"), with the heading's text: the case page shows it
+	// in bold without its marks (#543). Only the reported part's lines carry it.
+	Heading     bool   `json:"heading,omitempty"`
+	HeadingText string `json:"heading_text,omitempty"`
 }
 
 // articleLines is a README split into lines, with what the case page needs to find a part of
@@ -142,6 +147,22 @@ func (a *articleLines) without(first, last int) string {
 		return ""
 	}
 	return strings.Join(kept, "\n") + "\n"
+}
+
+// markHeadings marks the lines that start a heading block, with the heading's text.
+func (a *articleLines) markHeadings(lines []CaseLine) []CaseLine {
+	headings := map[int]string{}
+	for _, b := range a.blocks {
+		if b.Kind == "heading" {
+			headings[a.lineOf(b.Start)] = b.Quote
+		}
+	}
+	for i, l := range lines {
+		if text, ok := headings[l.Number]; ok {
+			lines[i].Heading, lines[i].HeadingText = true, text
+		}
+	}
+	return lines
 }
 
 // slice returns the lines first to last, numbered.
