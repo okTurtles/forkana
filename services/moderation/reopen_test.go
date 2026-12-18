@@ -76,6 +76,10 @@ func TestReopenCase(t *testing.T) {
 			})
 		}
 
+		view, err := BuildCaseView(ctx, o, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: c["twin"].ID}), getCase(t, c["twin"].ID))
+		require.NoError(t, err)
+		assert.False(t, view.Decision.CanReopen, "a newer open case has its part and reason")
+
 		_, err = ReopenCase(ctx, &user_model.User{ID: 2, IsActive: true}, c["closed"].ID, "Again.")
 		require.ErrorIs(t, err, util.ErrPermissionDenied, "only moderators")
 		_, err = ReopenCase(ctx, o, 99999, "Again.")
@@ -249,6 +253,14 @@ func TestReopenCase(t *testing.T) {
 		})
 		_, err := ApplyDecision(ctx, m, c["remover"].ID, removeArticle("Removed."))
 		require.NoError(t, err)
+		canReopen := func(t *testing.T, name string) bool {
+			t.Helper()
+			view, err := BuildCaseView(ctx, admin, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: c[name].ID}), getCase(t, c[name].ID))
+			require.NoError(t, err)
+			return view.Decision.CanReopen
+		}
+		assert.False(t, canReopen(t, "done"), "the page offers no reopen it would refuse")
+		assert.True(t, canReopen(t, "remover"))
 		_, err = ReopenCase(ctx, admin, c["done"].ID, "Look again.")
 		require.ErrorIs(t, err, ErrArticleRemoved)
 		assert.True(t, isClosed(t, c["done"].ID))
