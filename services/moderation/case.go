@@ -147,8 +147,9 @@ type CaseDecision struct {
 	// CanWarn: Remove can warn the owner: they are a person, not an organization, and the case
 	// gave no warning in force yet.
 	CanWarn bool
-	// CanReopen: the case is closed, not merged nor closed with its article, and the doer can
-	// act on it.
+	// CanReopen: the case is closed, the doer can act on it, and ReopenCase would take it: not
+	// merged nor closed with its article, no newer open case on its part for its reason, and no
+	// other case removed the article.
 	CanReopen bool
 	Current   *CaseDecisionView
 }
@@ -283,8 +284,13 @@ func caseDecision(ctx context.Context, doer *user_model.User, issue *issues_mode
 	if d.CanDecide {
 		d.Choices = DecisionChoices(doer, c, sourcesRequested(c, audit))
 	}
-	d.CanReopen = issue.IsClosed && row.CanAct && c.MergedIntoIssueID == 0 &&
-		c.Resolution != moderation_model.ResolutionMerged && c.Resolution != moderation_model.ResolutionArticleRemoved
+	if issue.IsClosed && row.CanAct {
+		err := checkReopenable(ctx, c)
+		if err != nil && !errors.Is(err, ErrMerged) && !errors.Is(err, ErrOpenCaseExists) && !errors.Is(err, ErrArticleRemoved) {
+			return d, err
+		}
+		d.CanReopen = err == nil
+	}
 	var commentID int64
 	for _, a := range slices.Backward(audit) {
 		if (a.Action == moderation_model.AuditDecided || a.Action == moderation_model.AuditEscalated) && a.CommentID > 0 {

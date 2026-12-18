@@ -37,6 +37,35 @@ var (
 	ErrBadReason = util.NewInvalidArgumentErrorf("a reopen needs a reason of at most %d characters", moderation_model.MaxAuditSummaryLength)
 )
 
+// checkReopenable checks what the closed case itself allows (ErrMerged, ErrOpenCaseExists,
+// ErrArticleRemoved, in that order), whoever reopens it. The case page's CanReopen asks it too.
+func checkReopenable(ctx context.Context, c *moderation_model.Case) error {
+	if c.MergedIntoIssueID != 0 || c.Resolution == moderation_model.ResolutionMerged || c.Resolution == moderation_model.ResolutionArticleRemoved {
+		return ErrMerged
+	}
+	if c.TargetRepoID == 0 {
+		return nil
+	}
+	open, err := moderation_model.FindOpenCase(ctx, c.TargetRepoID, c.SectionAnchor, c.Reason)
+	if err != nil {
+		return fmt.Errorf("find an open case on the part: %w", err)
+	}
+	if open != nil {
+		return ErrOpenCaseExists
+	}
+	if c.Decision == moderation_model.DecisionRemoved && c.RemoveScope == moderation_model.RemoveArticle {
+		return nil // the case that removed the article
+	}
+	repo, err := repo_model.GetRepositoryByID(ctx, c.TargetRepoID)
+	if err != nil && !repo_model.IsErrRepoNotExist(err) {
+		return fmt.Errorf("get case article: %w", err)
+	}
+	if err == nil && repo.IsModerationTombstone() {
+		return ErrArticleRemoved
+	}
+	return nil
+}
+
 // ReopenCase reopens a closed case so it can be decided again (report review, 1.6; foundations
 // decisions 13). Any moderator who can act on the case can (checkCanAct). The case goes back to
 // the Queue unassigned, and shows Reopened (Case.IsReexamining) with the reason, which is
@@ -80,27 +109,9 @@ func ReopenCase(ctx context.Context, doer *user_model.User, caseIssueID int64, r
 		if !issue.IsClosed {
 			return ErrNotClosed
 		}
-		if c.MergedIntoIssueID != 0 || c.Resolution == moderation_model.ResolutionMerged || c.Resolution == moderation_model.ResolutionArticleRemoved {
-			return ErrMerged
-		}
-		// Under the article's lock, as SubmitReport looks for it.
-		if c.TargetRepoID != 0 {
-			open, err := moderation_model.FindOpenCase(ctx, c.TargetRepoID, c.SectionAnchor, c.Reason)
-			if err != nil {
-				return fmt.Errorf("find an open case on the part: %w", err)
-			}
-			if open != nil {
-				return ErrOpenCaseExists
-			}
-			if c.Decision != moderation_model.DecisionRemoved || c.RemoveScope != moderation_model.RemoveArticle {
-				repo, err := repo_model.GetRepositoryByID(ctx, c.TargetRepoID)
-				if err != nil && !repo_model.IsErrRepoNotExist(err) {
-					return fmt.Errorf("get case article: %w", err)
-				}
-				if err == nil && repo.IsModerationTombstone() {
-					return ErrArticleRemoved
-				}
-			}
+		// Under the article's lock, as SubmitReport looks for an open case.
+		if err := checkReopenable(ctx, c); err != nil {
+			return err
 		}
 		if err := checkCanAct(ctx, doer, c); err != nil {
 			return err
