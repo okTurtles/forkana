@@ -422,6 +422,10 @@ func TestRemoveSection(t *testing.T) {
 		// moderation commit still goes through, and an ordinary edit is still refused.
 		f.reset(t)
 		require.NoError(t, write(t, article.Owner, removeReadme))
+		t.Cleanup(func() {
+			_, err := db.Exec(context.Background(), "DELETE FROM protected_branch WHERE repo_id = ?", article.ID)
+			require.NoError(t, err)
+		})
 		require.NoError(t, git_model.UpdateProtectBranch(ctx, article, &git_model.ProtectedBranch{
 			RepoID: article.ID, RuleName: article.DefaultBranch, RequireSignedCommits: true,
 		}, git_model.WhitelistOptions{}))
@@ -429,6 +433,59 @@ func TestRemoveSection(t *testing.T) {
 		_, err := removeSectionOf(t, m, caseIssue)
 		require.NoError(t, err)
 		assert.NotContains(t, readme(t), "## Career")
-		require.Error(t, write(t, article.Owner, "Edited.\n"), "the owner's edit is still checked")
+		err = write(t, article.Owner, "Edited.\n")
+		assert.True(t, files_service.IsErrUserCannotCommit(err), "the owner's edit is still checked: %v", err)
+	})
+
+	t.Run("AuthorTombstone", func(t *testing.T) {
+		// The author deleted the article (forks keep it a tombstone): nothing to cut.
+		f.reset(t)
+		require.NoError(t, write(t, article.Owner, removeReadme))
+		untombstone(t, 1)
+		_, err := db.Exec(ctx, "UPDATE repository SET is_tombstoned = ?, tombstone_reason = ? WHERE id = 1", true, repo_model.TombstoneByAuthor)
+		require.NoError(t, err)
+		caseIssue := createQueueCases(t, f.casesRepo, []queueCase{{name: "a", repo: 1, section: "user-content-career", reason: spam, created: 3, assignee: m.ID, assigned: 1}})["a"]
+		before := head(t)
+		_, err = removeSectionOf(t, m, caseIssue)
+		require.ErrorIs(t, err, ErrSectionGone)
+		assert.Equal(t, before, head(t))
+		assert.Empty(t, decisionComments(t, caseIssue.ID))
+	})
+
+	t.Run("SupersedesArticleRemoval", func(t *testing.T) {
+		// Remove the article with Warn, reopen, then Remove this section with no action: the
+		// section goes, the article is back and the warning is overturned.
+		f.reset(t)
+		require.NoError(t, write(t, article.Owner, removeReadme))
+		untombstone(t, 1)
+		caseIssue := createQueueCases(t, f.casesRepo, []queueCase{{name: "s", repo: 1, section: "user-content-career", reason: spam, created: 3, assignee: m.ID, assigned: 1}})["s"]
+		_, err := db.Exec(ctx, "UPDATE moderation_case SET target_user_id = 2 WHERE issue_id = ?", caseIssue.ID)
+		require.NoError(t, err)
+		warnings := func(t *testing.T) int64 {
+			t.Helper()
+			n, err := moderation_model.CountActiveWarnings(ctx, 2, timeutil.TimeStampNow())
+			require.NoError(t, err)
+			return n
+		}
+		before := warnings(t)
+		_, err = ApplyDecision(ctx, m, caseIssue.ID, DecisionInput{Decision: moderation_model.DecisionRemoved, OwnerNote: "Removed.", RemoveScope: moderation_model.RemoveArticle, OwnerAction: OwnerActionWarn})
+		require.NoError(t, err)
+		require.True(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1}).IsModerationTombstone())
+		require.Equal(t, before+1, warnings(t))
+		backdateDecision(t, caseIssue.ID)
+		_, err = ReopenCase(ctx, o, caseIssue.ID, "Only the section.")
+		require.NoError(t, err)
+		_, err = AssignToMe(ctx, m, caseIssue.ID)
+		require.NoError(t, err)
+
+		res, err := removeSectionOf(t, m, caseIssue)
+		require.NoError(t, err)
+		assert.NotEmpty(t, res.CommitSHA)
+		assert.NotContains(t, readme(t), "## Career")
+		assert.False(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1}).IsTombstone(), "the tombstone is lifted")
+		assert.Equal(t, before, warnings(t), "the warning is overturned")
+		comments := decisionComments(t, caseIssue.ID)
+		require.Len(t, comments, 2)
+		assert.True(t, comments[0].CommentMetaData.ModerationDecision.Superseded)
 	})
 }
