@@ -116,9 +116,16 @@ func TestRemoveArticle(t *testing.T) {
 		_, err := db.Exec(ctx, "UPDATE repository SET is_tombstoned = ?, tombstone_reason = ? WHERE id = 3", true, repo_model.TombstoneByAuthor)
 		require.NoError(t, err)
 		caseIssue := createQueueCases(t, f.casesRepo, []queueCase{{name: "a", repo: 3, reason: spam, created: 3, assignee: m.ID, assigned: 1}})["a"]
-		_, err = ApplyDecision(ctx, m, caseIssue.ID, removeArticle("Removed."))
+		res, err := ApplyDecision(ctx, m, caseIssue.ID, removeArticle("Removed."))
 		require.NoError(t, err)
-		assert.Equal(t, repo_model.TombstoneByAuthor, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3}).TombstoneReason, "only recorded")
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3})
+		assert.True(t, repo.IsTombstone())
+		assert.Equal(t, repo_model.TombstoneByAuthor, repo.TombstoneReason, "only recorded")
+		assert.Empty(t, res.ClosedCases)
+		assert.True(t, isClosed(t, caseIssue.ID))
+		got := getCase(t, caseIssue.ID)
+		assert.Equal(t, moderation_model.DecisionRemoved, got.Decision)
+		assert.Equal(t, moderation_model.RemoveArticle, got.RemoveScope)
 	})
 
 	t.Run("AfterTheDeadline", func(t *testing.T) {
@@ -162,6 +169,7 @@ func TestRemoveArticle(t *testing.T) {
 		} {
 			t.Run(name, func(t *testing.T) {
 				f.reset(t)
+				untombstone(t, 1) // a wrong success fails here, not in a later subtest
 				spec := tc.spec
 				spec.name, spec.reason, spec.created, spec.assignee, spec.assigned = "x", spam, 3, m.ID, 1
 				switch spec.repo {
@@ -170,6 +178,7 @@ func TestRemoveArticle(t *testing.T) {
 				case -1:
 					spec.repo = 0
 				}
+				// SectionWholeArticle is "": that row keeps it
 				if spec.section == "" && spec.repo != 0 && name != "SectionOfWhole" {
 					spec.section = "career"
 				}

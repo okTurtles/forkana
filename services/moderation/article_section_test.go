@@ -118,18 +118,14 @@ func TestLineDiff(t *testing.T) {
 		before := numbered(10, "1", "2", "3", "4", "5", "6", "7", "8")
 		after := numbered(20, "1", "2", "3", "4", "five", "6", "7", "8")
 		h := lineDiff(before, after, 2)
-		require.Len(t, h, 1)
-		assert.Equal(t, []DiffLine{
+		assert.Equal(t, []DiffHunk{{OldStart: 12, OldLines: 5, NewStart: 22, NewLines: 5, Lines: []DiffLine{
 			{Op: DiffEqual, Old: 12, New: 22, Text: "3"},
 			{Op: DiffEqual, Old: 13, New: 23, Text: "4"},
 			{Op: DiffDelete, Old: 14, Text: "5"},
 			{Op: DiffInsert, New: 24, Text: "five"},
 			{Op: DiffEqual, Old: 15, New: 25, Text: "6"},
 			{Op: DiffEqual, Old: 16, New: 26, Text: "7"},
-		}, h[0].Lines)
-		assert.Equal(t, DiffHunk{OldStart: 12, OldLines: 5, NewStart: 22, NewLines: 5}, DiffHunk{
-			OldStart: h[0].OldStart, OldLines: h[0].OldLines, NewStart: h[0].NewStart, NewLines: h[0].NewLines,
-		})
+		}}}, h)
 	})
 
 	t.Run("SeparateChanges", func(t *testing.T) {
