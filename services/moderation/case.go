@@ -173,9 +173,9 @@ type CaseDecisionView struct {
 }
 
 // BuildCaseView gathers the case page's data for a moderator. It runs the same queries whatever
-// the number of reports or open cases on the article, plus two reads of the README (the
-// reported revision and the current one) and, for a case opened by a whole-article report, one
-// git rev-list.
+// the number of reports or open cases on the article, plus at most two reads of the README (the
+// reported revision and the current one, one when they are the same) and, for a case opened by a
+// whole-article report, one git rev-list.
 func BuildCaseView(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, c *moderation_model.Case) (*CaseView, error) {
 	view := &CaseView{OpenedUnix: issue.CreatedUnix, IsClosed: issue.IsClosed}
 	if err := caseRowAndSwitcher(ctx, doer, issue, c, view); err != nil {
@@ -598,15 +598,21 @@ func fillCaseSection(ctx context.Context, c *moderation_model.Case, repo *repo_m
 	if err != nil {
 		return err
 	}
-	reportedRaw, reportedOK, err := readArticleRevision(gitRepo, sha)
-	if err != nil {
-		return err
+	// nothing changed since the report (a fresh case): the same README, read and parsed once
+	reportedRaw, reportedOK := headRaw, headOK
+	if sha != head.ID.String() {
+		if reportedRaw, reportedOK, err = readArticleRevision(gitRepo, sha); err != nil {
+			return err
+		}
 	}
-	var headLines *articleLines
+	var headLines, reportedLines *articleLines
 	if headOK {
 		headBlocks := markdown.SourceBlocks(ctx, headRaw)
 		headLines = newArticleLines(headRaw, headBlocks)
 		view.Parts = ArticleParts(headBlocks)
+		if sha == head.ID.String() {
+			reportedLines = headLines
+		}
 	}
 	if !reportedOK {
 		view.ReportedMissing = true
@@ -614,20 +620,23 @@ func fillCaseSection(ctx context.Context, c *moderation_model.Case, repo *repo_m
 	}
 
 	section := &CaseSection{Part: view.Row.Part, CommitSHA: sha, HeadSHA: head.ID.String()}
-	before, inReported := newArticleLines(reportedRaw, markdown.SourceBlocks(ctx, reportedRaw)).part(c.SectionAnchor)
+	if reportedLines == nil {
+		reportedLines = newArticleLines(reportedRaw, markdown.SourceBlocks(ctx, reportedRaw))
+	}
+	before, inReported := reportedLines.part(c.SectionAnchor)
 	section.NotInReported = !inReported
 	section.Lines = before
 	if section.Lines == nil {
 		section.Lines = []CaseLine{}
 	}
-	var after []CaseLine
-	inHead := false
-	if headLines != nil {
-		after, inHead = headLines.part(c.SectionAnchor)
+	view.Section = section
+	if headLines == nil {
+		// the README now can't be read (too large): neither gone nor changed, as far as we know
+		return nil
 	}
+	after, inHead := headLines.part(c.SectionAnchor)
 	section.SectionGone = !inHead
 	section.Changes = lineDiff(before, after, diffContext)
 	section.Unchanged = inReported && inHead && len(section.Changes) == 0
-	view.Section = section
 	return nil
 }
