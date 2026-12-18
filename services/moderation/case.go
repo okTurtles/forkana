@@ -144,7 +144,10 @@ type CaseDecision struct {
 	// CanRemoveSection: Remove can take the scope "section": the case's part is a section or
 	// the introduction, and it is in the article now. The whole article can always be removed.
 	CanRemoveSection bool
-	Current          *CaseDecisionView
+	// CanWarn: Remove can warn the owner: they are a person, not an organization, and the case
+	// gave no warning in force yet.
+	CanWarn bool
+	Current *CaseDecisionView
 }
 
 // DecisionPassage is a reported passage Request sources can flag. The quote is plain text.
@@ -215,8 +218,26 @@ func BuildCaseView(ctx context.Context, doer *user_model.User, issue *issues_mod
 		view.Decision.CanRemoveSection = slices.Contains(view.Decision.Choices, moderation_model.DecisionRemoved) &&
 			c.SectionAnchor != moderation_model.SectionWholeArticle &&
 			slices.ContainsFunc(view.Parts, func(p ArticlePart) bool { return p.ID == c.SectionAnchor })
+		if slices.Contains(view.Decision.Choices, moderation_model.DecisionRemoved) {
+			if view.Decision.CanWarn, err = canWarn(ctx, c); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return view, nil
+}
+
+// canWarn reports whether a decision on the case can warn its owner (decisionRun.checkWarn).
+func canWarn(ctx context.Context, c *moderation_model.Case) (bool, error) {
+	owner, err := caseOwnerUser(ctx, c)
+	if err != nil || owner == nil || owner.IsOrganization() {
+		return false, err
+	}
+	has, err := moderation_model.HasActiveWarningForCase(ctx, owner.ID, c.IssueID, timeutil.TimeStampNow())
+	if err != nil {
+		return false, fmt.Errorf("check earlier warning: %w", err)
+	}
+	return !has, nil
 }
 
 // casePassages lists the case's reported passages, reports on hold left out, in article order.

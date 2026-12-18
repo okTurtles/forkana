@@ -43,6 +43,7 @@ const (
 	codeBadOwnerAction       = "bad_owner_action"
 	// the decision's state refusals (409)
 	codeAlreadyRequested = "already_requested"
+	codeAlreadyWarned    = "already_warned"
 	codeSectionGone      = "section_gone"
 	codeStale            = "stale"
 )
@@ -65,6 +66,7 @@ var refusals = []struct {
 	{moderation_service.ErrTargetOwnCase, codeTargetOwnCase},
 	{moderation_service.ErrTargetNotAdmin, codeTargetNotAdmin},
 	{moderation_service.ErrAlreadyRequested, codeAlreadyRequested},
+	{moderation_service.ErrAlreadyWarned, codeAlreadyWarned},
 	{moderation_service.ErrSectionGone, codeSectionGone},
 	{moderation_service.ErrStale, codeStale},
 }

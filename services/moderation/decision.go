@@ -146,7 +146,9 @@ func DecisionChoices(doer *user_model.User, c *moderation_model.Case) []string {
 //     source the flagged passages by the deadline, and restarts its assignment timer. The
 //     verdicts stay pending, and nothing is removed when the deadline passes. The case's next
 //     decision gives the verdicts: Resolved ends it as sources-added.
-//   - Remove upholds the reports, as Resolved does, and removes the case's part or the whole
+//   - Remove upholds the reports, as Resolved does, and can warn the owner (Warn: a warning
+//     sanction and its warned audit entry; not on an organization's article until Story 3
+//     says who is warned). It removes the case's part or the whole
 //     article. This section is a commit by the moderation organization that deletes the part
 //     (removeSection), made before the transaction; the whole article becomes a moderation
 //     tombstone, and the article's other open cases close with it (article-removed). After a
@@ -162,7 +164,7 @@ func DecisionChoices(doer *user_model.User, c *moderation_model.Case) []string {
 // (checkCanAct). Refusals come in this order: ErrCaseClosed, ErrCannotAct, ErrNotYours, then
 // the fields (ErrBadDecision, ErrOwnerNoteRequired, ErrReporterNoteRequired, ErrNoteTooLong,
 // ErrBadScope, ErrBadOwnerAction, ErrBadDeadline, ErrBadPassages), then ErrAlreadyRequested,
-// ErrSectionGone and ErrStale.
+// ErrAlreadyWarned, ErrSectionGone and ErrStale.
 // Everything is written in one transaction, under the article's lock then the case's: a refused
 // decision writes nothing. Remove this section is the exception: its commit is made first,
 // after the same checks under the article's lock, and stays if the transaction then fails
@@ -338,8 +340,8 @@ func validateDecision(doer *user_model.User, in DecisionInput) error {
 	if in.RemoveScope != moderation_model.RemoveSection && in.RemoveScope != moderation_model.RemoveArticle {
 		return ErrBadScope
 	}
-	if in.OwnerAction != OwnerActionNone {
-		return ErrBadOwnerAction
+	if in.OwnerAction != OwnerActionNone && in.OwnerAction != OwnerActionWarn {
+		return ErrBadOwnerAction // suspend and ban come with Story 3
 	}
 	return nil
 }
@@ -368,6 +370,9 @@ func (d *decisionRun) checkCaseFields(ctx context.Context) error {
 		if d.in.RemoveScope == moderation_model.RemoveSection && d.c.SectionAnchor == moderation_model.SectionWholeArticle {
 			return ErrBadScope
 		}
+		if d.in.OwnerAction == OwnerActionWarn {
+			return d.checkWarn(ctx)
+		}
 		return nil
 	}
 	if d.in.Decision != moderation_model.DecisionSourcesRequested {
@@ -386,6 +391,42 @@ func (d *decisionRun) checkCaseFields(ctx context.Context) error {
 	}
 	d.deadline, d.blocks = deadline, blocks
 	return nil
+}
+
+// checkWarn checks that Warn can apply: the case's owner is a person (who an organization's
+// warning goes to is Story 3's), and the case gave no warning in force yet (ErrAlreadyWarned,
+// after the fields).
+func (d *decisionRun) checkWarn(ctx context.Context) error {
+	owner, err := caseOwnerUser(ctx, d.c)
+	if err != nil {
+		return err
+	}
+	if owner == nil || owner.IsOrganization() {
+		return ErrBadOwnerAction
+	}
+	has, err := moderation_model.HasActiveWarningForCase(ctx, owner.ID, d.c.IssueID, d.now)
+	if err != nil {
+		return fmt.Errorf("check earlier warning: %w", err)
+	}
+	if has {
+		return ErrAlreadyWarned
+	}
+	return nil
+}
+
+// caseOwnerUser returns who a case's warning would go to: the article's owner, or the user a
+// user case is about. nil when the account is gone.
+func caseOwnerUser(ctx context.Context, c *moderation_model.Case) (*user_model.User, error) {
+	if c.TargetUserID == 0 {
+		return nil, nil
+	}
+	u, err := user_model.GetUserByID(ctx, c.TargetUserID)
+	if user_model.IsErrUserNotExist(err) {
+		return nil, nil
+	} else if err != nil {
+		return nil, fmt.Errorf("get the case's owner: %w", err)
+	}
+	return u, nil
 }
 
 // endOfDay returns the last second of t's day, in t's location.
@@ -491,6 +532,12 @@ func (d *decisionRun) closeCase(ctx context.Context) (*DecisionResult, error) {
 	}
 	if err := d.detachUndecidedReports(ctx); err != nil {
 		return nil, err
+	}
+	// Warn, under Remove: the case's lock keeps a second warning from it out.
+	if d.in.Decision == moderation_model.DecisionRemoved && d.in.OwnerAction == OwnerActionWarn {
+		if _, err := issueWarningInTx(ctx, d.doer, c, 0, d.now.AsTime()); err != nil {
+			return nil, err
+		}
 	}
 
 	meta := &issues_model.ModerationDecisionMeta{Decision: d.in.Decision, ReporterNote: d.in.ReporterNote}
