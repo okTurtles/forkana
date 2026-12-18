@@ -39,6 +39,7 @@ var (
 	ErrTargetAtLimit  = errors.New("the moderator already holds as many cases as they can")
 	ErrTargetOwnCase  = errors.New("the case is about the moderator's article or them, or they reported it")
 	ErrTargetNotAdmin = errors.New("the case is escalated: only a site admin can hold it")
+	ErrTargetHolds    = errors.New("the moderator already holds the case")
 )
 
 // maxTakeRounds bounds how many times Take next asks the queue for more cases when others take
@@ -414,7 +415,10 @@ func AssignTo(ctx context.Context, doer *user_model.User, caseIssueID, assigneeI
 		}
 		if target != nil {
 			if slices.ContainsFunc(previous, func(u *user_model.User) bool { return u.ID == target.ID }) {
-				return ErrAlreadyAssigned
+				if toSelf {
+					return ErrAlreadyAssigned // Assign to me's error
+				}
+				return ErrTargetHolds
 			}
 			if err := checkHolder(ctx, doer, target, c, target.IsAdmin); err != nil {
 				return err

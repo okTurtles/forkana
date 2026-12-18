@@ -33,6 +33,7 @@ const (
 	codeTargetAtLimit   = "target_at_limit"
 	codeTargetOwnCase   = "target_own_case"
 	codeTargetNotAdmin  = "target_not_admin"
+	codeTargetHolds     = "target_holds"
 	// a decision's fields (422)
 	codeBadDecision          = "bad_decision"
 	codeOwnerNoteRequired    = "owner_note_required"
@@ -72,6 +73,7 @@ var refusals = []struct {
 	{moderation_service.ErrTargetAtLimit, codeTargetAtLimit},
 	{moderation_service.ErrTargetOwnCase, codeTargetOwnCase},
 	{moderation_service.ErrTargetNotAdmin, codeTargetNotAdmin},
+	{moderation_service.ErrTargetHolds, codeTargetHolds},
 	{moderation_service.ErrAlreadyRequested, codeAlreadyRequested},
 	{moderation_service.ErrAlreadyWarned, codeAlreadyWarned},
 	{moderation_service.ErrSectionGone, codeSectionGone},
@@ -134,7 +136,8 @@ type AssignResponse struct {
 
 // answerError answers an error of the moderation actions (take, assign, unassign, Assign to…,
 // Change part): a refusal is a 409 with its code, a field the service found invalid is a 422
-// with invalidCode, a missing case is a 404, anything else a server error.
+// with invalidCode (none when invalidCode is ""), a missing case is a 404, anything else a
+// server error.
 func answerError(ctx *context.Context, name string, err error, invalidCode string) {
 	if code := refusalCode(err); code != "" {
 		refuse(ctx, http.StatusConflict, code)
@@ -150,7 +153,8 @@ func answerError(ctx *context.Context, name string, err error, invalidCode strin
 		refuse(ctx, http.StatusUnprocessableEntity, codeNotModerator)
 		return
 	}
-	if errors.Is(err, util.ErrInvalidArgument) {
+	// no invalidCode: the action has no field the service checks
+	if invalidCode != "" && errors.Is(err, util.ErrInvalidArgument) {
 		refuse(ctx, http.StatusUnprocessableEntity, invalidCode)
 		return
 	}
@@ -254,12 +258,12 @@ func AssignTo(ctx *context.Context) {
 	}
 	issue, _, err := caseIssueByIndex(ctx, ctx.PathParamInt64("index"))
 	if err != nil {
-		answerError(ctx, "caseIssueByIndex", err, codeNotModerator)
+		answerError(ctx, "caseIssueByIndex", err, "")
 		return
 	}
 	result, err := moderation_service.AssignTo(ctx, ctx.Doer, issue.ID, assigneeID)
 	if err != nil {
-		answerError(ctx, "AssignTo", err, codeNotModerator)
+		answerError(ctx, "AssignTo", err, "")
 		return
 	}
 	ctx.JSON(http.StatusOK, AssignToResponse{
