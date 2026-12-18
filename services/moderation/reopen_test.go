@@ -131,7 +131,7 @@ func TestReopenCase(t *testing.T) {
 		})
 		require.NoError(t, err)
 		assert.True(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 4}).IsModerationTombstone())
-		removed, err := moderation_model.HasPriorRemoval(ctx, 4)
+		removed, err := moderation_model.HasPriorRemoval(ctx, 4, 0)
 		require.NoError(t, err)
 		assert.True(t, removed)
 		view, err := BuildCaseView(ctx, admin, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: caseIssue.ID}), getCase(t, caseIssue.ID))
@@ -169,7 +169,7 @@ func TestReopenCase(t *testing.T) {
 		violations, err := moderation_model.CountUpheldViolations(ctx, 5)
 		require.NoError(t, err)
 		assert.Equal(t, violationsBefore, violations)
-		removed, err = moderation_model.HasPriorRemoval(ctx, 4)
+		removed, err = moderation_model.HasPriorRemoval(ctx, 4, 0)
 		require.NoError(t, err)
 		assert.False(t, removed)
 
