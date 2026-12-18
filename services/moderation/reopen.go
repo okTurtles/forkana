@@ -13,6 +13,7 @@ import (
 
 	issues_model "code.gitea.io/gitea/models/issues"
 	moderation_model "code.gitea.io/gitea/models/moderation"
+	repo_model "code.gitea.io/gitea/models/repo"
 	user_model "code.gitea.io/gitea/models/user"
 	"code.gitea.io/gitea/modules/globallock"
 	issue_indexer "code.gitea.io/gitea/modules/indexer/issues"
@@ -29,6 +30,9 @@ var (
 	// ErrOpenCaseExists: a newer open case has the case's part and reason, and the reports go
 	// there. One open case per part and reason.
 	ErrOpenCaseExists = errors.New("another open case has the case's part and reason")
+	// ErrArticleRemoved: another case removed the whole article. Only the case that removed it
+	// can reopen: a decision here would reverse or edit a removal it didn't make.
+	ErrArticleRemoved = errors.New("another case removed the article")
 	// ErrBadReason: the reason is missing or longer than MaxAuditSummaryLength. A 422.
 	ErrBadReason = util.NewInvalidArgumentErrorf("a reopen needs a reason of at most %d characters", moderation_model.MaxAuditSummaryLength)
 )
@@ -40,8 +44,8 @@ var (
 // decision, its verdicts and the reason issues stay as they are until the new decision, which
 // supersedes them.
 //
-// Refusals come in this order: ErrNotClosed, ErrMerged, ErrOpenCaseExists, ErrCannotAct,
-// ErrBadReason. It runs
+// Refusals come in this order: ErrNotClosed, ErrMerged, ErrOpenCaseExists, ErrArticleRemoved,
+// ErrCannotAct, ErrBadReason. It runs
 // under the article's lock then the case's, in one transaction, and notifies nobody.
 func ReopenCase(ctx context.Context, doer *user_model.User, caseIssueID int64, reason string) (*issues_model.Issue, error) {
 	if err := requireModerator(ctx, doer); err != nil {
@@ -87,6 +91,15 @@ func ReopenCase(ctx context.Context, doer *user_model.User, caseIssueID int64, r
 			}
 			if open != nil {
 				return ErrOpenCaseExists
+			}
+			if c.Decision != moderation_model.DecisionRemoved || c.RemoveScope != moderation_model.RemoveArticle {
+				repo, err := repo_model.GetRepositoryByID(ctx, c.TargetRepoID)
+				if err != nil && !repo_model.IsErrRepoNotExist(err) {
+					return fmt.Errorf("get case article: %w", err)
+				}
+				if err == nil && repo.IsModerationTombstone() {
+					return ErrArticleRemoved
+				}
 			}
 		}
 		if err := checkCanAct(ctx, doer, c); err != nil {
