@@ -13,6 +13,7 @@ import (
 	moderation_model "code.gitea.io/gitea/models/moderation"
 	"code.gitea.io/gitea/models/unittest"
 	user_model "code.gitea.io/gitea/models/user"
+	"code.gitea.io/gitea/modules/util"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -104,7 +105,7 @@ func TestAssignTo(t *testing.T) {
 		_, err = AssignTo(ctx, m, c["free"].ID, 99999)
 		assert.ErrorIs(t, err, ErrNotModerator)
 		_, err = AssignTo(ctx, m, c["held"].ID, o.ID)
-		assert.ErrorIs(t, err, ErrAlreadyAssigned)
+		assert.ErrorIs(t, err, ErrTargetHolds)
 		_, err = AssignTo(ctx, m, c["esc"].ID, o.ID)
 		assert.ErrorIs(t, err, ErrCannotAct, "only a site admin moves an escalated case")
 		_, err = AssignTo(ctx, admin, c["esc"].ID, o.ID)
@@ -116,7 +117,7 @@ func TestAssignTo(t *testing.T) {
 		_, err = AssignTo(ctx, m, c["closed"].ID, o.ID)
 		assert.ErrorIs(t, err, ErrCaseClosed)
 		_, err = AssignTo(ctx, &user_model.User{ID: 2, IsActive: true}, c["free"].ID, o.ID)
-		assert.Error(t, err, "only moderators")
+		assert.ErrorIs(t, err, util.ErrPermissionDenied, "only moderators")
 
 		res, err := AssignTo(ctx, admin, c["esc"].ID, admin.ID)
 		require.NoError(t, err)
