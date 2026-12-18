@@ -15,6 +15,7 @@ import (
 	repo_model "code.gitea.io/gitea/models/repo"
 	"code.gitea.io/gitea/models/unittest"
 	user_model "code.gitea.io/gitea/models/user"
+	"code.gitea.io/gitea/modules/gitrepo"
 	"code.gitea.io/gitea/modules/setting"
 	"code.gitea.io/gitea/modules/test"
 	moderation_service "code.gitea.io/gitea/services/moderation"
@@ -166,6 +167,63 @@ func TestModerationDecision(t *testing.T) {
 
 		answer = post(t, adminSession, resolved, http.StatusConflict)
 		assert.Equal(t, "closed", answer.Code)
+	})
+
+	t.Run("RemoveSection", func(t *testing.T) {
+		ctx := t.Context()
+		sha, parts, err := moderation_service.ArticleFormParts(ctx, article, "")
+		require.NoError(t, err)
+		var section moderation_service.ArticlePart
+		for _, p := range parts {
+			if p.Kind == moderation_service.PartSection {
+				section = p
+				break
+			}
+		}
+		require.NotEmpty(t, section.ID, "repository 1's README has a heading")
+		_, err = moderation_service.SubmitReport(ctx, moderation_service.ReportInput{
+			Reporter: reader, Repo: article, ClientToken: uuid.NewString(),
+			Anchor: moderation_model.AnchorSection, CommitSHA: sha, Section: section.ID,
+			Reasons: []moderation_service.ReasonInput{{Reason: moderation_model.ReasonOffTopicOrSpam, Explanation: "Off topic."}},
+		})
+		require.NoError(t, err)
+		sc, err := moderation_model.FindOpenCase(ctx, article.ID, section.ID, moderation_model.ReasonOffTopicOrSpam)
+		require.NoError(t, err)
+		require.NotNil(t, sc)
+		sectionIssue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: sc.IssueID})
+		adminSession.MakeRequest(t, NewRequestWithValues(t, "POST", fmt.Sprintf("/-/moderation/cases/%d/assign", sectionIssue.Index),
+			map[string]string{"_csrf": GetUserCSRFToken(t, adminSession)}), http.StatusOK)
+		removeURL := fmt.Sprintf("/-/moderation/cases/%d/decide", sectionIssue.Index)
+		decide := func(t *testing.T, fields map[string]string, status int) *decideAnswer {
+			t.Helper()
+			values := map[string]string{"_csrf": GetUserCSRFToken(t, adminSession), "decision": "removed", "owner_note": "Off topic."}
+			maps.Copy(values, fields)
+			answer := new(decideAnswer)
+			DecodeJSON(t, adminSession.MakeRequest(t, NewRequestWithValues(t, "POST", removeURL, values), status), answer)
+			return answer
+		}
+
+		answer := decide(t, nil, http.StatusUnprocessableEntity)
+		assert.Equal(t, "bad_scope", answer.Code)
+		answer = decide(t, map[string]string{"remove_scope": "section", "owner_action": "suspend"}, http.StatusUnprocessableEntity)
+		assert.Equal(t, "bad_owner_action", answer.Code)
+		gitRepo, err := gitrepo.OpenRepository(ctx, article)
+		require.NoError(t, err)
+		defer gitRepo.Close()
+		before, err := gitRepo.GetBranchCommitID(article.DefaultBranch)
+		require.NoError(t, err)
+		assert.Equal(t, sha, before, "a refused decision makes no commit")
+
+		answer = decide(t, map[string]string{"remove_scope": "section"}, http.StatusOK)
+		assert.True(t, answer.Closed)
+		after, err := gitRepo.GetBranchCommitID(article.DefaultBranch)
+		require.NoError(t, err)
+		assert.NotEqual(t, before, after, "the section was removed by a commit")
+		_, parts, err = moderation_service.ArticleFormParts(ctx, article, "")
+		require.NoError(t, err)
+		for _, p := range parts {
+			assert.NotEqual(t, section.ID, p.ID, "the section is gone")
+		}
 	})
 }
 

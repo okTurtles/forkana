@@ -39,8 +39,12 @@ const (
 	codeNoteTooLong          = "note_too_long"
 	codeBadDeadline          = "bad_deadline"
 	codeBadPassages          = "bad_passages"
+	codeBadScope             = "bad_scope"
+	codeBadOwnerAction       = "bad_owner_action"
 	// the decision's state refusals (409)
 	codeAlreadyRequested = "already_requested"
+	codeSectionGone      = "section_gone"
+	codeStale            = "stale"
 )
 
 // refusals maps the service's errors to their code. They are all 409: the case's or the
@@ -61,6 +65,8 @@ var refusals = []struct {
 	{moderation_service.ErrTargetOwnCase, codeTargetOwnCase},
 	{moderation_service.ErrTargetNotAdmin, codeTargetNotAdmin},
 	{moderation_service.ErrAlreadyRequested, codeAlreadyRequested},
+	{moderation_service.ErrSectionGone, codeSectionGone},
+	{moderation_service.ErrStale, codeStale},
 }
 
 // refusalCode returns the code of a refusal, or "" for any other error.

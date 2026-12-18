@@ -116,6 +116,25 @@ func (a *articleLines) part(section string) (lines []CaseLine, ok bool) {
 	return a.slice(first, last), true
 }
 
+// without returns the README without its lines first to last (numbered from 1), with a final
+// newline. A blank line left on both sides of the cut becomes one.
+func (a *articleLines) without(first, last int) string {
+	kept := make([]string, 0, len(a.lines))
+	kept = append(kept, a.lines[:first-1]...)
+	rest := a.lines[last:]
+	if len(kept) > 0 && len(rest) > 0 && strings.TrimSpace(kept[len(kept)-1]) == "" && strings.TrimSpace(rest[0]) == "" {
+		rest = rest[1:]
+	}
+	kept = append(kept, rest...)
+	for len(kept) > 0 && strings.TrimSpace(kept[len(kept)-1]) == "" {
+		kept = kept[:len(kept)-1]
+	}
+	if len(kept) == 0 {
+		return ""
+	}
+	return strings.Join(kept, "\n") + "\n"
+}
+
 // slice returns the lines first to last, numbered.
 func (a *articleLines) slice(first, last int) []CaseLine {
 	if first > last {

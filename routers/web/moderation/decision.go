@@ -24,6 +24,8 @@ var decisionFieldRefusals = []struct {
 	{moderation_service.ErrNoteTooLong, codeNoteTooLong},
 	{moderation_service.ErrBadDeadline, codeBadDeadline},
 	{moderation_service.ErrBadPassages, codeBadPassages},
+	{moderation_service.ErrBadScope, codeBadScope},
+	{moderation_service.ErrBadOwnerAction, codeBadOwnerAction},
 }
 
 // DecideResponse is the decision's answer: the case, whether the decision closed it, the other
@@ -38,13 +40,16 @@ type DecideResponse struct {
 
 // Decide applies a decision to a case (POST /-/moderation/cases/{index}/decide, fields
 // decision, owner_note, reporter_note, admin_note; for Request sources, passages (repeated
-// submission ids) and deadline (YYYY-MM-DD, empty for the default)).
+// submission ids) and deadline (YYYY-MM-DD, empty for the default); for Remove, remove_scope
+// (section or article) and owner_action (none, the default, or warn)).
 func Decide(ctx *context.Context) {
 	in := moderation_service.DecisionInput{
 		Decision:     ctx.FormString("decision"),
 		OwnerNote:    ctx.FormString("owner_note"),
 		ReporterNote: ctx.FormString("reporter_note"),
 		AdminNote:    ctx.FormString("admin_note"),
+		RemoveScope:  ctx.FormString("remove_scope"),
+		OwnerAction:  ctx.FormString("owner_action"),
 	}
 	// A passage that isn't a number is a malformed request, not a refused decision.
 	for _, p := range ctx.Req.Form["passages"] {

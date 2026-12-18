@@ -9,18 +9,22 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	issues_model "code.gitea.io/gitea/models/issues"
 	moderation_model "code.gitea.io/gitea/models/moderation"
+	repo_model "code.gitea.io/gitea/models/repo"
 	user_model "code.gitea.io/gitea/models/user"
 	"code.gitea.io/gitea/modules/globallock"
 	issue_indexer "code.gitea.io/gitea/modules/indexer/issues"
+	"code.gitea.io/gitea/modules/log"
 	"code.gitea.io/gitea/modules/setting"
 	"code.gitea.io/gitea/modules/timeutil"
 	"code.gitea.io/gitea/modules/util"
+	repo_service "code.gitea.io/gitea/services/repository"
 )
 
 // MaxNoteLength is the most characters a decision's note can have.
@@ -46,6 +50,15 @@ var (
 	ErrNoteTooLong          = util.NewInvalidArgumentErrorf("a note is longer than %d characters", MaxNoteLength)
 	ErrBadPassages          = util.NewInvalidArgumentErrorf("the passages aren't reported passages of this case")
 	ErrBadDeadline          = util.NewInvalidArgumentErrorf("the deadline must be after today and at most %d days away", MaxDeadlineDays)
+	ErrBadScope             = util.NewInvalidArgumentErrorf("Remove needs a scope this case can take: section or article")
+	ErrBadOwnerAction       = util.NewInvalidArgumentErrorf("the action on the owner can't be applied")
+)
+
+// The action on the owner under Remove (DecisionInput.OwnerAction). Suspend and ban come with
+// Story 3.
+const (
+	OwnerActionNone = "none"
+	OwnerActionWarn = "warn"
 )
 
 // ErrAlreadyRequested refuses Request sources on a case whose sources were already requested.
@@ -70,6 +83,12 @@ type DecisionInput struct {
 	// Deadline is Request sources' deadline, the end of a day (routers/common's
 	// ParseDeadlineDateToEndOfDay); 0 means DefaultDeadlineDays from today.
 	Deadline timeutil.TimeStamp
+	// RemoveScope is what Remove removes: moderation_model.RemoveSection (the case's part, by a
+	// commit) or RemoveArticle (the whole article, a tombstone). Required for Remove.
+	RemoveScope string
+	// OwnerAction is the action on the owner under Remove: OwnerActionNone ("" too) or
+	// OwnerActionWarn. Only Remove takes one.
+	OwnerAction string
 }
 
 // DecisionResult is what ApplyDecision did.
@@ -79,19 +98,23 @@ type DecisionResult struct {
 	Closed bool // the decision closed the case
 	// ClosedCases are the other cases the decision closed (a whole-article removal).
 	ClosedCases []CaseRef
+	// CommitSHA is the commit that removed the section (Remove this section).
+	CommitSHA string
 	// ReportIssueIDs are the reason issues the decision gave a verdict to: the reporters told of
 	// the outcome, once they are told.
 	ReportIssueIDs []int64
 	Mine           int // the doer's open cases after the decision
 	RoomLeft       int // cases the doer can still take
+	// reindex are the issues closed with the article, and their reason issues
+	reindex []int64
 }
 
-// decisionsNow are the decisions ApplyDecision applies, in the decision box's order. Remove
-// isn't applied yet.
+// decisionsNow are the decisions ApplyDecision applies, in the decision box's order.
 var decisionsNow = []string{
 	moderation_model.DecisionDismissed,
 	moderation_model.DecisionResolved,
 	moderation_model.DecisionSourcesRequested,
+	moderation_model.DecisionRemoved,
 	moderation_model.DecisionEscalated,
 }
 
@@ -104,13 +127,13 @@ func decisionsFor(doer *user_model.User) []string {
 }
 
 // DecisionChoices returns the decisions the doer can apply to the case now: the decision box's
-// choices. A site admin can't escalate, and sources can be requested only once.
+// choices. A site admin can't escalate, sources can be requested only once, and only a case
+// about an article can remove something.
 func DecisionChoices(doer *user_model.User, c *moderation_model.Case) []string {
-	choices := decisionsFor(doer)
-	if c.Decision == moderation_model.DecisionSourcesRequested {
-		choices = slices.DeleteFunc(choices, func(d string) bool { return d == moderation_model.DecisionSourcesRequested })
-	}
-	return choices
+	return slices.DeleteFunc(decisionsFor(doer), func(d string) bool {
+		return (d == moderation_model.DecisionSourcesRequested && c.Decision == moderation_model.DecisionSourcesRequested) ||
+			(d == moderation_model.DecisionRemoved && c.TargetRepoID == 0)
+	})
 }
 
 // ApplyDecision applies a moderator's decision to a case (report review, 1.6; foundations
@@ -123,6 +146,11 @@ func DecisionChoices(doer *user_model.User, c *moderation_model.Case) []string {
 //     source the flagged passages by the deadline, and restarts its assignment timer. The
 //     verdicts stay pending, and nothing is removed when the deadline passes. The case's next
 //     decision gives the verdicts: Resolved ends it as sources-added.
+//   - Remove upholds the reports, as Resolved does, and removes the case's part or the whole
+//     article. This section is a commit by the moderation organization that deletes the part
+//     (removeSection), made before the transaction; the whole article becomes a moderation
+//     tombstone, and the article's other open cases close with it (article-removed). After a
+//     Request sources whose deadline passed, the case ends as removed-after-deadline.
 //   - Escalate leaves the case open and with its moderator, waiting for a site admin
 //     (status/needs-admin), and restarts its assignment timer. The verdicts stay pending.
 //   - A site admin decides an escalated case without holding it (Admin decided): the decision
@@ -133,10 +161,13 @@ func DecisionChoices(doer *user_model.User, c *moderation_model.Case) []string {
 // The doer holds the case, or is a site admin deciding an escalated case, and can act on it
 // (checkCanAct). Refusals come in this order: ErrCaseClosed, ErrCannotAct, ErrNotYours, then
 // the fields (ErrBadDecision, ErrOwnerNoteRequired, ErrReporterNoteRequired, ErrNoteTooLong,
-// ErrBadDeadline, ErrBadPassages), then ErrAlreadyRequested.
+// ErrBadScope, ErrBadOwnerAction, ErrBadDeadline, ErrBadPassages), then ErrAlreadyRequested,
+// ErrSectionGone and ErrStale.
 // Everything is written in one transaction, under the article's lock then the case's: a refused
-// decision writes nothing. Nothing is notified: the cases repository is unwatched, and
-// telling the reporters and the owner isn't built yet.
+// decision writes nothing. Remove this section is the exception: its commit is made first,
+// after the same checks under the article's lock, and stays if the transaction then fails
+// (logged). Nothing is notified: the cases repository is unwatched, and telling the reporters
+// and the owner isn't built yet.
 func ApplyDecision(ctx context.Context, doer *user_model.User, caseIssueID int64, in DecisionInput) (*DecisionResult, error) {
 	if err := requireModerator(ctx, doer); err != nil {
 		return nil, err
@@ -144,6 +175,11 @@ func ApplyDecision(ctx context.Context, doer *user_model.User, caseIssueID int64
 	in.OwnerNote = strings.TrimSpace(in.OwnerNote)
 	in.ReporterNote = strings.TrimSpace(in.ReporterNote)
 	in.AdminNote = strings.TrimSpace(in.AdminNote)
+	in.RemoveScope = strings.TrimSpace(in.RemoveScope)
+	in.OwnerAction = strings.TrimSpace(in.OwnerAction)
+	if in.Decision == moderation_model.DecisionRemoved && in.OwnerAction == "" {
+		in.OwnerAction = OwnerActionNone
+	}
 
 	c, err := moderation_model.GetCase(ctx, caseIssueID)
 	if err != nil {
@@ -162,23 +198,28 @@ func ApplyDecision(ctx context.Context, doer *user_model.User, caseIssueID int64
 		defer release()
 	}
 
+	// Remove this section: the commit, before the transaction. The decision's checks run first,
+	// under the article's lock, so a refused decision leaves no commit behind; the transaction
+	// checks them again.
+	var commitSHA string
+	if in.Decision == moderation_model.DecisionRemoved && in.RemoveScope == moderation_model.RemoveSection {
+		d, err := prepareDecision(ctx, doer, caseIssueID, in)
+		if err != nil {
+			return nil, err
+		}
+		if commitSHA, err = removeSection(ctx, d.c); err != nil {
+			return nil, err
+		}
+	}
+
 	var result *DecisionResult
 	err = inCaseLock(ctx, caseIssueID, func(ctx context.Context) error {
 		result = nil
-		issue, c, err := getCaseIssue(ctx, caseIssueID) // again, under the locks
+		d, err := prepareDecision(ctx, doer, caseIssueID, in) // again, under the locks
 		if err != nil {
 			return err
 		}
-		if err := checkCanDecide(ctx, doer, issue, c); err != nil {
-			return err
-		}
-		if err := validateDecision(doer, in); err != nil {
-			return err
-		}
-		d := &decisionRun{doer: doer, issue: issue, c: c, in: in, now: timeutil.TimeStampNow()}
-		if err := d.checkCaseFields(ctx); err != nil {
-			return err
-		}
+		issue := d.issue
 		if err := issue.LoadRepo(ctx); err != nil {
 			return fmt.Errorf("load cases repository: %w", err)
 		}
@@ -196,11 +237,16 @@ func ApplyDecision(ctx context.Context, doer *user_model.User, caseIssueID int64
 		return err
 	})
 	if err != nil {
+		if commitSHA != "" {
+			// The one step that isn't undone: a retry finds the section gone.
+			log.Error("ApplyDecision: case %d: commit %s removed the section, then the decision failed: %v", caseIssueID, commitSHA, err)
+		}
 		return nil, err
 	}
+	result.CommitSHA = commitSHA
 
 	issue_indexer.UpdateIssueIndexer(ctx, caseIssueID)
-	for _, id := range result.ReportIssueIDs {
+	for _, id := range slices.Concat(result.ReportIssueIDs, result.reindex) {
 		issue_indexer.UpdateIssueIndexer(ctx, id)
 	}
 	// Telling the reporters of result.ReportIssueIDs and the owner goes here, after the
@@ -211,6 +257,26 @@ func ApplyDecision(ctx context.Context, doer *user_model.User, caseIssueID int64
 	}
 	result.Mine, result.RoomLeft = counts.Mine, counts.RoomLeft
 	return result, nil
+}
+
+// prepareDecision reads the case and runs the decision's checks, in the refusal order. It
+// writes nothing.
+func prepareDecision(ctx context.Context, doer *user_model.User, caseIssueID int64, in DecisionInput) (*decisionRun, error) {
+	issue, c, err := getCaseIssue(ctx, caseIssueID)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkCanDecide(ctx, doer, issue, c); err != nil {
+		return nil, err
+	}
+	if err := validateDecision(doer, in); err != nil {
+		return nil, err
+	}
+	d := &decisionRun{doer: doer, issue: issue, c: c, in: in, now: timeutil.TimeStampNow()}
+	if err := d.checkCaseFields(ctx); err != nil {
+		return nil, err
+	}
+	return d, nil
 }
 
 // checkCanDecide refuses a decision on a closed case, on a case the doer can't act on, and on
@@ -263,6 +329,18 @@ func validateDecision(doer *user_model.User, in DecisionInput) error {
 	if in.Decision == moderation_model.DecisionDismissed && in.ReporterNote == "" {
 		return ErrReporterNoteRequired
 	}
+	if in.Decision != moderation_model.DecisionRemoved {
+		if in.OwnerAction != "" {
+			return ErrBadOwnerAction
+		}
+		return nil
+	}
+	if in.RemoveScope != moderation_model.RemoveSection && in.RemoveScope != moderation_model.RemoveArticle {
+		return ErrBadScope
+	}
+	if in.OwnerAction != OwnerActionNone {
+		return ErrBadOwnerAction
+	}
 	return nil
 }
 
@@ -282,6 +360,16 @@ type decisionRun struct {
 // checkCaseFields checks the fields that depend on the case, after validateDecision, then the
 // case's state for the decision. It writes nothing.
 func (d *decisionRun) checkCaseFields(ctx context.Context) error {
+	if d.in.Decision == moderation_model.DecisionRemoved {
+		if d.c.TargetRepoID == 0 {
+			return ErrBadDecision // nothing to remove
+		}
+		// The whole article can't be removed as a section; the introduction can.
+		if d.in.RemoveScope == moderation_model.RemoveSection && d.c.SectionAnchor == moderation_model.SectionWholeArticle {
+			return ErrBadScope
+		}
+		return nil
+	}
 	if d.in.Decision != moderation_model.DecisionSourcesRequested {
 		return nil
 	}
@@ -405,18 +493,19 @@ func (d *decisionRun) closeCase(ctx context.Context) (*DecisionResult, error) {
 		return nil, err
 	}
 
-	comment, err := d.addComment(ctx, d.in.OwnerNote, &issues_model.ModerationDecisionMeta{
-		Decision: d.in.Decision, ReporterNote: d.in.ReporterNote,
-	})
+	meta := &issues_model.ModerationDecisionMeta{Decision: d.in.Decision, ReporterNote: d.in.ReporterNote}
+	if d.in.Decision == moderation_model.DecisionRemoved {
+		meta.Scope, meta.OwnerAction = d.in.RemoveScope, d.in.OwnerAction
+	}
+	comment, err := d.addComment(ctx, d.in.OwnerNote, meta)
 	if err != nil {
 		return nil, err
 	}
-	// A case whose sources were requested ends as sources-added when the owner fixed it.
-	if c.Decision == moderation_model.DecisionSourcesRequested && d.in.Decision == moderation_model.DecisionResolved {
-		if err := moderation_model.SetResolution(ctx, c.IssueID, moderation_model.ResolutionSourcesAdded); err != nil {
+	if resolution := d.resolution(); resolution != "" {
+		if err := moderation_model.SetResolution(ctx, c.IssueID, resolution); err != nil {
 			return nil, fmt.Errorf("set resolution: %w", err)
 		}
-		c.Resolution = moderation_model.ResolutionSourcesAdded
+		c.Resolution = resolution
 	}
 	// Admin decided: the admin's decision replaces escalated.
 	if c.NeedsAdmin {
@@ -427,6 +516,12 @@ func (d *decisionRun) closeCase(ctx context.Context) (*DecisionResult, error) {
 	}
 	if err := d.setDecision(ctx, d.in.ReporterNote); err != nil {
 		return nil, err
+	}
+	result := &DecisionResult{Case: c, Issue: issue, Closed: true, ReportIssueIDs: reportIssueIDs}
+	if d.in.Decision == moderation_model.DecisionRemoved && d.in.RemoveScope == moderation_model.RemoveArticle {
+		if err := d.removeArticle(ctx, result); err != nil {
+			return nil, err
+		}
 	}
 	// A closed case waits for nobody, and its attention is cleared.
 	if err := moderation_model.StopWaiting(ctx, c.IssueID); err != nil {
@@ -440,7 +535,132 @@ func (d *decisionRun) closeCase(ctx context.Context) (*DecisionResult, error) {
 	if _, err := issues_model.CloseIssue(ctx, issue, d.doer); err != nil {
 		return nil, fmt.Errorf("close case: %w", err)
 	}
-	return &DecisionResult{Case: c, Issue: issue, Closed: true, ReportIssueIDs: reportIssueIDs}, nil
+	return result, nil
+}
+
+// resolution returns how a decision that closes the case ends it, "" for none: a case whose
+// sources were requested ends as sources-added when the owner fixed it (Resolved), and as
+// removed-after-deadline when it is removed once the deadline has passed.
+func (d *decisionRun) resolution() string {
+	if d.c.Decision != moderation_model.DecisionSourcesRequested {
+		return ""
+	}
+	switch {
+	case d.in.Decision == moderation_model.DecisionResolved:
+		return moderation_model.ResolutionSourcesAdded
+	case d.in.Decision == moderation_model.DecisionRemoved && d.issue.DeadlineUnix > 0 && d.issue.DeadlineUnix < d.now:
+		return moderation_model.ResolutionRemovedAfterDeadline
+	}
+	return ""
+}
+
+// removeArticle turns the case's article into a moderation tombstone and closes the article's
+// other open cases with it. An article its author already tombstoned stays the author's: the
+// removal is only recorded. An article that is gone is only recorded too.
+func (d *decisionRun) removeArticle(ctx context.Context, result *DecisionResult) error {
+	repo, err := repo_model.GetRepositoryByID(ctx, d.c.TargetRepoID)
+	if err != nil && !repo_model.IsErrRepoNotExist(err) {
+		return fmt.Errorf("get case article: %w", err)
+	} else if err == nil {
+		// TombstoneRepository's own transaction nests in the decision's.
+		if err := repo_service.TombstoneRepository(ctx, repo, repo_model.TombstoneByModeration); err != nil {
+			return err
+		}
+	}
+	others, err := moderation_model.FindOpenCasesByTargetRepo(ctx, d.c.TargetRepoID)
+	if err != nil {
+		return fmt.Errorf("find the article's open cases: %w", err)
+	}
+	for _, other := range others {
+		if other.IssueID == d.c.IssueID {
+			continue
+		}
+		ref, reindex, err := d.closeWithArticle(ctx, other)
+		if err != nil {
+			return err
+		}
+		result.ClosedCases = append(result.ClosedCases, ref)
+		result.reindex = append(result.reindex, reindex...)
+	}
+	return nil
+}
+
+// closeWithArticle closes another open case of the removed article, without a decision of its
+// own: its pending reports are closed (the reporters are told the article was removed, with no
+// outcome label), its held reports are detached, and it ends as article-removed. The article's
+// lock is held, so no report can open or join a case meanwhile; the other case's own lock isn't
+// taken, and its actions check that it is open under theirs. It returns the case and the issues
+// it closed.
+func (d *decisionRun) closeWithArticle(ctx context.Context, other *moderation_model.Case) (CaseRef, []int64, error) {
+	otherIssue, err := issues_model.GetIssueByID(ctx, other.IssueID)
+	if err != nil {
+		return CaseRef{}, nil, fmt.Errorf("get case issue %d: %w", other.IssueID, err)
+	}
+	if err := otherIssue.LoadRepo(ctx); err != nil {
+		return CaseRef{}, nil, fmt.Errorf("load cases repository: %w", err)
+	}
+	reports, err := moderation_model.FindDecidableReports(ctx, other.IssueID)
+	if err != nil {
+		return CaseRef{}, nil, fmt.Errorf("find pending reports: %w", err)
+	}
+	closed := []int64{other.IssueID}
+	if len(reports) > 0 {
+		ids := make([]int64, len(reports))
+		for i, r := range reports {
+			ids[i] = r.IssueID
+		}
+		if _, err := moderation_model.SetReportVerdicts(ctx, other.IssueID, []moderation_model.Verdict{moderation_model.VerdictPending}, moderation_model.VerdictClosed, d.doer.ID, d.now); err != nil {
+			return CaseRef{}, nil, fmt.Errorf("close reports: %w", err)
+		}
+		reportIssues, err := issues_model.GetIssuesByIDs(ctx, ids)
+		if err != nil {
+			return CaseRef{}, nil, fmt.Errorf("get reason issues: %w", err)
+		}
+		for _, reportIssue := range reportIssues {
+			if reportIssue.IsClosed {
+				continue
+			}
+			if _, err := issues_model.CloseIssue(ctx, reportIssue, d.doer); err != nil {
+				return CaseRef{}, nil, fmt.Errorf("close reason issue %d: %w", reportIssue.ID, err)
+			}
+		}
+		closed = append(closed, ids...)
+	}
+	if err := detachHeldReports(ctx, d.doer, otherIssue); err != nil {
+		return CaseRef{}, nil, err
+	}
+	if other.NeedsAdmin {
+		if err := moderation_model.SetNeedsAdmin(ctx, other.IssueID, false); err != nil {
+			return CaseRef{}, nil, fmt.Errorf("clear needs-admin: %w", err)
+		}
+		other.NeedsAdmin = false
+	}
+	if err := moderation_model.SetResolution(ctx, other.IssueID, moderation_model.ResolutionArticleRemoved); err != nil {
+		return CaseRef{}, nil, fmt.Errorf("set resolution: %w", err)
+	}
+	other.Resolution = moderation_model.ResolutionArticleRemoved
+	if err := syncDecisionLabels(ctx, otherIssue, other, d.labels, d.doer); err != nil {
+		return CaseRef{}, nil, err
+	}
+	if err := moderation_model.StopWaiting(ctx, other.IssueID); err != nil {
+		return CaseRef{}, nil, fmt.Errorf("stop waiting: %w", err)
+	}
+	if err := moderation_model.InsertAudit(ctx, &moderation_model.Audit{
+		ActorID:      d.doer.ID,
+		ActorRole:    actorRole(d.doer),
+		Action:       moderation_model.AuditClosedWithArticle,
+		CaseIssueID:  other.IssueID,
+		TargetUserID: other.TargetUserID,
+		TargetRepoID: other.TargetRepoID,
+		Reason:       other.Reason,
+		Summary:      "by:" + strconv.FormatInt(d.c.IssueID, 10),
+	}); err != nil {
+		return CaseRef{}, nil, fmt.Errorf("insert audit entry: %w", err)
+	}
+	if _, err := issues_model.CloseIssue(ctx, otherIssue, d.doer); err != nil {
+		return CaseRef{}, nil, fmt.Errorf("close case %d: %w", other.IssueID, err)
+	}
+	return CaseRef{Index: otherIssue.Index, Link: CaseLink(otherIssue.Index)}, closed, nil
 }
 
 // escalate sends the case to a site admin. The moderator keeps it; it waits for the admin, so
@@ -581,7 +801,13 @@ func (d *decisionRun) giveVerdicts(ctx context.Context, verdict moderation_model
 // dependency is only the cases repository's close guard (foundations decisions, structure);
 // moderation_report.case_issue_id still links them to the case.
 func (d *decisionRun) detachUndecidedReports(ctx context.Context) error {
-	reports, err := moderation_model.FindReportsByCase(ctx, d.c.IssueID)
+	return detachHeldReports(ctx, d.doer, d.issue)
+}
+
+// detachHeldReports removes a case's dependency on its held reports' reason issues, which stay
+// open, so the case can close.
+func detachHeldReports(ctx context.Context, doer *user_model.User, caseIssue *issues_model.Issue) error {
+	reports, err := moderation_model.FindReportsByCase(ctx, caseIssue.ID)
 	if err != nil {
 		return fmt.Errorf("find case reports: %w", err)
 	}
@@ -602,7 +828,7 @@ func (d *decisionRun) detachUndecidedReports(ctx context.Context) error {
 		if reportIssue.IsClosed {
 			continue
 		}
-		err := issues_model.RemoveIssueDependency(ctx, d.doer, d.issue, reportIssue, issues_model.DependencyTypeBlockedBy)
+		err := issues_model.RemoveIssueDependency(ctx, doer, caseIssue, reportIssue, issues_model.DependencyTypeBlockedBy)
 		if err != nil && !issues_model.IsErrDependencyNotExists(err) {
 			return fmt.Errorf("detach held report %d: %w", reportIssue.ID, err)
 		}
@@ -629,10 +855,14 @@ func (d *decisionRun) addComment(ctx context.Context, content string, meta *issu
 // setDecision writes the case's decision fields, then its labels.
 func (d *decisionRun) setDecision(ctx context.Context, reporterNote string) error {
 	c := d.c
-	if err := moderation_model.SetDecision(ctx, c.IssueID, d.in.Decision, "", reporterNote, d.doer.ID, d.now); err != nil {
+	var scope string
+	if d.in.Decision == moderation_model.DecisionRemoved {
+		scope = d.in.RemoveScope
+	}
+	if err := moderation_model.SetDecision(ctx, c.IssueID, d.in.Decision, scope, reporterNote, d.doer.ID, d.now); err != nil {
 		return fmt.Errorf("set decision: %w", err)
 	}
-	c.Decision, c.RemoveScope, c.ReporterNote, c.DecidedBy, c.DecidedUnix = d.in.Decision, "", reporterNote, d.doer.ID, d.now
+	c.Decision, c.RemoveScope, c.ReporterNote, c.DecidedBy, c.DecidedUnix = d.in.Decision, scope, reporterNote, d.doer.ID, d.now
 	return syncDecisionLabels(ctx, d.issue, c, d.labels, d.doer)
 }
 
