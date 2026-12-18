@@ -117,6 +117,12 @@ const (
 	CommentTypeChangeTimeEstimate // 38 Change time estimate
 
 	CommentTypeForkRejected // 39 Fork rejected PR changes
+
+	// CommentTypeModerationDecision is a moderator's decision on a moderation case: Content is
+	// the note to the article's owner (plain text), CommentMetaData.ModerationDecision the rest.
+	// Forkana's number: upstream Gitea's last type is 38 (checked 2026-12-18); see
+	// custom/docs/ongoing/moderation/moderation-story-1/report-moderation-decision.
+	CommentTypeModerationDecision // 40 Moderation decision
 )
 
 var commentStrings = []string{
@@ -160,6 +166,7 @@ var commentStrings = []string{
 	"unpin",
 	"change_time_estimate",
 	"fork_rejected",
+	"moderation_decision",
 }
 
 func (t CommentType) String() string {
@@ -241,6 +248,24 @@ type CommentMetaData struct {
 	ProjectColumnID    int64  `json:"project_column_id,omitempty"`
 	ProjectColumnTitle string `json:"project_column_title,omitempty"`
 	ProjectTitle       string `json:"project_title,omitempty"`
+
+	ModerationDecision *ModerationDecisionMeta `json:"moderation_decision,omitempty"`
+}
+
+// ModerationDecisionMeta is what a CommentTypeModerationDecision comment records besides the
+// note to the owner. Notes are plain text: never render them as Markdown.
+type ModerationDecisionMeta struct {
+	Decision     string `json:"decision"`
+	ReporterNote string `json:"reporter_note,omitempty"`
+	// AdminNote is the internal note sent with Escalate.
+	AdminNote string `json:"admin_note,omitempty"`
+	// Superseded is set when a later decision on the reopened case replaced this one.
+	Superseded bool `json:"superseded,omitempty"`
+	// Scope, Deadline, FlaggedCount and OwnerAction belong to Remove and Request sources.
+	Scope        string `json:"scope,omitempty"`
+	Deadline     string `json:"deadline,omitempty"`
+	FlaggedCount int    `json:"flagged_count,omitempty"`
+	OwnerAction  string `json:"owner_action,omitempty"`
 }
 
 // Comment represents a comment in commit and issue page.
@@ -783,6 +808,9 @@ func CreateComment(ctx context.Context, opts *CreateCommentOptions) (_ *Comment,
 				ProjectTitle:       opts.ProjectTitle,
 			}
 		}
+		if opts.ModerationDecision != nil {
+			commentMetaData = &CommentMetaData{ModerationDecision: opts.ModerationDecision}
+		}
 
 		comment := &Comment{
 			Type:             opts.Type,
@@ -982,6 +1010,7 @@ type CreateCommentOptions struct {
 	RefIsPull          bool
 	IsForcePush        bool
 	Invalidated        bool
+	ModerationDecision *ModerationDecisionMeta
 }
 
 // GetCommentByID returns the comment by given ID.
