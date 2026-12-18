@@ -192,7 +192,6 @@ func TestApplyDecision(t *testing.T) {
 			"NoOwnerNote":       {doer: m, in: DecisionInput{Decision: moderation_model.DecisionResolved, OwnerNote: "  "}, want: ErrOwnerNoteRequired},
 			"NoReporterNote":    {doer: m, in: DecisionInput{Decision: moderation_model.DecisionDismissed, OwnerNote: "Fine."}, want: ErrReporterNoteRequired},
 			"NoteTooLong":       {doer: m, in: DecisionInput{Decision: moderation_model.DecisionResolved, OwnerNote: strings.Repeat("é", MaxNoteLength+1)}, want: ErrNoteTooLong},
-			"NotYetDecision":    {doer: m, in: DecisionInput{Decision: moderation_model.DecisionRemoved, OwnerNote: "Gone."}, want: ErrBadDecision},
 			"UnknownDecision":   {doer: m, in: DecisionInput{Decision: "banned", OwnerNote: "Gone."}, want: ErrBadDecision},
 			"NotYours":          {doer: o, in: ok, want: ErrNotYours},
 			"Unassigned":        {spec: queueCase{assignee: -1}, doer: m, in: ok, want: ErrNotYours},
@@ -485,7 +484,7 @@ func TestCaseViewDecision(t *testing.T) {
 
 	d := build(t, f.m, "held")
 	assert.True(t, d.CanDecide, "the holder")
-	assert.Equal(t, []string{moderation_model.DecisionDismissed, moderation_model.DecisionResolved, moderation_model.DecisionSourcesRequested, moderation_model.DecisionEscalated}, d.Choices)
+	assert.Equal(t, []string{moderation_model.DecisionDismissed, moderation_model.DecisionResolved, moderation_model.DecisionSourcesRequested, moderation_model.DecisionRemoved, moderation_model.DecisionEscalated}, d.Choices)
 	assert.Equal(t, DefaultDeadline(time.Now()).Format(time.DateOnly), d.DefaultDeadline)
 	assert.Nil(t, d.Current)
 	d = build(t, f.o, "held")
@@ -496,7 +495,7 @@ func TestCaseViewDecision(t *testing.T) {
 	assert.False(t, build(t, f.m, "esc").CanDecide, "the holder of an escalated case")
 	d = build(t, f.admin, "esc")
 	assert.True(t, d.CanDecide, "a site admin, on an escalated case")
-	assert.Equal(t, []string{moderation_model.DecisionDismissed, moderation_model.DecisionResolved, moderation_model.DecisionSourcesRequested}, d.Choices, "an admin can't escalate")
+	assert.Equal(t, []string{moderation_model.DecisionDismissed, moderation_model.DecisionResolved, moderation_model.DecisionSourcesRequested, moderation_model.DecisionRemoved}, d.Choices, "an admin can't escalate")
 
 	_, err := ApplyDecision(ctx, f.m, cases["held"].ID, DecisionInput{Decision: moderation_model.DecisionResolved, OwnerNote: "Fixed.", ReporterNote: "Thanks."})
 	require.NoError(t, err)

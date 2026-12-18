@@ -141,7 +141,10 @@ type CaseDecision struct {
 	Passages []DecisionPassage
 	// DefaultDeadline is Request sources' default deadline (YYYY-MM-DD): today + 14 days.
 	DefaultDeadline string
-	Current         *CaseDecisionView
+	// CanRemoveSection: Remove can take the scope "section": the case's part is a section or
+	// the introduction, and it is in the article now. The whole article can always be removed.
+	CanRemoveSection bool
+	Current          *CaseDecisionView
 }
 
 // DecisionPassage is a reported passage Request sources can flag. The quote is plain text.
@@ -209,6 +212,9 @@ func BuildCaseView(ctx context.Context, doer *user_model.User, issue *issues_mod
 	}
 	if view.Decision.CanDecide {
 		view.Decision.Passages = casePassages(reports, subs, view.Parts)
+		view.Decision.CanRemoveSection = slices.Contains(view.Decision.Choices, moderation_model.DecisionRemoved) &&
+			c.SectionAnchor != moderation_model.SectionWholeArticle &&
+			slices.ContainsFunc(view.Parts, func(p ArticlePart) bool { return p.ID == c.SectionAnchor })
 	}
 	return view, nil
 }
