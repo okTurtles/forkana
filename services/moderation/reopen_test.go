@@ -12,7 +12,9 @@ import (
 	moderation_model "code.gitea.io/gitea/models/moderation"
 	repo_model "code.gitea.io/gitea/models/repo"
 	"code.gitea.io/gitea/models/unittest"
+	user_model "code.gitea.io/gitea/models/user"
 	"code.gitea.io/gitea/modules/timeutil"
+	"code.gitea.io/gitea/modules/util"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -63,14 +65,21 @@ func TestReopenCase(t *testing.T) {
 			"LongReason":  {name: "closed", reason: strings.Repeat("é", moderation_model.MaxAuditSummaryLength+1), want: ErrBadReason},
 			// the case's state comes before the reason
 			"NotClosedFirst": {name: "open", reason: "", want: ErrNotClosed},
+			"MergedFirst":    {name: "merged", reason: "", want: ErrMerged},
 		} {
 			t.Run(name, func(t *testing.T) {
 				_, err := ReopenCase(ctx, o, c[tc.name].ID, tc.reason)
 				require.ErrorIs(t, err, tc.want)
 				assert.Zero(t, getCase(t, c[tc.name].ID).ReopenedCount)
 				assert.Empty(t, auditOf(t, c[tc.name].ID))
+				assert.Equal(t, tc.name != "open", isClosed(t, c[tc.name].ID), "a later row still finds it as it was")
 			})
 		}
+
+		_, err = ReopenCase(ctx, &user_model.User{ID: 2, IsActive: true}, c["closed"].ID, "Again.")
+		require.ErrorIs(t, err, util.ErrPermissionDenied, "only moderators")
+		_, err = ReopenCase(ctx, o, 99999, "Again.")
+		require.ErrorIs(t, err, util.ErrNotExist, "not a case")
 	})
 
 	t.Run("Reopen", func(t *testing.T) {
@@ -97,6 +106,7 @@ func TestReopenCase(t *testing.T) {
 			assert.True(t, isClosed(t, r.ID), "the reason issues stay closed")
 		}
 		audit := auditOf(t, caseIssue.ID)
+		require.NotEmpty(t, audit)
 		last := audit[len(audit)-1]
 		assert.Equal(t, moderation_model.AuditReopened, last.Action)
 		assert.Equal(t, "The fix was reverted.", last.Summary)
@@ -255,6 +265,9 @@ func TestReopenCase(t *testing.T) {
 		_, err := ApplyDecision(ctx, m, caseIssue.ID, DecisionInput{Decision: moderation_model.DecisionDismissed, OwnerNote: "Fine.", ReporterNote: "On topic."})
 		require.NoError(t, err)
 		backdateDecision(t, caseIssue.ID)
+		// a resolution the new decision doesn't give is cleared
+		_, err = db.Exec(ctx, "UPDATE moderation_case SET resolution = ? WHERE issue_id = ?", moderation_model.ResolutionSourcesAdded, caseIssue.ID)
+		require.NoError(t, err)
 		_, err = ReopenCase(ctx, o, caseIssue.ID, "It isn't.")
 		require.NoError(t, err)
 		_, err = AssignToMe(ctx, m, caseIssue.ID)
@@ -264,6 +277,13 @@ func TestReopenCase(t *testing.T) {
 		_, err = ApplyDecision(ctx, admin, caseIssue.ID, DecisionInput{Decision: moderation_model.DecisionResolved, OwnerNote: "Fixed now."})
 		require.NoError(t, err)
 		assert.Equal(t, moderation_model.VerdictUpheld, reportsOf(t, caseIssue.ID)[reason.ID].Verdict)
-		assert.True(t, decisionComments(t, caseIssue.ID)[0].CommentMetaData.ModerationDecision.Superseded)
+		labels := labelNames(t, reason.ID)
+		assert.Contains(t, labels, moderation_model.LabelOutcomeUpheld)
+		assert.NotContains(t, labels, moderation_model.LabelOutcomeDismissed)
+		comments := decisionComments(t, caseIssue.ID)
+		require.Len(t, comments, 3)
+		assert.True(t, comments[0].CommentMetaData.ModerationDecision.Superseded)
+		assert.False(t, comments[1].CommentMetaData.ModerationDecision.Superseded, "the escalation isn't what was superseded")
+		assert.Empty(t, getCase(t, caseIssue.ID).Resolution)
 	})
 }
