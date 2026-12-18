@@ -99,6 +99,10 @@ var ErrInvalidReport = util.NewInvalidArgumentErrorf("invalid report")
 // ErrTokenReused is returned when a client token comes back with another target.
 var ErrTokenReused = errors.New("client token already used for another target")
 
+// errReadmeTooLarge is the ErrInvalidReport of a README over maxReadmeSize, for the callers that
+// tell it from a missing one.
+var errReadmeTooLarge = errors.New("the article is too large to check a passage in")
+
 func invalid(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalidReport, fmt.Sprintf(format, args...))
 }
@@ -498,7 +502,7 @@ func readArticleOf(commit *git.Commit) ([]byte, string, error) {
 	}
 	blob := entry.Blob()
 	if blob.Size() > maxReadmeSize {
-		return nil, "", invalid("the article at %s is too large to check a passage in", commit.ID)
+		return nil, "", fmt.Errorf("%w: %w (at %s)", ErrInvalidReport, errReadmeTooLarge, commit.ID)
 	}
 	raw, err := blob.GetBlobBytes(maxReadmeSize)
 	if err != nil {

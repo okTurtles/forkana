@@ -27,13 +27,15 @@ import (
 // person typed goes into the article's history.
 const RemoveSectionMessage = "Remove a section after a moderation decision"
 
-// Why Remove this section was refused. The handler answers both with a 409.
+// Why Remove this section was refused. The handler answers each with a 409.
 var (
 	// ErrSectionGone: the case's part isn't in the article now. The owner already removed it,
 	// so the decision is Resolved.
 	ErrSectionGone = errors.New("the section isn't in the article anymore")
 	// ErrStale: the article changed while the section was being removed. Reload and decide again.
 	ErrStale = errors.New("the article changed while the section was being removed")
+	// ErrArticleTooLarge: the README is too large to edit here. Remove the whole article instead.
+	ErrArticleTooLarge = errors.New("the article is too large to remove a section from")
 )
 
 // removeSection commits the article's README without the case's part (articleLines.part on the
@@ -66,8 +68,10 @@ func removeSection(ctx context.Context, c *moderation_model.Case) (string, error
 		return "", fmt.Errorf("get the article's %s: %w", repo.DefaultBranch, err)
 	}
 	raw, name, err := readArticleOf(head)
-	if errors.Is(err, ErrInvalidReport) {
-		return "", ErrSectionGone // no README, or one too large to read: nothing to cut
+	if errors.Is(err, errReadmeTooLarge) {
+		return "", ErrArticleTooLarge // the section is there, but can't be cut here
+	} else if errors.Is(err, ErrInvalidReport) {
+		return "", ErrSectionGone // no README: nothing to cut
 	} else if err != nil {
 		return "", err
 	}

@@ -48,6 +48,7 @@ const (
 	codeAlreadyWarned    = "already_warned"
 	codeSectionGone      = "section_gone"
 	codeStale            = "stale"
+	codeTooLarge         = "too_large"
 	// Reopen's
 	codeNotClosed = "not_closed"
 	codeMerged    = "merged"
@@ -78,6 +79,7 @@ var refusals = []struct {
 	{moderation_service.ErrAlreadyWarned, codeAlreadyWarned},
 	{moderation_service.ErrSectionGone, codeSectionGone},
 	{moderation_service.ErrStale, codeStale},
+	{moderation_service.ErrArticleTooLarge, codeTooLarge},
 	{moderation_service.ErrNotClosed, codeNotClosed},
 	{moderation_service.ErrMerged, codeMerged},
 	{moderation_service.ErrOpenCaseExists, codeOpenCase},
