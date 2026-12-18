@@ -19,6 +19,7 @@ import (
 	user_model "code.gitea.io/gitea/models/user"
 	"code.gitea.io/gitea/modules/gitrepo"
 	"code.gitea.io/gitea/modules/setting"
+	"code.gitea.io/gitea/modules/timeutil"
 	files_service "code.gitea.io/gitea/services/repository/files"
 
 	"github.com/stretchr/testify/assert"
@@ -175,6 +176,61 @@ func TestRemoveArticle(t *testing.T) {
 				assert.False(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1}).IsTombstone())
 			})
 		}
+	})
+
+	t.Run("Warn", func(t *testing.T) {
+		f.reset(t)
+		untombstone(t, 1)
+		c := createQueueCases(t, f.casesRepo, []queueCase{
+			{name: "warn", repo: 1, section: "career", reason: spam, created: 3, assignee: m.ID, assigned: 1},
+			{name: "again", repo: 1, section: "early-life", reason: spam, created: 3, assignee: m.ID, assigned: 1},
+			{name: "org", repo: 3, reason: spam, created: 3, assignee: m.ID, assigned: 1},
+		})
+		// the cases' owners: the articles' owners, a person (user2) and an organization (org3)
+		for name, owner := range map[string]int64{"warn": 2, "again": 2, "org": 3} {
+			_, err := db.Exec(ctx, "UPDATE moderation_case SET target_user_id = ? WHERE issue_id = ?", owner, c[name].ID)
+			require.NoError(t, err)
+		}
+		warn := func(scope string) DecisionInput {
+			return DecisionInput{Decision: moderation_model.DecisionRemoved, OwnerNote: "Removed.", RemoveScope: scope, OwnerAction: OwnerActionWarn}
+		}
+		view := func(t *testing.T, name string) CaseDecision {
+			t.Helper()
+			issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: c[name].ID})
+			v, err := BuildCaseView(ctx, m, issue, getCase(t, c[name].ID))
+			require.NoError(t, err)
+			return v.Decision
+		}
+		assert.True(t, view(t, "warn").CanWarn)
+		assert.False(t, view(t, "org").CanWarn, "an organization's article")
+
+		_, err := ApplyDecision(ctx, m, c["org"].ID, warn(moderation_model.RemoveArticle))
+		require.ErrorIs(t, err, ErrBadOwnerAction)
+		_, err = ApplyDecision(ctx, m, c["warn"].ID, DecisionInput{Decision: moderation_model.DecisionResolved, OwnerNote: "x", OwnerAction: OwnerActionWarn})
+		require.ErrorIs(t, err, ErrBadOwnerAction, "only under Remove")
+
+		// a warning already in force from the case: refused, and nothing is written
+		_, err = IssueWarning(ctx, WarningOptions{Doer: m, CaseIssueID: c["again"].ID})
+		require.NoError(t, err)
+		assert.False(t, view(t, "again").CanWarn)
+		_, err = ApplyDecision(ctx, m, c["again"].ID, warn(moderation_model.RemoveArticle))
+		require.ErrorIs(t, err, ErrAlreadyWarned)
+		assert.Empty(t, decisionComments(t, c["again"].ID))
+		assert.False(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1}).IsTombstone())
+
+		before, err := moderation_model.CountActiveWarnings(ctx, 2, timeutil.TimeStampNow())
+		require.NoError(t, err)
+		_, err = ApplyDecision(ctx, m, c["warn"].ID, warn(moderation_model.RemoveArticle))
+		require.NoError(t, err)
+		after, err := moderation_model.CountActiveWarnings(ctx, 2, timeutil.TimeStampNow())
+		require.NoError(t, err)
+		assert.Equal(t, before+1, after, "one warning")
+		var actions []moderation_model.AuditAction
+		for _, a := range auditOf(t, c["warn"].ID) {
+			actions = append(actions, a.Action)
+		}
+		assert.Equal(t, []moderation_model.AuditAction{moderation_model.AuditWarned, moderation_model.AuditDecided}, actions)
+		assert.Equal(t, OwnerActionWarn, decisionComments(t, c["warn"].ID)[0].CommentMetaData.ModerationDecision.OwnerAction)
 	})
 
 	t.Run("Race", func(t *testing.T) {
