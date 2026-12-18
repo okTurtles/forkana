@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	issues_model "code.gitea.io/gitea/models/issues"
 	moderation_model "code.gitea.io/gitea/models/moderation"
@@ -139,14 +140,8 @@ func Case(ctx *context.Context) {
 		return
 	}
 	ctx.Data["Case"] = view
-
-	// Until the case page's markup lands: the reported passage, highlighted.
-	passage, err := moderation_service.RenderCasePassage(ctx, c)
-	if err != nil {
-		ctx.ServerError("RenderCasePassage", err)
-		return
-	}
-	ctx.Data["Passage"] = passage
+	// for "Returned to the queue after 48 hours"
+	ctx.Data["ReturnAfterHours"] = int(setting.Moderation.AssignmentTimeout / time.Hour)
 	ctx.HTML(http.StatusOK, tplCase)
 }
 

@@ -96,6 +96,10 @@
 		</div>
 	</div>
 
+	{{/* the green message after Assign to… or Unassign me, with Undo (1.5e 8958:111160, 1.5h
+	     8958:113231), drawn by moderation-assign.ts after the reload */}}
+	<div class="moderation-banner-slot" data-assign-banner-slot></div>
+
 	{{/* Summary cards (8703:28245). "Assigned to me" is selected with ?assignee=me (8798:41692). */}}
 	<div class="moderation-cards">
 		<a class="moderation-card moderation-card-mine{{if eq $assignee "me"}} selected{{end}}" href="{{$queueLink}}?assignee=me"{{if eq $assignee "me"}} aria-current="true"{{end}}>
@@ -281,5 +285,6 @@
 		{{template "moderation/queue_pager" .}}
 	</div>
 	{{end}}
+	{{template "moderation/assign_picker" .}}
 </div>
 {{template "moderation/layout_footer" .}}

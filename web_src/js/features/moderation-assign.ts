@@ -1,0 +1,297 @@
+import {GET, POST} from '../modules/fetch.ts';
+import {showErrorToast} from '../modules/toast.ts';
+import {t} from './moderation-assign-i18n.ts';
+import type {AssignMessageKey} from './moderation-assign-i18n.ts';
+import {errorText, isOutside, isPhone, jsonBody, keepForReload, takeKept} from './moderation-ui.ts';
+
+/* Assign to… and Unassign me (#543), on the case page's Actions ▾ and the queue's "You ▾":
+   the list of custom/templates/moderation/assign_picker.tmpl, POST
+   /-/moderation/cases/{index}/assign-to (the #521 contract: `assignee`, 0 for Unassigned), and
+   the green message after the reload, whose Undo sends Assign to… back to the previous holder.
+   Unassign me is Assign to… Unassigned, so its answer names the holder Undo gives it back to. */
+
+type Translate = (key: AssignMessageKey, ...args: Array<string | number>) => string;
+
+export type UserRef = {id: number, name: string, avatar: string} | null;
+export type Moderator = {id: number, name: string, avatar: string, mine: number, at_limit: boolean, is_admin: boolean};
+
+const keptKey = 'moderation-assign-message';
+type Kept = {text?: string, error?: string, undo?: {link: string, assignee: number}};
+
+/* The green message after Assign to… or Unassign me, from the answer's new and previous holder. */
+export function confirmationText(title: string, assignee: UserRef, previous: UserRef, doerId: number, tr: Translate = t): string {
+  if (!assignee) return tr(previous?.id === doerId ? 'moderation.assign.unassigned_done' : 'moderation.assign.unassigned_theirs', title);
+  if (assignee.id === doerId) return tr('moderation.assign.now_yours', title);
+  return tr('moderation.assign.now_theirs', title, assignee.name);
+}
+
+/* The list's order: the doer first ("You"), then the others as the server sorts them, by name. */
+export function orderModerators(list: Moderator[], doerId: number): Moderator[] {
+  const you = list.filter((m) => m.id === doerId);
+  return [...you, ...list.filter((m) => m.id !== doerId)];
+}
+
+/* The moderators whose name contains the filter, ignoring case. */
+export function filterModerators(list: Moderator[], query: string): Moderator[] {
+  const q = query.trim().toLowerCase();
+  return q ? list.filter((m) => m.name.toLowerCase().includes(q)) : list;
+}
+
+const doerId = () => Number(document.querySelector('[data-user-id]')?.getAttribute('data-user-id') ?? 0);
+
+let busy = false;
+
+/* Gives the case to `assignee` (0: Unassigned), then reloads with the green message. A 409 (the
+   case moved meanwhile) reloads too, with its message, so the page shows who holds it now. */
+export async function assignCase(link: string, assignee: number, title: string) {
+  if (busy) return;
+  busy = true;
+  let status = 0;
+  let body: any = null;
+  try {
+    const resp = await POST(`${link}/assign-to`, {data: new URLSearchParams({assignee: String(assignee)})});
+    status = resp.status;
+    body = await jsonBody(resp);
+  } catch {}
+  if (status === 200 && body) {
+    const previous: UserRef = body.previous_assignee ?? null;
+    const now: UserRef = body.assignee ?? null;
+    const kept: Kept = {text: confirmationText(title, now, previous, doerId())};
+    if ((previous?.id ?? 0) !== (now?.id ?? 0)) kept.undo = {link, assignee: previous?.id ?? 0};
+    keepForReload(keptKey, kept);
+    window.location.reload();
+    return;
+  }
+  const error = errorText(body, t('moderation.assign.failed'));
+  if (status === 409 && keepForReload(keptKey, {error})) {
+    window.location.reload();
+    return;
+  }
+  busy = false;
+  showErrorToast(error);
+}
+
+async function undo(kept: Kept, banner: HTMLElement) {
+  if (busy || !kept.undo) return;
+  busy = true;
+  try {
+    const resp = await POST(`${kept.undo.link}/assign-to`, {data: new URLSearchParams({assignee: String(kept.undo.assignee)})});
+    if (resp.ok) {
+      window.location.reload();
+      return;
+    }
+    showErrorToast(errorText(await jsonBody(resp), t('moderation.assign.failed')));
+  } catch {
+    showErrorToast(t('moderation.assign.failed'));
+  }
+  busy = false;
+  banner.remove();
+}
+
+/* The message kept by assignCase, shown in the page's [data-assign-banner-slot]. */
+function showKept() {
+  const kept = takeKept<Kept>(keptKey);
+  if (!kept) return;
+  if (kept.error) {
+    showErrorToast(kept.error);
+    return;
+  }
+  const slot = document.querySelector('[data-assign-banner-slot]');
+  const template = document.querySelector<HTMLTemplateElement>('#moderation-assign-banner-template');
+  if (!slot || !template || !kept.text) return;
+  const banner = template.content.firstElementChild.cloneNode(true) as HTMLElement;
+  banner.querySelector('[data-banner-text]').textContent = kept.text;
+  const undoButton = banner.querySelector<HTMLButtonElement>('[data-banner-undo]');
+  if (kept.undo) {
+    undoButton.hidden = false;
+    undoButton.addEventListener('click', () => undo(kept, banner));
+  }
+  banner.querySelector('[data-banner-dismiss]').addEventListener('click', () => banner.remove());
+  slot.append(banner);
+}
+
+type PickerState = {link: string, title: string, current: number, trigger: HTMLElement};
+let state: PickerState | null = null;
+let moderators: Promise<Moderator[]> | null = null;
+
+async function fetchModerators(): Promise<Moderator[]> {
+  try {
+    const resp = await GET(`${window.config.appSubUrl}/-/moderation/moderators`);
+    const list = resp.ok ? await jsonBody(resp) : null;
+    if (!Array.isArray(list)) throw new Error('moderators');
+    return list as Moderator[];
+  } catch (err) {
+    moderators = null; // a failure is tried again next time
+    throw err;
+  }
+}
+
+// fetched once per page, when the list first opens
+function loadModerators(): Promise<Moderator[]> {
+  moderators ??= fetchModerators();
+  return moderators;
+}
+
+function optionFor(m: Moderator, current: number): HTMLButtonElement {
+  const you = m.id === doerId();
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'moderation-assign-option';
+  button.setAttribute('role', 'option');
+  button.setAttribute('data-assignee', String(m.id));
+  button.setAttribute('aria-selected', String(m.id === current));
+  // a moderator at the limit can't take another case, except the one who holds it already
+  if (m.at_limit && m.id !== current) {
+    button.disabled = true;
+    button.setAttribute('aria-disabled', 'true');
+  }
+  // the check icon, from Unassigned's row
+  const check = document.querySelector('#moderation-assign-picker [data-assignee="0"] .moderation-assign-check').cloneNode(true);
+  const avatar = document.createElement('img');
+  avatar.className = 'moderation-assign-avatar';
+  avatar.src = m.avatar;
+  avatar.alt = '';
+  avatar.width = 20;
+  avatar.height = 20;
+  const name = document.createElement('span');
+  name.className = 'moderation-assign-name';
+  const strong = document.createElement('strong');
+  strong.textContent = you ? t('moderation.assign.you') : m.name;
+  const login = document.createElement('span');
+  login.className = 'moderation-assign-login';
+  login.textContent = `@${m.name}${m.at_limit && m.id !== current ? ` · ${t('moderation.assign.at_limit')}` : ''}`;
+  name.append(strong, ' ', login);
+  button.append(check, avatar, name);
+  return button;
+}
+
+function renderList(picker: HTMLDialogElement, list: Moderator[] | null, message?: string) {
+  const container = picker.querySelector('.moderation-assign-list');
+  if (!list) {
+    const p = document.createElement('p');
+    p.className = 'moderation-assign-empty';
+    p.textContent = message;
+    container.replaceChildren(p);
+    return;
+  }
+  const filter = picker.querySelector<HTMLInputElement>('.moderation-assign-filter').value;
+  const shown = filterModerators(orderModerators(list, doerId()), filter);
+  if (!shown.length) {
+    renderList(picker, null, t('moderation.assign.no_match'));
+    return;
+  }
+  container.replaceChildren(...shown.map((m) => optionFor(m, state?.current ?? 0)));
+}
+
+function place(picker: HTMLDialogElement, trigger: HTMLElement) {
+  if (isPhone()) {
+    picker.style.removeProperty('top');
+    picker.style.removeProperty('left');
+    return;
+  }
+  const rect = trigger.getBoundingClientRect();
+  const width = picker.offsetWidth || 360;
+  const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+  let top = rect.bottom + 4;
+  const height = picker.offsetHeight;
+  if (top + height > window.innerHeight - 8 && rect.top - height - 4 > 8) top = rect.top - height - 4;
+  picker.style.left = `${left}px`;
+  picker.style.top = `${top}px`;
+}
+
+function closePicker(picker: HTMLDialogElement) {
+  if (!picker.open) return;
+  picker.close();
+}
+
+async function openPicker(trigger: HTMLElement) {
+  const picker = document.querySelector<HTMLDialogElement>('#moderation-assign-picker');
+  if (!picker) return;
+  trigger.closest<HTMLDetailsElement>('details.moderation-menu')?.removeAttribute('open');
+  const holder = trigger.closest('details.moderation-menu')?.querySelector<HTMLElement>('summary') ?? trigger;
+  state = {
+    link: trigger.getAttribute('data-case-link'),
+    title: trigger.getAttribute('data-case-title'),
+    current: Number(trigger.getAttribute('data-assignee-id') ?? 0),
+    trigger: holder,
+  };
+  picker.querySelector<HTMLInputElement>('.moderation-assign-filter').value = '';
+  picker.querySelector('[data-assignee="0"]').setAttribute('aria-selected', String(state.current === 0));
+  renderList(picker, null, t('moderation.assign.loading'));
+  if (isPhone()) picker.showModal();
+  else picker.show();
+  place(picker, holder);
+  picker.querySelector<HTMLInputElement>('.moderation-assign-filter').focus();
+  try {
+    renderList(picker, await loadModerators());
+  } catch {
+    renderList(picker, null, t('moderation.assign.load_failed'));
+  }
+  if (picker.open) place(picker, holder);
+}
+
+function initPicker(picker: HTMLDialogElement) {
+  picker.querySelector('.moderation-assign-filter').addEventListener('input', async () => {
+    try {
+      renderList(picker, await loadModerators());
+    } catch {}
+  });
+  picker.addEventListener('click', (e) => {
+    const target = e.target as Element;
+    if (target.closest('[data-assign-close]')) {
+      closePicker(picker);
+      return;
+    }
+    // a press on the sheet's backdrop closes it
+    if (target === picker && isOutside(picker.getBoundingClientRect(), (e as MouseEvent).clientX, (e as MouseEvent).clientY)) {
+      closePicker(picker);
+      return;
+    }
+    const option = target.closest<HTMLButtonElement>('[data-assignee]');
+    if (!option || option.disabled || !state) return;
+    const assignee = Number(option.getAttribute('data-assignee'));
+    closePicker(picker);
+    if (assignee === state.current) return;
+    assignCase(state.link, assignee, state.title);
+  });
+  picker.addEventListener('close', () => {
+    if (!document.activeElement || document.activeElement === document.body || picker.contains(document.activeElement)) state?.trigger.focus();
+  });
+  // a click outside the (non-modal) list closes it
+  document.addEventListener('click', (e) => {
+    if (!picker.open || picker.contains(e.target as Node)) return;
+    if ((e.target as Element).closest?.('[data-assign-picker]')) return;
+    closePicker(picker);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && picker.open) {
+      e.preventDefault();
+      closePicker(picker);
+    }
+  });
+  new ResizeObserver(() => {
+    if (picker.open && state) place(picker, state.trigger);
+  }).observe(document.documentElement);
+}
+
+export function initModerationAssign() {
+  const picker = document.querySelector<HTMLDialogElement>('#moderation-assign-picker');
+  if (!picker) return;
+  showKept();
+  initPicker(picker);
+  document.addEventListener('click', (e) => {
+    const target = e.target as Element;
+    const open = target.closest<HTMLElement>('[data-assign-picker]');
+    if (open) {
+      e.preventDefault();
+      openPicker(open);
+      return;
+    }
+    const direct = target.closest<HTMLElement>('[data-assign-to]');
+    if (direct) {
+      e.preventDefault();
+      direct.closest<HTMLDetailsElement>('details.moderation-menu')?.removeAttribute('open');
+      assignCase(direct.getAttribute('data-case-link'), Number(direct.getAttribute('data-assign-to')), direct.getAttribute('data-case-title'));
+    }
+  });
+}

@@ -1,0 +1,16 @@
+{{/* The header of a side-by-side comparison (Compare table 8703:31791, 8543:113714), copied by
+     web_src/js/features/moderation-case.ts above the rows it draws. Its "edited by" of the
+     design isn't served: "Now" stands alone. Takes .Ago (when the case was reported),
+     .ReportedDesc and .NowDesc. */}}
+<template class="moderation-diff-header-template">
+	<div class="moderation-diff-row moderation-diff-head">
+		<div class="moderation-diff-cell">
+			<span class="moderation-diff-head-title"><strong>{{ctx.Locale.Tr "moderation.case.col_reported"}}</strong> · {{.Ago}}</span>
+			<span class="moderation-diff-head-desc">{{.ReportedDesc}}</span>
+		</div>
+		<div class="moderation-diff-cell">
+			<span class="moderation-diff-head-title"><strong>{{ctx.Locale.Tr "moderation.case.col_now"}}</strong></span>
+			<span class="moderation-diff-head-desc">{{.NowDesc}}</span>
+		</div>
+	</div>
+</template>
