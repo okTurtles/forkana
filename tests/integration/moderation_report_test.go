@@ -177,12 +177,16 @@ func TestModerationReport(t *testing.T) {
 
 	t.Run("CasePageHighlightsThePassage", func(t *testing.T) {
 		caseIssue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: openCase(t, blockSection, moderation_model.ReasonDoxxing).IssueID})
-		resp := loginUser(t, admin.Name).MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/-/moderation/cases/%d", caseIssue.Index)), http.StatusOK)
-		doc := NewHTMLParser(t, resp.Body)
-		root := doc.Find(".moderation-passage-root")
-		require.Equal(t, 1, root.Length())
-		assert.Equal(t, blockRange, root.AttrOr("data-passage-highlight", ""))
-		assert.Equal(t, 1, root.Find(fmt.Sprintf(`[data-source-range="%s"]`, blockRange)).Length(), "the reported block is in the rendered article")
+		// the case page's "Show current article" (#543) renders the article as it was reported,
+		// with the reported passage to highlight
+		session := loginUser(t, admin.Name)
+		session.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/-/moderation/cases/%d", caseIssue.Index)), http.StatusOK)
+		resp := session.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/-/moderation/cases/%d/article?at=reported", caseIssue.Index)), http.StatusOK)
+		var article moderation_service.CaseArticle
+		DecodeJSON(t, resp, &article)
+		require.Len(t, article.Highlights, 1)
+		assert.Equal(t, blockRange, article.Highlights[0].Range)
+		assert.Contains(t, string(article.HTML), fmt.Sprintf(`data-source-range="%s"`, blockRange), "the reported block is in the rendered article")
 
 		// a reason issue is in the cases repository too, but it isn't a case
 		reports, err := moderation_model.FindReportsByCase(t.Context(), caseIssue.ID)

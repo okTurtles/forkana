@@ -1,0 +1,13 @@
+{{/* A banner of the case page (#543): Banner / Needs reply 8426:50886, Deadline passed
+     8703:32537, Removed before 9176:156122 (yellow), Banner / Closed 8705:32787 (the brand
+     tint), the info ones in the design system's info colours. Takes .Kind (warning, info or
+     closed), .Icon, .Text, and optionally .Title (in bold before the text), .Link with
+     .LinkText, and .SoonText, a link whose page doesn't exist yet (drawn, unavailable). */}}
+<div class="forkana-banner moderation-case-banner moderation-case-banner-{{.Kind}}" role="status">
+	{{svg .Icon 16 "forkana-banner-icon"}}
+	<p class="forkana-banner-text">
+		{{if .Title}}<strong>{{.Title}}</strong> · {{end}}{{.Text}}
+		{{if .Link}} <a class="forkana-link" href="{{.Link}}">{{.LinkText}}</a>{{end}}
+		{{if .SoonText}} <span class="moderation-soon-link" aria-disabled="true" data-tooltip-content="{{ctx.Locale.Tr "moderation.case.coming_soon"}}">{{.SoonText}}</span>{{end}}
+	</p>
+</div>

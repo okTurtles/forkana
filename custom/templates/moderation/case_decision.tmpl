@@ -1,0 +1,205 @@
+{{/* Your decision (Box/Decision 8703:31919): the decisions the doer can apply (Case.Decision.
+     Choices, in its order), each with a one-line explanation, nothing chosen (Radio 8703:31925;
+     chosen, 8625:2106), Apply decision unavailable until one is (Sticky action bar 8703:31965).
+     Request sources asks for the passages to source (no Figma frame yet) and a deadline;
+     Remove for what to remove (This section only with CanRemoveSection) and the action on the
+     owner (Remove · details 8625:2143: None, and Warn only with CanWarn), and the whole article
+     asks for a confirmation (Dialog 8627:3107). web_src/js/features/moderation-case.ts checks
+     the form as the server does and posts it to /decide (the #522 contract).
+     Takes .Case, .Title, .PartTitle, .Noun, .OwnerName and .Others (the other open cases on
+     the article). */}}
+{{$c := .Case}}
+{{$r := $c.Row}}
+{{$d := $c.Decision}}
+{{$owner := Iif .OwnerName .OwnerName (ctx.Locale.Tr "moderation.case.owner")}}
+{{$guidelines := print AppSubUrl "/-/moderation/guidelines"}}
+{{$title := .Title}}
+{{$partTitle := .PartTitle}}
+{{$noun := .Noun}}
+{{$others := .Others}}
+<form class="moderation-box moderation-decision" id="moderation-decision" novalidate data-decide-url="{{$r.Link}}/decide" data-owner="{{$owner}}">
+	<div class="moderation-box-header">
+		<h2>{{ctx.Locale.Tr "moderation.case.decision_title"}}</h2>
+		<a class="moderation-box-link" href="{{$guidelines}}" target="_blank" rel="noopener">{{ctx.Locale.Tr "moderation.case.decision_guidelines"}}</a>
+	</div>
+	<div class="moderation-box-body">
+		<fieldset class="moderation-options">
+			<legend class="tw-sr-only">{{ctx.Locale.Tr "moderation.case.decision_title"}}</legend>
+			{{range $d.Choices}}
+			{{if eq . "dismissed"}}
+			<div class="moderation-option" data-option="dismissed">
+				<label class="moderation-option-label">
+					<input type="radio" name="decision" value="dismissed">
+					<span class="moderation-option-text">
+						<span class="moderation-option-title">{{ctx.Locale.Tr "moderation.case.decision.dismiss"}}</span>
+						<span class="moderation-option-desc">{{ctx.Locale.Tr "moderation.case.decision.dismiss_desc" $noun}}</span>
+					</span>
+				</label>
+			</div>
+			{{else if eq . "resolved"}}
+			<div class="moderation-option" data-option="resolved">
+				<label class="moderation-option-label">
+					<input type="radio" name="decision" value="resolved">
+					<span class="moderation-option-text">
+						<span class="moderation-option-title">{{ctx.Locale.Tr "moderation.case.decision.resolved"}}</span>
+						<span class="moderation-option-desc">{{ctx.Locale.Tr "moderation.case.decision.resolved_desc" $noun $owner}}</span>
+					</span>
+				</label>
+			</div>
+			{{else if eq . "sources-requested"}}
+			<div class="moderation-option" data-option="sources-requested">
+				<label class="moderation-option-label">
+					<input type="radio" name="decision" value="sources-requested">
+					<span class="moderation-option-text">
+						<span class="moderation-option-title">{{ctx.Locale.Tr "moderation.case.decision.sources"}}</span>
+						<span class="moderation-option-desc">{{ctx.Locale.Tr "moderation.case.decision.sources_desc" $owner $noun}}</span>
+					</span>
+				</label>
+				{{/* not in Figma: the passages to source (all ticked), then the deadline, in the
+				     Remove details' layout */}}
+				<div class="moderation-option-details" hidden>
+					{{if $d.Passages}}
+						<span class="moderation-details-title">{{ctx.Locale.Tr "moderation.case.passages"}}</span>
+						<div class="moderation-sub-options moderation-passages">
+							{{range $d.Passages}}
+								<label class="moderation-option-label">
+									<input type="checkbox" name="passages" value="{{.SubmissionID}}" checked>
+									<span class="moderation-option-text">
+										<span class="moderation-passage-quote">“{{.Quote}}”</span>
+										<span class="moderation-option-desc">{{if .SectionTitle}}{{.SectionTitle}}{{else}}{{ctx.Locale.Tr "moderation.case.part_intro"}}{{end}} · {{ctx.Locale.TrN .Reports "moderation.case.passage_reports_1" "moderation.case.passage_reports_n" .Reports}}</span>
+									</span>
+								</label>
+							{{end}}
+						</div>
+					{{end}}
+					<label class="moderation-details-title" for="moderation-deadline">{{ctx.Locale.Tr "moderation.case.deadline"}}</label>
+					<input class="moderation-input moderation-date" type="date" id="moderation-deadline" name="deadline" value="{{$d.DefaultDeadline}}" data-max-days="90">
+					<span class="moderation-option-desc">{{ctx.Locale.Tr "moderation.case.deadline_hint" $owner}}</span>
+				</div>
+			</div>
+			{{else if eq . "removed"}}
+			<div class="moderation-option" data-option="removed">
+				<label class="moderation-option-label">
+					<input type="radio" name="decision" value="removed">
+					<span class="moderation-option-text">
+						<span class="moderation-option-title">{{ctx.Locale.Tr "moderation.case.decision.remove"}}</span>
+						<span class="moderation-option-desc">{{ctx.Locale.Tr "moderation.case.decision.remove_desc" (Iif $d.CanRemoveSection $noun (ctx.Locale.Tr "moderation.case.noun_article")) $owner}}</span>
+					</span>
+				</label>
+				<div class="moderation-option-details" hidden>
+					{{if $d.CanRemoveSection}}
+						<span class="moderation-details-title">{{ctx.Locale.Tr "moderation.case.what_to_remove"}}</span>
+						<div class="moderation-sub-options">
+							<label class="moderation-option-label">
+								<input type="radio" name="remove_scope" value="section" checked>
+								<span class="moderation-option-text">
+									<span class="moderation-option-title">{{ctx.Locale.Tr "moderation.case.remove_this_section"}}</span>
+									<span class="moderation-option-desc">{{$partTitle}}</span>
+								</span>
+							</label>
+							<label class="moderation-option-label">
+								<input type="radio" name="remove_scope" value="article">
+								<span class="moderation-option-text">
+									<span class="moderation-option-title">{{ctx.Locale.Tr "moderation.case.remove_whole_article"}}</span>
+									<span class="moderation-option-desc">{{$title}}</span>
+								</span>
+							</label>
+						</div>
+					{{else}}
+						{{/* the whole article is the only scope (a whole-article case, or a part gone) */}}
+						<input type="hidden" name="remove_scope" value="article">
+						<span class="moderation-details-title">{{ctx.Locale.Tr "moderation.case.what_to_remove"}}</span>
+						<span class="moderation-option-title">{{ctx.Locale.Tr "moderation.case.remove_whole_article"}}</span>
+					{{end}}
+					<p class="moderation-option-desc moderation-whole-hint"{{if $d.CanRemoveSection}} hidden{{end}}>
+						{{if $others}}{{ctx.Locale.TrN $others "moderation.case.remove_whole_hint_1" "moderation.case.remove_whole_hint_n" $title $others}}{{else}}{{ctx.Locale.Tr "moderation.case.remove_whole_hint_alone" $title}}{{end}}
+					</p>
+					{{with $c.Owner}}
+						<hr class="moderation-details-divider">
+						<div class="moderation-action-header">
+							<span class="moderation-details-title">{{ctx.Locale.Tr "moderation.case.action_on" $owner}}</span>
+							<span class="moderation-option-desc">{{ctx.Locale.TrN .UpheldViolations "moderation.case.owner_violations_1" "moderation.case.owner_violations_n" .UpheldViolations}} · {{ctx.Locale.TrN .ActiveWarnings "moderation.case.owner_warnings_1" "moderation.case.owner_warnings_n" .ActiveWarnings}} · <span class="moderation-soon-link" aria-disabled="true" data-tooltip-content="{{ctx.Locale.Tr "moderation.case.coming_soon"}}">{{ctx.Locale.Tr "moderation.case.view_record"}}</span></span>
+						</div>
+						{{/* Story 1: None, and Warn when the owner can be warned (CanWarn). Suspend and
+						     Ban come with Story 3: not drawn, not even unavailable. When Warn can be
+						     chosen, nothing is chosen for the moderator; Forkana only marks its
+						     suggestion. Without Warn, None is the only action, so it is chosen. */}}
+						<div class="moderation-sub-options">
+							<label class="moderation-option-label">
+								<input type="radio" name="owner_action" value="none"{{if not $d.CanWarn}} checked{{end}}>
+								<span class="moderation-option-text">
+									<span class="moderation-option-title">{{ctx.Locale.Tr "moderation.case.action_none"}}</span>
+									<span class="moderation-option-desc">{{ctx.Locale.Tr "moderation.case.action_none_desc"}}</span>
+								</span>
+							</label>
+							{{if $d.CanWarn}}
+							<label class="moderation-option-label">
+								<input type="radio" name="owner_action" value="warn">
+								<span class="moderation-option-text">
+									<span class="moderation-option-title">{{ctx.Locale.Tr "moderation.case.action_warn"}}</span>
+									<span class="moderation-option-desc">{{ctx.Locale.Tr "moderation.case.action_warn_desc" $owner}}</span>
+									{{if .RemovedBefore}}<span class="moderation-option-desc moderation-suggestion">{{ctx.Locale.Tr "moderation.case.action_warn_suggested"}}</span>{{end}}
+								</span>
+							</label>
+							{{end}}
+						</div>
+					{{end}}
+				</div>
+			</div>
+			{{else if eq . "escalated"}}
+			<div class="moderation-option" data-option="escalated">
+				<label class="moderation-option-label">
+					<input type="radio" name="decision" value="escalated">
+					<span class="moderation-option-text">
+						<span class="moderation-option-title">{{ctx.Locale.Tr "moderation.case.decision.escalate"}}</span>
+						<span class="moderation-option-desc">{{ctx.Locale.Tr "moderation.case.decision.escalate_desc"}} <a class="forkana-link" href="{{$guidelines}}" target="_blank" rel="noopener">{{ctx.Locale.Tr "moderation.case.decision.when_to_escalate"}}</a></span>
+					</span>
+				</label>
+			</div>
+			{{end}}
+			{{end}}
+		</fieldset>
+
+		{{/* the notes (Note to JaneZ 8625:1818, Textarea 8625:1820), 2,000 characters at most: to
+		     the owner with every decision but Escalate, for the reporters (required on a
+		     dismissal, optional on an upheld verdict), and Escalate's optional note to the
+		     site admin */}}
+		<div class="moderation-field" data-field="owner_note" hidden>
+			<label class="moderation-field-label" for="moderation-owner-note">{{ctx.Locale.Tr "moderation.case.note_owner" $owner}}</label>
+			<textarea class="moderation-input moderation-textarea" id="moderation-owner-note" name="owner_note" rows="3" maxlength="2000" data-placeholder-sources="{{ctx.Locale.Tr "moderation.case.note_sources_placeholder" $owner}}" data-placeholder-default="{{ctx.Locale.Tr "moderation.case.note_owner_placeholder" $owner}}"></textarea>
+		</div>
+		<div class="moderation-field" data-field="admin_note" hidden>
+			<label class="moderation-field-label" for="moderation-admin-note">{{ctx.Locale.Tr "moderation.case.note_admin"}}</label>
+			<textarea class="moderation-input moderation-textarea" id="moderation-admin-note" name="admin_note" rows="3" maxlength="2000" placeholder="{{ctx.Locale.Tr "moderation.case.note_admin_placeholder"}}"></textarea>
+		</div>
+		<div class="moderation-field" data-field="reporter_note" hidden>
+			<label class="moderation-field-label" for="moderation-reporter-note" data-label-required="{{ctx.Locale.Tr "moderation.case.note_reporters"}}" data-label-optional="{{ctx.Locale.Tr "moderation.case.note_reporters_optional"}}">{{ctx.Locale.Tr "moderation.case.note_reporters"}}</label>
+			<textarea class="moderation-input moderation-textarea" id="moderation-reporter-note" name="reporter_note" rows="3" maxlength="2000" placeholder="{{ctx.Locale.Tr "moderation.case.note_reporters_placeholder"}}"></textarea>
+		</div>
+		<p class="moderation-form-error" role="alert" hidden></p>
+	</div>
+</form>
+<div class="moderation-sticky-bar">
+	<button type="submit" form="moderation-decision" class="forkana-btn forkana-btn-primary moderation-apply" disabled>{{svg "octicon-check-circle"}}<span>{{ctx.Locale.Tr "moderation.case.apply"}}</span></button>
+</div>
+
+{{/* Remove the whole article? (Dialog 8627:3107; a bottom sheet on a phone, 8627:3548) */}}
+<dialog class="moderation-dialog moderation-confirm-dialog" id="moderation-confirm-dialog" aria-labelledby="moderation-confirm-title">
+	<div class="moderation-confirm-header">
+		<h2 id="moderation-confirm-title">{{ctx.Locale.Tr "moderation.case.confirm_title"}}</h2>
+		<p>{{ctx.Locale.Tr "moderation.case.confirm_subtitle" $title $owner}}</p>
+	</div>
+	<div class="moderation-confirm-body">
+		<p>{{ctx.Locale.Tr "moderation.case.confirm_hidden"}}</p>
+		{{if $others}}<p>{{ctx.Locale.TrN $others "moderation.case.confirm_others_1" "moderation.case.confirm_others_n" $others $title}}</p>{{end}}
+		{{if $c.Owner}}
+			<p data-confirm-action="none">{{ctx.Locale.Tr "moderation.case.confirm_told" $owner}}</p>
+			<p data-confirm-action="warn" hidden>{{ctx.Locale.Tr "moderation.case.confirm_told_warn" $owner}}</p>
+		{{end}}
+		<p>{{ctx.Locale.Tr "moderation.case.confirm_admins"}}</p>
+	</div>
+	<div class="moderation-confirm-footer">
+		<button type="button" class="forkana-btn forkana-btn-secondary" data-dialog-close>{{ctx.Locale.Tr "moderation.case.cancel"}}</button>
+		<button type="button" class="forkana-btn moderation-danger-button" data-confirm-remove>{{ctx.Locale.Tr "moderation.case.confirm_remove"}}</button>
+	</div>
+</dialog>

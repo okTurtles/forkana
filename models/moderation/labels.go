@@ -127,6 +127,18 @@ func (r Reason) Group() ReasonGroup {
 	return ""
 }
 
+// LocaleKey returns the key of the reason's name and description in the locale
+// (help.report.<key>.name), or "" for a value that isn't a report reason. The queue and the case
+// page name a reason with it (#543).
+func (r Reason) LocaleKey() string {
+	for _, d := range reasonDescriptions {
+		if d.Reason == r {
+			return d.LocaleKey
+		}
+	}
+	return ""
+}
+
 // LabelName returns the name of the reason's label.
 func (r Reason) LabelName() string {
 	return ReasonLabelPrefix + string(r)

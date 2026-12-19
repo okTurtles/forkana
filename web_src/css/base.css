@@ -81,6 +81,7 @@
      values of colors.custom.css */
   --color-danger-fg: #d1242f;
   --color-danger-bg: #ffebe9;
+  --color-danger-emphasis-bg: #a40e26; /* the danger button's fill (Button 8627:3140, #543) */
   --color-danger-border: #ff818266;
   --color-attention-fg: #9a6700;
   --color-input-readonly-bg: #eff2f5;

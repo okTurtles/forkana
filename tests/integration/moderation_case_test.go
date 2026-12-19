@@ -117,17 +117,29 @@ func TestModerationCase(t *testing.T) {
 		doc := NewHTMLParser(t, adminSession.MakeRequest(t, NewRequest(t, "GET", caseURL), http.StatusOK).Body)
 		reports := doc.Find(".moderation-case-reports")
 		assert.Equal(t, "3", reports.AttrOr("data-reporters", ""))
-		items := reports.Find("li")
+		items := reports.Find("li.moderation-case-report")
 		require.Equal(t, 3, items.Length(), "user5's and user8's section reports, user10's passage")
 		assert.Equal(t, "user5", items.First().AttrOr("data-reporter", ""))
-		assert.Equal(t, "No source for <b>NASA</b>.", items.First().Text(), "plain text: the tag is escaped, not rendered")
-		assert.Zero(t, items.Find("b").Length())
+		explanation := items.First().Find(".moderation-case-reporter-explanation")
+		assert.Equal(t, "No source for <b>NASA</b>.", explanation.Text(), "plain text: the tag is escaped, not rendered")
+		assert.Zero(t, explanation.Find("b").Length())
 
+		// as reported, with the README's line numbers: the heading without its marks, blank
+		// lines left out
 		var lines []string
 		doc.Find(".moderation-case-section [data-line]").Each(func(_ int, s *goquery.Selection) {
 			lines = append(lines, s.AttrOr("data-line", "")+":"+s.Text())
 		})
-		assert.Equal(t, []string{"7:## Career", "8:", "9:Worked at NASA.", "10:", "11:Retired."}, lines, "as reported, with the README's line numbers")
+		assert.Equal(t, []string{"7:Career", "9:Worked at NASA.", "11:Retired."}, lines)
+		assert.True(t, doc.Find(`.moderation-case-section [data-line="7"]`).HasClass("heading"))
+
+		// the changes, for the script to draw; the switcher (two open cases on the article);
+		// Change part; no decision box for a moderator who doesn't hold the case
+		assert.NotEmpty(t, doc.Find(".moderation-case-changes [data-case-hunks]").AttrOr("data-case-hunks", ""))
+		assert.Contains(t, doc.Find(".moderation-switcher-menu > summary").Text(), "of 2 on this article")
+		assert.Equal(t, 4, doc.Find(".moderation-part-menu [data-part-id]").Length(), "Introduction, Early life, Career, the whole article")
+		assert.Zero(t, doc.Find("#moderation-decision").Length())
+		assert.NotEmpty(t, doc.Find(".moderation-case-cannot-decide").Text())
 	})
 
 	t.Run("View", func(t *testing.T) {
@@ -327,6 +339,19 @@ func TestModerationCase(t *testing.T) {
 		DecodeJSON(t, adminSession.MakeRequest(t, NewRequest(t, "GET", wholeURL+"/compare"), http.StatusOK), &cmp)
 		assert.Equal(t, reportedSHA, cmp.From, "the page and the dialogs agree")
 
+		// held, the whole-article case's box: nothing chosen, Apply unavailable, the whole
+		// article as the only scope (no CanRemoveSection), no Suspend or Ban
+		adminSession.MakeRequest(t, NewRequestWithValues(t, "POST", wholeURL+"/assign", map[string]string{"_csrf": GetUserCSRFToken(t, adminSession)}), http.StatusOK)
+		doc := NewHTMLParser(t, adminSession.MakeRequest(t, NewRequest(t, "GET", wholeURL), http.StatusOK).Body)
+		assert.Equal(t, 4, doc.Find(`#moderation-decision input[name="decision"]`).Length(), "a site admin: no Escalate")
+		assert.Zero(t, doc.Find(`#moderation-decision input[name="decision"][checked]`).Length())
+		_, disabled := doc.Find(".moderation-apply").Attr("disabled")
+		assert.True(t, disabled)
+		assert.Zero(t, doc.Find(`input[name="remove_scope"][value="section"]`).Length())
+		assert.Equal(t, 1, doc.Find(`input[type="hidden"][name="remove_scope"][value="article"]`).Length())
+		assert.Zero(t, doc.Find(`input[name="owner_action"][value="suspend"], input[name="owner_action"][value="ban"]`).Length(), "no Suspend or Ban in Story 1")
+		assert.Zero(t, doc.Find(`input[name="passages"]`).Length(), "a whole-article report: no passage list")
+
 		t.Run("ReportedMissing", func(t *testing.T) {
 			// the reported revision is gone (rewritten history): the page still opens
 			_, err := db.GetEngine(ctx).Exec("UPDATE moderation_submission SET commit_sha = ? WHERE id IN (SELECT submission_id FROM moderation_report WHERE case_issue_id = ?)",
@@ -343,6 +368,18 @@ func TestModerationCase(t *testing.T) {
 			var cmp moderation_service.CaseCompare
 			DecodeJSON(t, adminSession.MakeRequest(t, NewRequest(t, "GET", wholeURL+"/compare"), http.StatusOK), &cmp)
 			assert.True(t, cmp.Unavailable)
+		})
+
+		t.Run("ClosedWithoutDecision", func(t *testing.T) {
+			// a case closed with no decision (no decider): the page says Closed, with no
+			// decision box (#543)
+			// (straight in the database: the case issue depends on its reason issues)
+			_, err := db.GetEngine(ctx).Exec("UPDATE issue SET is_closed = ?, closed_unix = ? WHERE id = ?", true, time.Now().Unix(), whole.IssueID)
+			require.NoError(t, err)
+			doc := NewHTMLParser(t, adminSession.MakeRequest(t, NewRequest(t, "GET", wholeURL), http.StatusOK).Body)
+			assert.Contains(t, doc.Find(".moderation-case-banner-closed").Text(), "Closed")
+			assert.Equal(t, "Closed", strings.TrimSpace(doc.Find(".moderation-case-status .moderation-status-label").Text()))
+			assert.Zero(t, doc.Find("#moderation-decision").Length())
 		})
 	})
 }
