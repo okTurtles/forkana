@@ -32,7 +32,6 @@ export const caseMessages = {
   'moderation.case.missing_action': 'Choose the action on %s.',
   'moderation.case.missing_note_owner': 'Write a note to %s.',
   'moderation.case.missing_note_reporters': 'Explain the decision to the reporters.',
-  'moderation.case.decide_failed': 'The decision couldn’t be applied: %s',
   'moderation.case.action_failed': 'Something went wrong. Try again.',
 };
 

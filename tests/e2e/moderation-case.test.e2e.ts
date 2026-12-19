@@ -1,6 +1,6 @@
 import {test, expect} from '@playwright/test';
 import {login_user, load_logged_in_context} from './utils_e2e.ts';
-import type {Browser, Page, WorkerInfo} from '@playwright/test';
+import type {Browser, BrowserContext, Page, WorkerInfo} from '@playwright/test';
 
 // The case page (#543, custom/templates/moderation/case.tmpl), after Figma 1.6 8703:31685
 // (mobile 8703:32175), 1.6 Actions 8705:29393, Assign to 8958:112807, Remove · details
@@ -14,6 +14,12 @@ test.skip(({browserName, isMobile}) => browserName !== 'chromium' || isMobile, '
 
 let caseLink = '';
 
+// the contexts a test opens, closed after it
+const contexts: BrowserContext[] = [];
+test.afterEach(async () => {
+  for (const context of contexts.splice(0)) await context.close();
+});
+
 test.beforeAll(async ({browser}, workerInfo) => {
   await login_user(browser, workerInfo, 'user1');
   await login_user(browser, workerInfo, 'user4');
@@ -21,6 +27,7 @@ test.beforeAll(async ({browser}, workerInfo) => {
 
 async function moderatorPage(browser: Browser, workerInfo: WorkerInfo, url: string, viewport = {width: 1440, height: 1000}) {
   const context = await load_logged_in_context(browser, workerInfo, 'user1');
+  contexts.push(context);
   const page = await context.newPage();
   await page.setViewportSize(viewport);
   await page.goto(url);
@@ -29,6 +36,7 @@ async function moderatorPage(browser: Browser, workerInfo: WorkerInfo, url: stri
 
 test('a reader reports the article; the queue links to its case', async ({browser}, workerInfo) => {
   const context = await load_logged_in_context(browser, workerInfo, 'user4');
+  contexts.push(context);
   const reader = await context.newPage();
   await reader.goto('/user2/repo1');
   const csrf = await reader.evaluate(() => window.config.csrfToken);
@@ -98,7 +106,7 @@ test('Assign to…, the green message, and Undo', async ({browser}, workerInfo) 
   await page.locator('.moderation-actions-menu > summary').click();
   // Actions ▾ (8705:29675): 240px; Copy link and Assign to… (nobody holds the case)
   await expect(page.locator('.moderation-actions-menu .moderation-menu-options')).toHaveCSS('width', '240px');
-  await expect(page.locator('.moderation-actions-menu [data-assign-to]')).toHaveCount(0);
+  await expect(page.locator('.moderation-actions-menu [data-unassign-me]')).toHaveCount(0);
   await page.locator('.moderation-actions-menu [data-assign-picker]').click();
 
   const picker = page.locator('#moderation-assign-picker');
@@ -234,6 +242,7 @@ test('a passage report; Request sources with its passages', async ({browser}, wo
   expect(match).not.toBeNull();
 
   const context = await load_logged_in_context(browser, workerInfo, 'user4');
+  contexts.push(context);
   const reader = await context.newPage();
   await reader.goto('/user2/repo1');
   const csrf = await reader.evaluate(() => window.config.csrfToken);

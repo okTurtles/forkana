@@ -131,7 +131,6 @@ func Case(ctx *context.Context) {
 		return
 	}
 	ctx.Data["Title"] = ctx.Tr("moderation.case.title", issue.Index)
-	ctx.Data["CaseIndex"] = issue.Index
 	ctx.Data["ModerationSection"] = "queue"
 
 	view, err := moderation_service.BuildCaseView(ctx, ctx.Doer, issue, c)

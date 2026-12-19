@@ -114,6 +114,21 @@ func TestModerationCaseDecisionPage(t *testing.T) {
 		assert.Contains(t, doc.Find(".moderation-case-cannot-decide").Text(), "assign it to yourself")
 	})
 
+	t.Run("StaleUnassignMe", func(t *testing.T) {
+		// another moderator holds the case: a stale "Unassign me" (POST /unassign) is refused,
+		// and doesn't take the case from them
+		_, _, err := issues_model.ToggleIssueAssignee(ctx, caseIssue, admin, 8)
+		require.NoError(t, err)
+		values := url.Values{"_csrf": {GetUserCSRFToken(t, session)}}
+		resp := session.MakeRequest(t, NewRequestWithURLValues(t, "POST", caseURL+"/unassign", values), http.StatusConflict)
+		assert.Contains(t, resp.Body.String(), `"code":"not_yours"`)
+		ids, err := issues_model.GetAssigneeIDsByIssue(ctx, caseIssue.ID)
+		require.NoError(t, err)
+		assert.Equal(t, []int64{8}, ids, "still theirs")
+		_, _, err = issues_model.ToggleIssueAssignee(ctx, caseIssue, admin, 8)
+		require.NoError(t, err)
+	})
+
 	post(t, "/assign", url.Values{}, http.StatusOK)
 
 	t.Run("Box", func(t *testing.T) {
@@ -130,10 +145,11 @@ func TestModerationCaseDecisionPage(t *testing.T) {
 		assert.Equal(t, 1, doc.Find(`input[name="owner_action"][value="warn"]`).Length(), "CanWarn: user2 is a person")
 		assert.Zero(t, doc.Find(`input[name="owner_action"][checked]`).Length(), "nothing chosen for the moderator")
 		assert.Zero(t, doc.Find(`[data-case-dialog="reopen"]`).Length(), "an open case")
+		assert.Equal(t, 1, doc.Find(`.moderation-actions-menu [data-unassign-me][data-case-link$="`+caseURL+`"]`).Length(), "Unassign me posts /unassign")
 	})
 
 	t.Run("RequestSources", func(t *testing.T) {
-		post(t, "/decide", url.Values{"decision": {"sources-requested"}, "owner_note": {"Please add a source."}, "passages": {doc0Passage(t, page(t))}}, http.StatusOK)
+		post(t, "/decide", url.Values{"decision": {"sources-requested"}, "owner_note": {"Please add a source."}, "passages": {firstPassageID(t, page(t))}}, http.StatusOK)
 		doc := page(t)
 		assert.Equal(t, []string{"dismissed", "resolved", "removed"}, options(doc), "sources are requested once")
 		assert.Equal(t, 1, doc.Find(".moderation-case-banner-info").Length(), "waiting for sources")
@@ -154,7 +170,9 @@ func TestModerationCaseDecisionPage(t *testing.T) {
 			assert.Equal(t, "upheld", s.Find(".moderation-verdict").AttrOr("data-verdict", ""))
 		})
 		assert.Equal(t, 1, doc.Find(`[data-case-dialog="reopen"]`).Length(), "CanReopen")
-		assert.Equal(t, 1, doc.Find("#moderation-reopen-dialog textarea[maxlength=\"255\"]").Length())
+		// the script checks the reason's 255 characters as the server counts them (trimmed, in
+		// characters), so the textarea has no maxlength
+		assert.Equal(t, 1, doc.Find(`#moderation-reopen-dialog textarea[name="reason"]:not([maxlength])`).Length())
 	})
 
 	t.Run("Reopen", func(t *testing.T) {
@@ -173,8 +191,8 @@ func TestModerationCaseDecisionPage(t *testing.T) {
 	})
 }
 
-// doc0Passage returns the first passage's submission id offered by the decision box.
-func doc0Passage(t *testing.T, doc *HTMLDoc) string {
+// firstPassageID returns the submission id of the first passage the decision box offers.
+func firstPassageID(t *testing.T, doc *HTMLDoc) string {
 	t.Helper()
 	id := doc.Find(`input[name="passages"]`).First().AttrOr("value", "")
 	require.NotEmpty(t, id)
