@@ -169,8 +169,8 @@ func TestModerationQueue(t *testing.T) {
 		doc = page(t)
 		mine := row(doc, indexes[0])
 		assert.Equal(t, 0, mine.Find(".moderation-assign-button").Length())
-		// Unassign me is Assign to… Unassigned (#543), so that Undo knows who held it
-		assert.Equal(t, 1, mine.Find(`.moderation-unassign-button[data-assign-to="0"][data-case-link$="/cases/`+indexes[0]+`"]`).Length())
+		// Unassign me posts /unassign, which refuses it once someone else holds the case
+		assert.Equal(t, 1, mine.Find(`.moderation-unassign-button[data-unassign-me][data-case-link$="/cases/`+indexes[0]+`"]`).Length())
 		assert.Equal(t, 1, mine.Find(".moderation-assignee-menu").Length())
 		assert.Equal(t, 1, mine.Find(`.moderation-assignee-menu [data-assign-picker][data-case-link$="/cases/`+indexes[0]+`"]`).Length(), "Assign to… in You ▾")
 		assert.Equal(t, 1, doc.Find("#moderation-assign-picker").Length())

@@ -1,4 +1,4 @@
-import {confirmationText, filterModerators, orderModerators} from './moderation-assign.ts';
+import {confirmationText, filterModerators, orderModerators, unassignedKept} from './moderation-assign.ts';
 import type {Moderator} from './moderation-assign.ts';
 
 const mod = (id: number, name: string): Moderator => ({id, name, avatar: '', mine: 0, at_limit: false, is_admin: false});
@@ -20,4 +20,11 @@ test('filterModerators matches the name, ignoring case', () => {
   const list = [mod(3, 'Anna'), mod(2, 'sophiab')];
   expect(filterModerators(list, 'SOPH').map((m) => m.id)).toEqual([2]);
   expect(filterModerators(list, '  ')).toHaveLength(2);
+});
+
+test('unassignedKept: the message, and Undo gives the case back to the doer', () => {
+  expect(unassignedKept('/-/moderation/cases/7', 'Moon Landing', 1)).toEqual({
+    text: 'Moon Landing is no longer assigned to you. It’s back in the Queue.',
+    undo: {link: '/-/moderation/cases/7', assignee: 1},
+  });
 });

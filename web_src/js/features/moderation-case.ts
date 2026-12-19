@@ -434,7 +434,12 @@ type CaseRef = {index: number, link: string};
    reload the page, which then shows the case closed or waiting; a whole-article removal
    lists the other cases it closed. A refusal shows its message in the form; one that means the
    case moved meanwhile (closed, not yours, can't act) reloads the page with it. */
+// a decision is being sent: Apply stays unavailable whatever the form does meanwhile
+let deciding = false;
+
 async function submitDecision(form: HTMLFormElement, button: HTMLButtonElement, error: HTMLElement) {
+  if (deciding) return;
+  deciding = true;
   button.disabled = true;
   let status = 0;
   let body: any = null;
@@ -454,6 +459,7 @@ async function submitDecision(form: HTMLFormElement, button: HTMLButtonElement, 
     window.location.reload();
     return;
   }
+  deciding = false;
   button.disabled = false;
   error.textContent = message;
   error.hidden = false;
@@ -497,7 +503,7 @@ function initDecision(page: HTMLElement) {
       p.hidden = p.getAttribute('data-confirm-action') !== (v.owner_action === 'warn' ? 'warn' : 'none');
     }
     // Apply decision is unavailable until a decision is chosen
-    apply.disabled = !v.decision;
+    apply.disabled = deciding || !v.decision;
     error.hidden = true;
   };
   form.addEventListener('change', update);

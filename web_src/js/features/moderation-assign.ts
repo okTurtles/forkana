@@ -8,7 +8,8 @@ import {errorText, isOutside, isPhone, jsonBody, keepForReload, takeKept} from '
    the list of custom/templates/moderation/assign_picker.tmpl, POST
    /-/moderation/cases/{index}/assign-to (the #521 contract: `assignee`, 0 for Unassigned), and
    the green message after the reload, whose Undo sends Assign to… back to the previous holder.
-   Unassign me is Assign to… Unassigned, so its answer names the holder Undo gives it back to. */
+   Unassign me posts /unassign, which refuses a doer who no longer holds the case; its Undo
+   gives the case back to the doer. */
 
 type Translate = (key: AssignMessageKey, ...args: Array<string | number>) => string;
 
@@ -16,7 +17,7 @@ export type UserRef = {id: number, name: string, avatar: string} | null;
 export type Moderator = {id: number, name: string, avatar: string, mine: number, at_limit: boolean, is_admin: boolean};
 
 const keptKey = 'moderation-assign-message';
-type Kept = {text?: string, error?: string, undo?: {link: string, assignee: number}};
+export type Kept = {text?: string, error?: string, undo?: {link: string, assignee: number}};
 
 /* The green message after Assign to… or Unassign me, from the answer's new and previous holder. */
 export function confirmationText(title: string, assignee: UserRef, previous: UserRef, doerId: number, tr: Translate = t): string {
@@ -45,26 +46,23 @@ let busy = false;
    case or escalated, or one already holds it): the page reloads to show it. The others are
    about the chosen moderator (target_holds, target_at_limit, target_own_case…): only their
    message is shown. */
-const staleCodes = ['closed', 'cannot_act', 'already_assigned'];
+const staleCodes = ['closed', 'cannot_act', 'already_assigned', 'not_yours'];
 
-/* Gives the case to `assignee` (0: Unassigned), then reloads with the green message. A stale
-   refusal reloads too, with its message, so the page shows who holds it now. */
-export async function assignCase(link: string, assignee: number, title: string) {
+/* Posts an assignment action, then reloads with what `confirm` makes of the answer (the green
+   message and its Undo). A stale refusal reloads too, with its message, so the page shows who
+   holds the case now; another refusal is only shown. */
+async function postAssignment(url: string, data: URLSearchParams, confirm: (body: any) => Kept) {
   if (busy) return;
   busy = true;
   let status = 0;
   let body: any = null;
   try {
-    const resp = await POST(`${link}/assign-to`, {data: new URLSearchParams({assignee: String(assignee)})});
+    const resp = await POST(url, {data});
     status = resp.status;
     body = await jsonBody(resp);
   } catch {}
   if (status === 200 && body) {
-    const previous: UserRef = body.previous_assignee ?? null;
-    const now: UserRef = body.assignee ?? null;
-    const kept: Kept = {text: confirmationText(title, now, previous, doerId())};
-    if ((previous?.id ?? 0) !== (now?.id ?? 0)) kept.undo = {link, assignee: previous?.id ?? 0};
-    keepForReload(keptKey, kept);
+    keepForReload(keptKey, confirm(body));
     window.location.reload();
     return;
   }
@@ -75,6 +73,30 @@ export async function assignCase(link: string, assignee: number, title: string) 
   }
   busy = false;
   showErrorToast(error);
+}
+
+/* Gives the case to `assignee` (0: Unassigned), from Assign to…. Undo gives it back to the
+   holder the answer names. */
+export function assignCase(link: string, assignee: number, title: string) {
+  return postAssignment(`${link}/assign-to`, new URLSearchParams({assignee: String(assignee)}), (body) => {
+    const previous: UserRef = body.previous_assignee ?? null;
+    const now: UserRef = body.assignee ?? null;
+    const kept: Kept = {text: confirmationText(title, now, previous, doerId())};
+    if ((previous?.id ?? 0) !== (now?.id ?? 0)) kept.undo = {link, assignee: previous?.id ?? 0};
+    return kept;
+  });
+}
+
+/* What Unassign me keeps for the reloaded page: the green message, and Undo, which gives the
+   case back to the doer (who held it: /unassign refuses anyone else). */
+export function unassignedKept(link: string, title: string, doer: number, tr: Translate = t): Kept {
+  return {text: tr('moderation.assign.unassigned_done', title), undo: {link, assignee: doer}};
+}
+
+/* Unassign me: POST /unassign, which answers not_yours when the doer no longer holds the case
+   (a stale page), where Assign to… Unassigned would take it from its new holder. */
+export function unassignMe(link: string, title: string) {
+  return postAssignment(`${link}/unassign`, new URLSearchParams(), () => unassignedKept(link, title, doerId()));
 }
 
 async function undo(kept: Kept, banner: HTMLElement) {
@@ -293,11 +315,11 @@ export function initModerationAssign() {
       openPicker(open);
       return;
     }
-    const direct = target.closest<HTMLElement>('[data-assign-to]');
-    if (direct) {
+    const unassign = target.closest<HTMLElement>('[data-unassign-me]');
+    if (unassign) {
       e.preventDefault();
-      direct.closest<HTMLDetailsElement>('details.moderation-menu')?.removeAttribute('open');
-      assignCase(direct.getAttribute('data-case-link'), Number(direct.getAttribute('data-assign-to')), direct.getAttribute('data-case-title'));
+      unassign.closest<HTMLDetailsElement>('details.moderation-menu')?.removeAttribute('open');
+      unassignMe(unassign.getAttribute('data-case-link'), unassign.getAttribute('data-case-title'));
     }
   });
 }

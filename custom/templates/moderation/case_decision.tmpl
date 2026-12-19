@@ -83,7 +83,7 @@
 					<input type="radio" name="decision" value="removed">
 					<span class="moderation-option-text">
 						<span class="moderation-option-title">{{ctx.Locale.Tr "moderation.case.decision.remove"}}</span>
-						<span class="moderation-option-desc">{{ctx.Locale.Tr "moderation.case.decision.remove_desc" $noun $owner}}</span>
+						<span class="moderation-option-desc">{{ctx.Locale.Tr "moderation.case.decision.remove_desc" (Iif $d.CanRemoveSection $noun (ctx.Locale.Tr "moderation.case.noun_article")) $owner}}</span>
 					</span>
 				</label>
 				<div class="moderation-option-details" hidden>
@@ -137,7 +137,8 @@
 								<input type="radio" name="owner_action" value="warn">
 								<span class="moderation-option-text">
 									<span class="moderation-option-title">{{ctx.Locale.Tr "moderation.case.action_warn"}}</span>
-									<span class="moderation-option-desc">{{if .RemovedBefore}}{{ctx.Locale.Tr "moderation.case.action_warn_suggested"}}{{else}}{{ctx.Locale.Tr "moderation.case.action_warn_desc" $owner}}{{end}}</span>
+									<span class="moderation-option-desc">{{ctx.Locale.Tr "moderation.case.action_warn_desc" $owner}}</span>
+									{{if .RemovedBefore}}<span class="moderation-option-desc moderation-suggestion">{{ctx.Locale.Tr "moderation.case.action_warn_suggested"}}</span>{{end}}
 								</span>
 							</label>
 							{{end}}

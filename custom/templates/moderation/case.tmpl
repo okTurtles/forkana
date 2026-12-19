@@ -51,7 +51,6 @@
 		"moderation.case.missing_action" (ctx.Locale.Tr "moderation.case.missing_action")
 		"moderation.case.missing_note_owner" (ctx.Locale.Tr "moderation.case.missing_note_owner")
 		"moderation.case.missing_note_reporters" (ctx.Locale.Tr "moderation.case.missing_note_reporters")
-		"moderation.case.decide_failed" (ctx.Locale.Tr "moderation.case.decide_failed")
 		"moderation.case.action_failed" (ctx.Locale.Tr "moderation.case.action_failed")
 	)}}">
 
@@ -161,7 +160,7 @@
 						</button>
 					{{end}}
 					{{if and (not $c.IsClosed) $r.IsMine}}
-						<button type="button" class="moderation-menu-option moderation-menu-option-last" data-assign-to="0" data-case-link="{{$r.Link}}" data-case-title="{{$title}}">
+						<button type="button" class="moderation-menu-option moderation-menu-option-last" data-unassign-me data-case-link="{{$r.Link}}" data-case-title="{{$title}}">
 							<span class="moderation-menu-icon">{{svg "octicon-person" 20}}</span>
 							<span class="moderation-menu-option-text"><span>{{ctx.Locale.Tr "moderation.queue.unassign_me"}}</span></span>
 						</button>
@@ -380,7 +379,7 @@
 				</div>
 				<div class="moderation-confirm-body">
 					<label class="moderation-field-label" for="moderation-reopen-reason">{{ctx.Locale.Tr "moderation.case.reopen_reason"}}</label>
-					<textarea class="moderation-input moderation-textarea" id="moderation-reopen-reason" name="reason" rows="3" maxlength="255" required></textarea>
+					<textarea class="moderation-input moderation-textarea" id="moderation-reopen-reason" name="reason" rows="3" required></textarea>
 					<p class="moderation-form-error" role="alert" hidden></p>
 				</div>
 				<div class="moderation-confirm-footer">

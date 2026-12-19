@@ -355,7 +355,7 @@
 }
 
 .moderation-case-page .moderation-reason-label {
-  max-width: none;
+  max-width: 100%;
 }
 
 .moderation-case-status {
@@ -385,11 +385,21 @@
   color: var(--color-text-primary);
 }
 
-.moderation-status-label.status-deadline_passed,
+/* the statuses' colours as in the queue (moderation-queue.css): a passed deadline in red,
+   waiting and closed muted */
 .moderation-status-label.status-needs_reply,
 .moderation-status-label.status-source_added {
   border-color: var(--color-attention-fg);
   color: var(--color-attention-fg);
+}
+
+.moderation-status-label.status-deadline_passed {
+  border-color: var(--color-danger-fg);
+  color: var(--color-danger-fg);
+}
+
+.moderation-status-label:is(.status-waiting_admin, .status-waiting_owner, .closed) {
+  color: var(--color-muted-text);
 }
 
 /* Label Warned (8703:31758): the #9a6700 outline and text */
@@ -818,6 +828,9 @@
 .moderation-case-report-name {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 14px;
   line-height: 16.94px;
   font-weight: var(--font-weight-medium, 500);
@@ -825,6 +838,8 @@
 }
 
 .moderation-case-report-time {
+  flex-shrink: 0;
+  white-space: nowrap;
   font-size: 12px;
   line-height: 14.52px;
   color: var(--color-muted-text);
@@ -1024,6 +1039,11 @@
 }
 
 /* ── Not in Figma yet (#543, Pierre's decision): built from the page's own parts ──────── */
+
+/* Forkana's suggestion under Warn, after its description */
+.moderation-suggestion {
+  color: var(--color-primary);
+}
 
 /* a report's verdict: the status Label, green when upheld, muted when dismissed or closed */
 .moderation-verdict.verdict-upheld {

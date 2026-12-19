@@ -68,7 +68,7 @@
 								<span class="moderation-menu-option-text"><span>{{ctx.Locale.Tr "moderation.queue.assign_to"}}</span></span>
 							</button>
 							{{end}}
-							<button type="button" class="moderation-menu-option" data-assign-to="0" data-case-link="{{$r.Link}}" data-case-title="{{$title}}">
+							<button type="button" class="moderation-menu-option" data-unassign-me data-case-link="{{$r.Link}}" data-case-title="{{$title}}">
 								<span class="moderation-menu-check">{{svg "octicon-person"}}</span>
 								<span class="moderation-menu-option-text"><span>{{ctx.Locale.Tr "moderation.queue.unassign_me"}}</span></span>
 							</button>
@@ -84,7 +84,7 @@
 				{{end}}
 			</div>
 			{{if not $r.IsClosed}}
-				<button type="button" class="forkana-btn forkana-btn-secondary moderation-unassign-button moderation-phone-only" data-assign-to="0" data-case-link="{{$r.Link}}" data-case-title="{{$title}}">{{svg "octicon-person"}}<span>{{ctx.Locale.Tr "moderation.queue.unassign_me"}}</span></button>
+				<button type="button" class="forkana-btn forkana-btn-secondary moderation-unassign-button moderation-phone-only" data-unassign-me data-case-link="{{$r.Link}}" data-case-title="{{$title}}">{{svg "octicon-person"}}<span>{{ctx.Locale.Tr "moderation.queue.unassign_me"}}</span></button>
 			{{end}}
 		{{else if $r.Assignee}}
 			<span class="moderation-assignee">{{ctx.AvatarUtils.Avatar $r.Assignee 20}}<span class="moderation-assignee-name">{{$r.Assignee.GetDisplayName}}</span></span>
