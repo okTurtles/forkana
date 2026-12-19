@@ -230,7 +230,13 @@ function initDialogs(page: HTMLElement) {
     const name = opener.getAttribute('data-case-dialog');
     const dialog = page.querySelector<HTMLDialogElement>(`#moderation-${name}-dialog`);
     if (!dialog) return;
+    opener.closest<HTMLDetailsElement>('details.moderation-menu')?.removeAttribute('open');
     dialog.showModal();
+    // the reopen dialog is a form of the page; the two others are filled when first opened
+    if (name !== 'article' && name !== 'compare') {
+      dialog.querySelector<HTMLElement>('textarea')?.focus();
+      return;
+    }
     if (loaded.has(name)) return;
     loaded.add(name);
     const ok = name === 'article' ? await fillArticle(dialog, link) : await fillCompare(dialog, link, index);
@@ -238,16 +244,31 @@ function initDialogs(page: HTMLElement) {
   });
 }
 
-/* ── The page's own messages (Change part) ───────────────────────────────────────────── */
+/* ── The page's own messages (Change part, a decision) ───────────────────────────────── */
+
+type Kept = {text?: string, error?: string, closedCases?: Array<{index: number, link: string}>};
 
 function showKept(page: HTMLElement) {
-  const kept = takeKept<{text?: string, error?: string}>(keptKey);
+  const kept = takeKept<Kept>(keptKey);
   if (kept?.error) showErrorToast(kept.error);
   const template = document.querySelector<HTMLTemplateElement>('#moderation-assign-banner-template');
   const slot = page.querySelector('[data-assign-banner-slot]');
-  if (!kept?.text || !template || !slot) return;
+  if (!(kept?.text || kept?.closedCases?.length) || !template || !slot) return;
   const banner = template.content.firstElementChild.cloneNode(true) as HTMLElement;
-  banner.querySelector('[data-banner-text]').textContent = kept.text;
+  const text = banner.querySelector('[data-banner-text]');
+  if (kept.text) {
+    text.textContent = kept.text;
+  } else {
+    // a whole-article removal: the other cases it closed, as links
+    text.textContent = t('moderation.case.closed_cases');
+    for (const c of kept.closedCases) {
+      const a = document.createElement('a');
+      a.className = 'forkana-link';
+      a.href = c.link;
+      a.textContent = `#${c.index}`;
+      text.append(' ', a);
+    }
+  }
   banner.querySelector('[data-banner-dismiss]').addEventListener('click', () => banner.remove());
   slot.append(banner);
 }
@@ -309,23 +330,31 @@ function initReporters(page: HTMLElement) {
   });
 }
 
-/* ── The decision ────────────────────────────────────────────────────────────────────── */
+/* ── The decision (the #522 contract: POST {case}/decide) ────────────────────────────── */
 
-export type Decision = 'dismiss' | 'resolved' | 'sources' | 'remove' | 'escalate';
+export const noteMaxLength = 2000;
+export const deadlineMaxDays = 90;
+export const reasonMaxLength = 255;
+
+export type Decision = 'dismissed' | 'resolved' | 'sources-requested' | 'removed' | 'escalated';
 export type DecisionValues = {
-  decision: string, deadline: string, scope: string, action: string,
-  note_owner: string, note_admin: string, note_reporters: string, hasOwner: boolean,
+  decision: string, deadline: string, remove_scope: string, owner_action: string,
+  owner_note: string, admin_note: string, reporter_note: string, passages: string[],
+  hasPassages: boolean, // Request sources lists passages: at least one is needed
+  hasAction: boolean, // Remove asks for the action on the owner
 };
 export type DecisionError = {field: string, message: string};
 
-/* Which notes a decision asks for, and whether the reporters' is required: the owner's for
-   Request sources and Remove, the site admin's for Escalate, the reporters' with every verdict
-   (required on a dismissal, optional on an upheld one), none for an escalation. */
+/* Which notes a decision takes, as the server reads them: the owner's with every decision but
+   Escalate (required), the reporters' with every one but Escalate (required on a dismissal),
+   Escalate's optional note to the site admin. */
 export function decisionFields(decision: string): {owner: boolean, admin: boolean, reporters: 'required' | 'optional' | 'none'} {
+  const chosen = Boolean(decision);
+  const escalated = decision === 'escalated';
   return {
-    owner: decision === 'sources' || decision === 'remove',
-    admin: decision === 'escalate',
-    reporters: decision === 'dismiss' ? 'required' : decision === 'escalate' || !decision ? 'none' : 'optional',
+    owner: chosen && !escalated,
+    admin: escalated,
+    reporters: decision === 'dismissed' ? 'required' : !chosen || escalated ? 'none' : 'optional',
   };
 }
 
@@ -335,35 +364,47 @@ export function dateAfter(from: Date, days: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-/* The first thing the form misses, or null when it can be applied. `today` is yyyy-mm-dd. */
-export function validateDecision(v: DecisionValues, today: string, owner: string, tr: Translate = t): DecisionError | null {
+/* The first thing the form misses, or null when it can be applied, by the server's rules (the
+   server checks again). `today` and `latest` (today + 90 days) are yyyy-mm-dd. */
+export function validateDecision(v: DecisionValues, today: string, latest: string, owner: string, tr: Translate = t): DecisionError | null {
   if (!v.decision) return {field: 'decision', message: tr('moderation.case.missing_decision')};
-  if (v.decision === 'sources' && (!/^\d{4}-\d{2}-\d{2}$/.test(v.deadline) || v.deadline <= today)) {
-    return {field: 'deadline', message: tr('moderation.case.missing_deadline')};
+  if (v.decision === 'sources-requested') {
+    if (v.hasPassages && !v.passages.length) return {field: 'passages', message: tr('moderation.case.missing_passages')};
+    // empty is the default deadline
+    if (v.deadline && (!/^\d{4}-\d{2}-\d{2}$/.test(v.deadline) || v.deadline <= today || v.deadline > latest)) {
+      return {field: 'deadline', message: tr('moderation.case.missing_deadline', deadlineMaxDays)};
+    }
   }
-  if (v.decision === 'remove') {
-    if (v.scope !== 'section' && v.scope !== 'article') return {field: 'scope', message: tr('moderation.case.missing_scope')};
-    if (v.hasOwner && v.action !== 'none' && v.action !== 'warn') return {field: 'action', message: tr('moderation.case.missing_action', owner)};
+  if (v.decision === 'removed') {
+    if (v.remove_scope !== 'section' && v.remove_scope !== 'article') return {field: 'remove_scope', message: tr('moderation.case.missing_scope')};
+    if (v.hasAction && v.owner_action !== 'none' && v.owner_action !== 'warn') return {field: 'owner_action', message: tr('moderation.case.missing_action', owner)};
   }
   const fields = decisionFields(v.decision);
-  if (fields.owner && !v.note_owner.trim()) return {field: 'note_owner', message: tr('moderation.case.missing_note_owner', owner)};
-  if (fields.admin && !v.note_admin.trim()) return {field: 'note_admin', message: tr('moderation.case.missing_note_admin')};
-  if (fields.reporters === 'required' && !v.note_reporters.trim()) return {field: 'note_reporters', message: tr('moderation.case.missing_note_reporters')};
+  if (fields.owner && !v.owner_note.trim()) return {field: 'owner_note', message: tr('moderation.case.missing_note_owner', owner)};
+  if (fields.reporters === 'required' && !v.reporter_note.trim()) return {field: 'reporter_note', message: tr('moderation.case.missing_note_reporters')};
+  const sent: Array<[string, string, boolean]> = [['owner_note', v.owner_note, fields.owner], ['reporter_note', v.reporter_note, fields.reporters !== 'none'], ['admin_note', v.admin_note, fields.admin]];
+  for (const [name, text, shown] of sent) {
+    if (shown && Array.from(text.trim()).length > noteMaxLength) return {field: name, message: tr('moderation.case.note_too_long', noteMaxLength)};
+  }
   return null;
 }
 
-/* The fields the decision sends: only those of the chosen decision. */
+/* The fields the decision sends: only those of the chosen decision (an owner_action outside
+   Remove is refused, even "none"). */
 export function decisionPayload(v: DecisionValues): URLSearchParams {
   const data = new URLSearchParams({decision: v.decision});
-  if (v.decision === 'sources') data.set('deadline', v.deadline);
-  if (v.decision === 'remove') {
-    data.set('scope', v.scope);
-    if (v.hasOwner) data.set('action', v.action);
-  }
   const fields = decisionFields(v.decision);
-  if (fields.owner) data.set('note_owner', v.note_owner.trim());
-  if (fields.admin) data.set('note_admin', v.note_admin.trim());
-  if (fields.reporters !== 'none' && v.note_reporters.trim()) data.set('note_reporters', v.note_reporters.trim());
+  if (fields.owner) data.set('owner_note', v.owner_note.trim());
+  if (fields.reporters !== 'none' && v.reporter_note.trim()) data.set('reporter_note', v.reporter_note.trim());
+  if (fields.admin && v.admin_note.trim()) data.set('admin_note', v.admin_note.trim());
+  if (v.decision === 'sources-requested') {
+    for (const id of v.passages) data.append('passages', id);
+    if (v.deadline) data.set('deadline', v.deadline);
+  }
+  if (v.decision === 'removed') {
+    data.set('remove_scope', v.remove_scope);
+    if (v.hasAction) data.set('owner_action', v.owner_action || 'none');
+  }
   return data;
 }
 
@@ -371,17 +412,29 @@ function formValues(form: HTMLFormElement): DecisionValues {
   const data = new FormData(form);
   const value = (name: string) => String(data.get(name) ?? '');
   return {
-    decision: value('decision'), deadline: value('deadline'), scope: value('scope'), action: value('action'),
-    note_owner: value('note_owner'), note_admin: value('note_admin'), note_reporters: value('note_reporters'),
-    hasOwner: Boolean(form.querySelector('input[name="action"]')),
+    decision: value('decision'), deadline: value('deadline'), remove_scope: value('remove_scope'), owner_action: value('owner_action'),
+    owner_note: value('owner_note'), admin_note: value('admin_note'), reporter_note: value('reporter_note'),
+    passages: data.getAll('passages').map(String),
+    hasPassages: Boolean(form.querySelector('input[name="passages"]')),
+    hasAction: Boolean(form.querySelector('input[name="owner_action"]')),
   };
 }
 
-/* Applies the decision.
-   TODO(#522): the decision endpoint isn't served yet. This posts the form's fields to the
-   placeholder route below; replace the route and the answer's handling with #522's contract
-   when it lands (until then the POST answers 404, shown as the failure toast). */
-async function submitDecision(form: HTMLFormElement, button: HTMLButtonElement) {
+/* What a refusal of /decide says: its translated errorMessage, and for Remove this section
+   the alternative the contract names when the section is gone (too_large's and stale's
+   messages already say what to do). */
+export function decideError(body: any, fallback: string, tr: Translate = t): string {
+  const message = errorText(body, fallback);
+  return body?.code === 'section_gone' ? `${message} ${tr('moderation.case.section_gone_hint')}` : message;
+}
+
+type CaseRef = {index: number, link: string};
+
+/* Applies the decision. A decision that closes the case, Request sources and Escalate all
+   reload the page, which then shows the case closed or waiting; a whole-article removal
+   lists the other cases it closed. A refusal shows its message in the form; one that means the
+   case moved meanwhile (closed, not yours, can't act) reloads the page with it. */
+async function submitDecision(form: HTMLFormElement, button: HTMLButtonElement, error: HTMLElement) {
   button.disabled = true;
   let status = 0;
   let body: any = null;
@@ -390,12 +443,20 @@ async function submitDecision(form: HTMLFormElement, button: HTMLButtonElement) 
     status = resp.status;
     body = await jsonBody(resp);
   } catch {}
-  if (status >= 200 && status < 300) {
+  if (status === 200 && body) {
+    const closedCases: CaseRef[] = Array.isArray(body.closed_cases) ? body.closed_cases : [];
+    if (closedCases.length) keepForReload(keptKey, {closedCases});
+    window.location.reload();
+    return;
+  }
+  const message = decideError(body, t('moderation.case.action_failed'));
+  if (['closed', 'not_yours', 'cannot_act'].includes(body?.code) && keepForReload(keptKey, {error: message})) {
     window.location.reload();
     return;
   }
   button.disabled = false;
-  showErrorToast(t('moderation.case.decide_failed', errorText(body, t('moderation.case.action_failed'))));
+  error.textContent = message;
+  error.hidden = false;
 }
 
 function initDecision(page: HTMLElement) {
@@ -407,11 +468,11 @@ function initDecision(page: HTMLElement) {
   const owner = form.getAttribute('data-owner') ?? '';
   const field = (name: string) => form.querySelector<HTMLElement>(`[data-field="${name}"]`);
 
-  // the deadline: 14 days from today by default, after today at the earliest
+  // the deadline: the server's default (today + 14 days), after today, at most 90 days away
   const deadline = form.querySelector<HTMLInputElement>('input[name="deadline"]');
   if (deadline) {
-    deadline.value = dateAfter(new Date(), Number(deadline.getAttribute('data-default-days') ?? 14));
     deadline.min = dateAfter(new Date(), 1);
+    deadline.max = dateAfter(new Date(), deadlineMaxDays);
   }
 
   const update = () => {
@@ -423,17 +484,17 @@ function initDecision(page: HTMLElement) {
       if (details) details.hidden = !chosen;
     }
     const fields = decisionFields(v.decision);
-    field('note_owner').hidden = !fields.owner;
-    const ownerNote = field('note_owner').querySelector('textarea');
-    ownerNote.placeholder = ownerNote.getAttribute(v.decision === 'sources' ? 'data-placeholder-sources' : 'data-placeholder-remove') ?? '';
-    field('note_admin').hidden = !fields.admin;
-    field('note_reporters').hidden = fields.reporters === 'none';
-    const reportersLabel = field('note_reporters').querySelector('label');
+    field('owner_note').hidden = !fields.owner;
+    const ownerNote = field('owner_note').querySelector('textarea');
+    ownerNote.placeholder = ownerNote.getAttribute(v.decision === 'sources-requested' ? 'data-placeholder-sources' : 'data-placeholder-default') ?? '';
+    field('admin_note').hidden = !fields.admin;
+    field('reporter_note').hidden = fields.reporters === 'none';
+    const reportersLabel = field('reporter_note').querySelector('label');
     reportersLabel.textContent = reportersLabel.getAttribute(fields.reporters === 'required' ? 'data-label-required' : 'data-label-optional');
     const hint = form.querySelector<HTMLElement>('.moderation-whole-hint');
-    if (hint && form.querySelector('input[name="scope"][type="radio"]')) hint.hidden = v.scope !== 'article';
+    if (hint && form.querySelector('input[name="remove_scope"][type="radio"]')) hint.hidden = v.remove_scope !== 'article';
     for (const p of confirm?.querySelectorAll<HTMLElement>('[data-confirm-action]') ?? []) {
-      p.hidden = p.getAttribute('data-confirm-action') !== (v.action === 'warn' ? 'warn' : 'none');
+      p.hidden = p.getAttribute('data-confirm-action') !== (v.owner_action === 'warn' ? 'warn' : 'none');
     }
     // Apply decision is unavailable until a decision is chosen
     apply.disabled = !v.decision;
@@ -446,24 +507,69 @@ function initDecision(page: HTMLElement) {
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const v = formValues(form);
-    const problem = validateDecision(v, dateAfter(new Date(), 0), owner);
+    const now = new Date();
+    const problem = validateDecision(v, dateAfter(now, 0), dateAfter(now, deadlineMaxDays), owner);
     if (problem) {
       error.textContent = problem.message;
       error.hidden = false;
-      const target = form.querySelector<HTMLElement>(`[name="${problem.field}"]:not([type="hidden"])`);
-      target?.focus();
+      form.querySelector<HTMLElement>(`[name="${problem.field}"]:not([type="hidden"])`)?.focus();
       return;
     }
     // the only decision that asks first: it affects the whole article (1.6g, 8627:3107)
-    if (v.decision === 'remove' && v.scope === 'article' && confirm) {
+    if (v.decision === 'removed' && v.remove_scope === 'article' && confirm) {
       confirm.showModal();
       return;
     }
-    submitDecision(form, apply);
+    submitDecision(form, apply, error);
   });
   confirm?.querySelector('[data-confirm-remove]').addEventListener('click', () => {
     confirm.close();
-    submitDecision(form, apply);
+    submitDecision(form, apply, error);
+  });
+}
+
+/* ── Reopen (POST {case}/reopen) ──────────────────────────────────────────────────────── */
+
+/* The reason's problem, or null: 1 to 255 characters once trimmed. */
+export function reasonError(reason: string, tr: Translate = t): string | null {
+  const trimmed = reason.trim();
+  if (!trimmed) return tr('moderation.case.missing_reason');
+  if (Array.from(trimmed).length > reasonMaxLength) return tr('moderation.case.reason_too_long', reasonMaxLength);
+  return null;
+}
+
+function initReopen(page: HTMLElement) {
+  const form = page.querySelector<HTMLFormElement>('.moderation-reopen-form');
+  if (!form) return;
+  const error = form.querySelector<HTMLElement>('.moderation-form-error');
+  const reason = form.querySelector<HTMLTextAreaElement>('textarea[name="reason"]');
+  const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+  reason.addEventListener('input', () => { error.hidden = true });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const problem = reasonError(reason.value);
+    if (problem) {
+      error.textContent = problem;
+      error.hidden = false;
+      reason.focus();
+      return;
+    }
+    submit.disabled = true;
+    let status = 0;
+    let body: any = null;
+    try {
+      const resp = await POST(form.getAttribute('data-reopen-url'), {data: new URLSearchParams({reason: reason.value.trim()})});
+      status = resp.status;
+      body = await jsonBody(resp);
+    } catch {}
+    if (status === 200 && body?.case?.link) {
+      window.location.assign(body.case.link);
+      return;
+    }
+    // not_closed, merged, open_case_exists, article_removed, bad_reason…: their own message
+    submit.disabled = false;
+    error.textContent = errorText(body, t('moderation.case.action_failed'));
+    error.hidden = false;
   });
 }
 
@@ -479,4 +585,5 @@ export function initModerationCase() {
   initDialogs(page);
   initChangePart(page);
   initDecision(page);
+  initReopen(page);
 }

@@ -41,8 +41,14 @@ const doerId = () => Number(document.querySelector('[data-user-id]')?.getAttribu
 
 let busy = false;
 
-/* Gives the case to `assignee` (0: Unassigned), then reloads with the green message. A 409 (the
-   case moved meanwhile) reloads too, with its message, so the page shows who holds it now. */
+/* The refusals that mean the case itself moved meanwhile (it closed, it's now someone's own
+   case or escalated, or one already holds it): the page reloads to show it. The others are
+   about the chosen moderator (target_holds, target_at_limit, target_own_case…): only their
+   message is shown. */
+const staleCodes = ['closed', 'cannot_act', 'already_assigned'];
+
+/* Gives the case to `assignee` (0: Unassigned), then reloads with the green message. A stale
+   refusal reloads too, with its message, so the page shows who holds it now. */
 export async function assignCase(link: string, assignee: number, title: string) {
   if (busy) return;
   busy = true;
@@ -63,7 +69,7 @@ export async function assignCase(link: string, assignee: number, title: string) 
     return;
   }
   const error = errorText(body, t('moderation.assign.failed'));
-  if (status === 409 && keepForReload(keptKey, {error})) {
+  if (status === 409 && staleCodes.includes(body?.code) && keepForReload(keptKey, {error})) {
     window.location.reload();
     return;
   }

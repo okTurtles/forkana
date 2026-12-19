@@ -134,15 +134,12 @@ func TestModerationCase(t *testing.T) {
 		assert.True(t, doc.Find(`.moderation-case-section [data-line="7"]`).HasClass("heading"))
 
 		// the changes, for the script to draw; the switcher (two open cases on the article);
-		// Change part; the decision, nothing chosen and Apply unavailable
+		// Change part; no decision box for a moderator who doesn't hold the case
 		assert.NotEmpty(t, doc.Find(".moderation-case-changes [data-case-hunks]").AttrOr("data-case-hunks", ""))
 		assert.Contains(t, doc.Find(".moderation-switcher-menu > summary").Text(), "of 2 on this article")
 		assert.Equal(t, 4, doc.Find(".moderation-part-menu [data-part-id]").Length(), "Introduction, Early life, Career, the whole article")
-		assert.Equal(t, 5, doc.Find(`#moderation-decision input[name="decision"]`).Length())
-		assert.Zero(t, doc.Find(`#moderation-decision input[name="decision"][checked]`).Length())
-		_, disabled := doc.Find(".moderation-apply").Attr("disabled")
-		assert.True(t, disabled)
-		assert.Zero(t, doc.Find(`input[name="action"][value="suspend"], input[name="action"][value="ban"]`).Length(), "no Suspend or Ban in Story 1")
+		assert.Zero(t, doc.Find("#moderation-decision").Length())
+		assert.NotEmpty(t, doc.Find(".moderation-case-cannot-decide").Text())
 	})
 
 	t.Run("View", func(t *testing.T) {
@@ -341,6 +338,19 @@ func TestModerationCase(t *testing.T) {
 		var cmp moderation_service.CaseCompare
 		DecodeJSON(t, adminSession.MakeRequest(t, NewRequest(t, "GET", wholeURL+"/compare"), http.StatusOK), &cmp)
 		assert.Equal(t, reportedSHA, cmp.From, "the page and the dialogs agree")
+
+		// held, the whole-article case's box: nothing chosen, Apply unavailable, the whole
+		// article as the only scope (no CanRemoveSection), no Suspend or Ban
+		adminSession.MakeRequest(t, NewRequestWithValues(t, "POST", wholeURL+"/assign", map[string]string{"_csrf": GetUserCSRFToken(t, adminSession)}), http.StatusOK)
+		doc := NewHTMLParser(t, adminSession.MakeRequest(t, NewRequest(t, "GET", wholeURL), http.StatusOK).Body)
+		assert.Equal(t, 4, doc.Find(`#moderation-decision input[name="decision"]`).Length(), "a site admin: no Escalate")
+		assert.Zero(t, doc.Find(`#moderation-decision input[name="decision"][checked]`).Length())
+		_, disabled := doc.Find(".moderation-apply").Attr("disabled")
+		assert.True(t, disabled)
+		assert.Zero(t, doc.Find(`input[name="remove_scope"][value="section"]`).Length())
+		assert.Equal(t, 1, doc.Find(`input[type="hidden"][name="remove_scope"][value="article"]`).Length())
+		assert.Zero(t, doc.Find(`input[name="owner_action"][value="suspend"], input[name="owner_action"][value="ban"]`).Length(), "no Suspend or Ban in Story 1")
+		assert.Zero(t, doc.Find(`input[name="passages"]`).Length(), "a whole-article report: no passage list")
 
 		t.Run("ReportedMissing", func(t *testing.T) {
 			// the reported revision is gone (rewritten history): the page still opens
