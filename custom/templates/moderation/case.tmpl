@@ -21,7 +21,7 @@
 {{$noun := ctx.Locale.Tr (Iif (and $a (not $r.Part.IsWhole)) "moderation.case.noun_section" "moderation.case.noun_article")}}
 {{$ownerName := ""}}
 {{if $c.Owner}}{{$ownerName = $c.Owner.User.Name}}{{end}}
-{{$canDecide := and (not $c.IsClosed) $r.CanAct}}
+{{$canDecide := $c.Decision.CanDecide}}
 {{$others := 0}}
 {{if and $c.Switcher.Position (gt (len $c.Switcher.Cases) 1)}}{{$others = Eval (len $c.Switcher.Cases) "-" 1}}{{end}}
 <div class="moderation-case-page{{if $canDecide}} has-decision{{end}}" data-user-id="{{.SignedUser.ID}}" data-case-link="{{$r.Link}}" data-case-index="{{$r.Index}}" data-case-title="{{$title}}" data-owner-name="{{$ownerName}}"
@@ -41,10 +41,15 @@
 		"moderation.case.compare_unavailable" (ctx.Locale.Tr "moderation.case.compare_unavailable")
 		"moderation.case.missing_decision" (ctx.Locale.Tr "moderation.case.missing_decision")
 		"moderation.case.missing_deadline" (ctx.Locale.Tr "moderation.case.missing_deadline")
+		"moderation.case.missing_passages" (ctx.Locale.Tr "moderation.case.missing_passages")
+		"moderation.case.note_too_long" (ctx.Locale.Tr "moderation.case.note_too_long")
+		"moderation.case.section_gone_hint" (ctx.Locale.Tr "moderation.case.section_gone_hint")
+		"moderation.case.closed_cases" (ctx.Locale.Tr "moderation.case.closed_cases")
+		"moderation.case.missing_reason" (ctx.Locale.Tr "moderation.case.missing_reason")
+		"moderation.case.reason_too_long" (ctx.Locale.Tr "moderation.case.reason_too_long")
 		"moderation.case.missing_scope" (ctx.Locale.Tr "moderation.case.missing_scope")
 		"moderation.case.missing_action" (ctx.Locale.Tr "moderation.case.missing_action")
 		"moderation.case.missing_note_owner" (ctx.Locale.Tr "moderation.case.missing_note_owner")
-		"moderation.case.missing_note_admin" (ctx.Locale.Tr "moderation.case.missing_note_admin")
 		"moderation.case.missing_note_reporters" (ctx.Locale.Tr "moderation.case.missing_note_reporters")
 		"moderation.case.decide_failed" (ctx.Locale.Tr "moderation.case.decide_failed")
 		"moderation.case.action_failed" (ctx.Locale.Tr "moderation.case.action_failed")
@@ -159,6 +164,13 @@
 						<button type="button" class="moderation-menu-option moderation-menu-option-last" data-assign-to="0" data-case-link="{{$r.Link}}" data-case-title="{{$title}}">
 							<span class="moderation-menu-icon">{{svg "octicon-person" 20}}</span>
 							<span class="moderation-menu-option-text"><span>{{ctx.Locale.Tr "moderation.queue.unassign_me"}}</span></span>
+						</button>
+					{{end}}
+					{{/* not in Figma: Reopen case, on a closed case that can be reopened */}}
+					{{if $c.Decision.CanReopen}}
+						<button type="button" class="moderation-menu-option moderation-menu-option-last" data-case-dialog="reopen">
+							<span class="moderation-menu-icon">{{svg "octicon-issue-reopened" 20}}</span>
+							<span class="moderation-menu-option-text"><span>{{ctx.Locale.Tr "moderation.case.reopen"}}</span></span>
 						</button>
 					{{end}}
 				</div>
@@ -305,6 +317,8 @@
 									{{ctx.AvatarUtils.Avatar .Reporter 20}}
 									<span class="moderation-case-report-name">@{{.Reporter.Name}}</span>
 									{{if .OnHold}}<span class="moderation-status-label">{{ctx.Locale.Tr "moderation.case.on_hold"}}</span>{{end}}
+									{{/* not in Figma: the report's verdict, once the case has one */}}
+									{{if and (not .OnHold) (ne (print .Verdict) "pending")}}<span class="moderation-status-label moderation-verdict verdict-{{.Verdict}}" data-verdict="{{.Verdict}}">{{ctx.Locale.Tr (print "moderation.case.verdict." .Verdict)}}</span>{{end}}
 									<span class="moderation-case-report-time">{{DateUtils.TimeSince .CreatedUnix}}</span>
 									{{template "moderation/case_person_menu" (dict "Class" "moderation-reporter-menu" "Label" (ctx.Locale.Tr "moderation.case.reporter_menu") "Name" (print "@" .Reporter.Name) "Role" (ctx.Locale.Tr "moderation.case.reporter") "Owner" false)}}
 								</div>
@@ -320,11 +334,61 @@
 		</div>
 	</section>
 
-	{{/* Box/Decision (8703:31919), its Remove details (8625:2143) and the sticky bar (8703:31965) */}}
+	{{/* not in Figma: the case's latest decision (Case.Decision.Current) on a closed, escalated
+	     or reopened case, marked as the earlier one on a reopened case; its notes are plain text */}}
+	{{$escalated := and (not $c.IsClosed) (eq $r.Decision "escalated")}}
+	{{with $c.Decision.Current}}
+		{{if or $c.IsClosed $escalated $c.Banners.Reopened}}
+			{{$earlier := and $c.Banners.Reopened (not $c.IsClosed)}}
+			<section class="moderation-box moderation-case-latest" data-decision="{{.Decision}}">
+				<div class="moderation-box-header">
+					<h2>{{if $earlier}}{{ctx.Locale.Tr "moderation.case.earlier_decision"}}{{else}}{{ctx.Locale.Tr "moderation.case.latest_decision"}}{{end}}</h2>
+				</div>
+				<div class="moderation-box-body">
+					<p class="moderation-latest-line">
+						<strong>{{ctx.Locale.Tr (print "moderation.queue.decision." .Decision)}}</strong>
+						· {{ctx.Locale.Tr "moderation.case.decided_by" .By.GetDisplayName}}
+						· {{DateUtils.TimeSince .CreatedUnix}}
+						{{if $earlier}}<span class="moderation-status-label">{{ctx.Locale.Tr "moderation.case.earlier_mark"}}</span>{{end}}
+					</p>
+					{{if .OwnerNote}}<div class="moderation-latest-note"><span class="moderation-details-title">{{ctx.Locale.Tr "moderation.decision.owner_note"}}</span><p data-note="owner">{{.OwnerNote}}</p></div>{{end}}
+					{{if .ReporterNote}}<div class="moderation-latest-note"><span class="moderation-details-title">{{ctx.Locale.Tr "moderation.decision.reporter_note"}}</span><p data-note="reporter">{{.ReporterNote}}</p></div>{{end}}
+					{{if .AdminNote}}<div class="moderation-latest-note"><span class="moderation-details-title">{{ctx.Locale.Tr "moderation.decision.admin_note"}}</span><p data-note="admin">{{.AdminNote}}</p></div>{{end}}
+				</div>
+			</section>
+		{{end}}
+	{{end}}
+
+	{{/* Box/Decision (8703:31919), its Remove details (8625:2143) and the sticky bar (8703:31965):
+	     for whoever can decide (Case.Decision.CanDecide), a site admin on an escalated case
+	     included; otherwise, why not */}}
 	{{if $canDecide}}
 		{{template "moderation/case_decision" (dict "Case" $c "Title" $title "PartTitle" $partTitle "Noun" $noun "OwnerName" $ownerName "Others" $others)}}
 	{{else if not $c.IsClosed}}
-		<p class="moderation-case-note moderation-case-cannot-decide">{{ctx.Locale.Tr "moderation.case.cannot_decide"}}</p>
+		<p class="moderation-case-note moderation-case-cannot-decide">
+			{{if $escalated}}{{ctx.Locale.Tr "moderation.case.waiting_admin_decide"}}{{else if not $r.CanAct}}{{ctx.Locale.Tr "moderation.case.cannot_decide"}}{{else}}{{ctx.Locale.Tr "moderation.case.not_holder"}}{{end}}
+		</p>
+	{{end}}
+
+	{{/* not in Figma: Reopen case, with its reason (1 to 255 characters) */}}
+	{{if $c.Decision.CanReopen}}
+		<dialog class="moderation-dialog moderation-confirm-dialog moderation-reopen-dialog" id="moderation-reopen-dialog" aria-labelledby="moderation-reopen-title">
+			<form class="moderation-reopen-form" novalidate data-reopen-url="{{$r.Link}}/reopen">
+				<div class="moderation-confirm-header">
+					<h2 id="moderation-reopen-title">{{ctx.Locale.Tr "moderation.case.reopen_title"}}</h2>
+					<p>{{ctx.Locale.Tr "moderation.case.reopen_desc"}}</p>
+				</div>
+				<div class="moderation-confirm-body">
+					<label class="moderation-field-label" for="moderation-reopen-reason">{{ctx.Locale.Tr "moderation.case.reopen_reason"}}</label>
+					<textarea class="moderation-input moderation-textarea" id="moderation-reopen-reason" name="reason" rows="3" maxlength="255" required></textarea>
+					<p class="moderation-form-error" role="alert" hidden></p>
+				</div>
+				<div class="moderation-confirm-footer">
+					<button type="button" class="forkana-btn forkana-btn-secondary" data-dialog-close>{{ctx.Locale.Tr "moderation.case.cancel"}}</button>
+					<button type="submit" class="forkana-btn forkana-btn-primary">{{ctx.Locale.Tr "moderation.case.reopen_submit"}}</button>
+				</div>
+			</form>
+		</dialog>
 	{{end}}
 
 	{{/* Current article (1.6a 8291:35693) and Compare full article (1.6a2 8543:113698): filled

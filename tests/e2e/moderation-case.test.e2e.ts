@@ -1,6 +1,6 @@
 import {test, expect} from '@playwright/test';
 import {login_user, load_logged_in_context} from './utils_e2e.ts';
-import type {Browser, WorkerInfo} from '@playwright/test';
+import type {Browser, Page, WorkerInfo} from '@playwright/test';
 
 // The case page (#543, custom/templates/moderation/case.tmpl), after Figma 1.6 8703:31685
 // (mobile 8703:32175), 1.6 Actions 8705:29393, Assign to 8958:112807, Remove · details
@@ -93,51 +93,6 @@ test('the dialogs: current article, and compare', async ({browser}, workerInfo) 
   await expect(compare).toBeHidden();
 });
 
-test('the decision: nothing chosen, the checks, and the whole-article confirmation', async ({browser}, workerInfo) => {
-  const page = await moderatorPage(browser, workerInfo, caseLink);
-  const apply = page.locator('.moderation-apply');
-  await expect(apply).toBeDisabled();
-  await expect(page.locator('#moderation-decision input[name="decision"]:checked')).toHaveCount(0);
-
-  // No violation needs an explanation for the reporters
-  await page.locator('input[name="decision"][value="dismiss"]').check();
-  await expect(apply).toBeEnabled();
-  await expect(page.locator('[data-option="dismiss"]')).toHaveCSS('border-top-width', '2px');
-  await apply.click();
-  await expect(page.locator('.moderation-form-error')).toHaveText('Explain the decision to the reporters.');
-
-  // Request sources: a deadline 14 days ahead by default
-  await page.locator('input[name="decision"][value="sources"]').check();
-  const deadline = page.locator('input[name="deadline"]');
-  await expect(deadline).toBeVisible();
-  const expected = await page.evaluate(() => {
-    const d = new Date();
-    const t = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 14);
-    return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
-  });
-  await expect(deadline).toHaveValue(expected);
-
-  // Remove (a whole-article case): the action on the owner is None or Warn only, chosen by
-  // the moderator, then the note, then the confirmation
-  await page.locator('input[name="decision"][value="remove"]').check();
-  await expect(page.locator('input[name="action"]')).toHaveCount(2);
-  await expect(page.locator('input[name="action"]:checked')).toHaveCount(0);
-  await apply.click();
-  await expect(page.locator('.moderation-form-error')).toHaveText('Choose the action on user2.');
-  await page.locator('input[name="action"][value="warn"]').check();
-  await apply.click();
-  await expect(page.locator('.moderation-form-error')).toHaveText('Write a note to user2.');
-  await page.locator('#moderation-note-owner').fill('Spam links.');
-  await apply.click();
-  const confirm = page.locator('#moderation-confirm-dialog');
-  await expect(confirm).toBeVisible();
-  await expect(confirm.locator('h2')).toHaveText('Remove the whole article?');
-  await expect(confirm.locator('[data-confirm-action="warn"]')).toBeVisible();
-  await expect(confirm.locator('[data-confirm-remove]')).toHaveCSS('background-color', 'rgb(164, 14, 38)');
-  await confirm.locator('[data-dialog-close]').click();
-  await expect(confirm).toBeHidden();
-});
-
 test('Assign to…, the green message, and Undo', async ({browser}, workerInfo) => {
   const page = await moderatorPage(browser, workerInfo, caseLink);
   await page.locator('.moderation-actions-menu > summary').click();
@@ -185,4 +140,142 @@ test('on a phone: one column, the − / + list and no horizontal scroll', async 
   await expect(owner).toHaveAttribute('open', '');
   await page.mouse.click(20, 20);
   await expect(owner).not.toHaveAttribute('open', '');
+});
+
+// The decision (the #522 contract). The box is its holder's: the moderator takes the case first.
+async function takeCase(page: Page, link: string) {
+  const csrf = await page.evaluate(() => window.config.csrfToken);
+  expect((await page.request.post(`${link}/assign`, {headers: {'X-Csrf-Token': csrf}})).status()).toBe(200);
+  await page.reload();
+}
+
+test('the decision: only for its holder, the checks, the confirmation, then No violation', async ({browser}, workerInfo) => {
+  const page = await moderatorPage(browser, workerInfo, caseLink);
+  await expect(page.locator('#moderation-decision')).toHaveCount(0);
+  await expect(page.locator('.moderation-case-cannot-decide')).toContainText('assign it to yourself');
+  await takeCase(page, caseLink);
+
+  const apply = page.locator('.moderation-apply');
+  await expect(apply).toBeDisabled();
+  // a site admin can't escalate: the four others, nothing chosen
+  const values = await page.locator('#moderation-decision input[name="decision"]').evaluateAll((inputs: HTMLInputElement[]) => inputs.map((i) => i.value));
+  expect(values).toEqual(['dismissed', 'resolved', 'sources-requested', 'removed']);
+  await expect(page.locator('#moderation-decision input[name="decision"]:checked')).toHaveCount(0);
+
+  // Request sources: the server's default deadline, 90 days at most; no passage on a whole-article report
+  await page.locator('input[name="decision"][value="sources-requested"]').check();
+  const deadline = page.locator('input[name="deadline"]');
+  await expect(deadline).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
+  await expect(deadline).toHaveAttribute('max', /^\d{4}-\d{2}-\d{2}$/);
+  await expect(page.locator('input[name="passages"]')).toHaveCount(0);
+
+  // Remove (a whole-article case): the whole article only; None or Warn, chosen by the moderator
+  await page.locator('input[name="decision"][value="removed"]').check();
+  await expect(page.locator('input[name="remove_scope"][value="section"]')).toHaveCount(0);
+  await expect(page.locator('input[name="owner_action"]')).toHaveCount(2);
+  await expect(page.locator('input[name="owner_action"]:checked')).toHaveCount(0);
+  await apply.click();
+  await expect(page.locator('.moderation-form-error')).toHaveText('Choose the action on user2.');
+  await page.locator('input[name="owner_action"][value="warn"]').check();
+  await apply.click();
+  await expect(page.locator('.moderation-form-error')).toHaveText('Write a note to user2.');
+  await page.locator('#moderation-owner-note').fill('Spam links.');
+  await apply.click();
+  const confirm = page.locator('#moderation-confirm-dialog');
+  await expect(confirm).toBeVisible();
+  await expect(confirm.locator('h2')).toHaveText('Remove the whole article?');
+  await expect(confirm.locator('[data-confirm-action="warn"]')).toBeVisible();
+  await expect(confirm.locator('[data-confirm-remove]')).toHaveCSS('background-color', 'rgb(164, 14, 38)');
+  await confirm.locator('[data-dialog-close]').click();
+  await expect(confirm).toBeHidden();
+
+  // No violation needs the explanation for the reporters; then the case closes
+  await page.locator('input[name="decision"][value="dismissed"]').check();
+  await expect(page.locator('[data-option="dismissed"]')).toHaveCSS('border-top-width', '2px');
+  await page.locator('#moderation-owner-note').fill('Nothing to change.');
+  await apply.click();
+  await expect(page.locator('.moderation-form-error')).toHaveText('Explain the decision to the reporters.');
+  await page.locator('#moderation-reporter-note').fill('The <b>source</b> is fine.');
+  await apply.click();
+  await expect(page.locator('.moderation-case-status .moderation-status-label')).toHaveText('Closed');
+  await expect(page.locator('#moderation-decision')).toHaveCount(0);
+  const latest = page.locator('.moderation-case-latest');
+  await expect(latest.locator('.moderation-latest-line strong')).toHaveText('Dismissed');
+  await expect(latest.locator('[data-note="reporter"]')).toHaveText('The <b>source</b> is fine.');
+  await expect(page.locator('.moderation-case-report .moderation-verdict')).toHaveText('Dismissed');
+});
+
+test('Reopen: the reason, then the case is back, its decision the earlier one', async ({browser}, workerInfo) => {
+  const page = await moderatorPage(browser, workerInfo, caseLink);
+  // a reopen in the decision's very second isn't seen as one by the backend
+  // (Case.IsReexamining compares whole seconds): nothing on the page to wait for
+  // eslint-disable-next-line playwright/no-wait-for-timeout
+  await page.waitForTimeout(1100);
+  await page.locator('.moderation-actions-menu > summary').click();
+  await page.locator('[data-case-dialog="reopen"]').click();
+  const dialog = page.locator('#moderation-reopen-dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.locator('button[type="submit"]').click();
+  await expect(dialog.locator('.moderation-form-error')).toHaveText('Write why the case is reopened.');
+  await dialog.locator('textarea').fill('Dismissed by mistake.');
+  await dialog.locator('button[type="submit"]').click();
+  await expect(page.locator('.moderation-case-banner-info')).toContainText('Reopened: Dismissed by mistake.');
+  await expect(page.locator('.moderation-case-latest h2')).toHaveText('Earlier decision');
+  await expect(page.locator('.moderation-case-status .moderation-status-label')).toHaveText('Reopened');
+});
+
+let passageLink = '';
+
+test('a passage report; Request sources with its passages', async ({browser}, workerInfo) => {
+  // the passage's range, as the case's article renders it for a moderator
+  const mod = await moderatorPage(browser, workerInfo, caseLink);
+  const article = await (await mod.request.get(`${caseLink}/article`)).json();
+  const match = /data-source-range="(\d+-\d+)"[^>]*>\s*Description for repo1/.exec(article.html);
+  expect(match).not.toBeNull();
+
+  const context = await load_logged_in_context(browser, workerInfo, 'user4');
+  const reader = await context.newPage();
+  await reader.goto('/user2/repo1');
+  const csrf = await reader.evaluate(() => window.config.csrfToken);
+  const form = await (await reader.request.get('/subject/example-subject/user2/-/report/form')).json();
+  const resp = await reader.request.post('/subject/example-subject/user2/-/report', {
+    headers: {'X-Csrf-Token': csrf},
+    data: {client_token: crypto.randomUUID(), anchor: 'exact', commit_sha: form.commit_sha, range: match[1], quote: 'Description for repo1',
+      reasons: [{reason: 'no-source', explanation: 'Which source?'}]},
+  });
+  expect(resp.status()).toBe(200);
+
+  await mod.goto('/-/moderation');
+  const row = mod.locator('.moderation-row', {hasText: 'repo1 · user2'}).filter({hasText: 'No source'});
+  passageLink = await row.locator('.moderation-row-link').first().getAttribute('href');
+  await mod.goto(passageLink);
+  await takeCase(mod, passageLink);
+
+  await mod.locator('input[name="decision"][value="sources-requested"]').check();
+  const passages = mod.locator('input[name="passages"]');
+  await expect(passages).toHaveCount(1);
+  await expect(passages).toBeChecked();
+  await expect(mod.locator('.moderation-passages')).toContainText('Description for repo1');
+  await passages.uncheck();
+  await mod.locator('#moderation-owner-note').fill('Please add a primary source.');
+  await mod.locator('.moderation-apply').click();
+  await expect(mod.locator('.moderation-form-error')).toHaveText('Tick at least one passage that needs a source.');
+  await passages.check();
+  await mod.locator('.moderation-apply').click();
+  // waiting for the owner; sources are requested once
+  await expect(mod.locator('.moderation-case-banner-info')).toContainText('Waiting for sources until');
+  await expect(mod.locator('input[name="decision"][value="sources-requested"]')).toHaveCount(0);
+});
+
+test('Remove this section with Warn', async ({browser}, workerInfo) => {
+  const page = await moderatorPage(browser, workerInfo, passageLink);
+  await page.locator('input[name="decision"][value="removed"]').check();
+  await expect(page.locator('input[name="remove_scope"][value="section"]')).toBeChecked();
+  await page.locator('input[name="owner_action"][value="warn"]').check();
+  await page.locator('#moderation-owner-note').fill('No source was added.');
+  await page.locator('.moderation-apply').click();
+  // removing the section commits to the article, which takes a few seconds
+  await expect(page.locator('.moderation-case-status .moderation-status-label')).toHaveText('Closed', {timeout: 20000});
+  await expect(page.locator('.moderation-case-latest .moderation-latest-line strong')).toHaveText('Removed');
+  await expect(page.locator('.moderation-case-report .moderation-verdict')).toHaveText('Upheld');
 });

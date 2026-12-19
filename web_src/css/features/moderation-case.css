@@ -1023,6 +1023,73 @@
   box-shadow: 0 -4px 12px color-mix(in srgb, var(--color-text-primary) 8%, transparent);
 }
 
+/* ── Not in Figma yet (#543, Pierre's decision): built from the page's own parts ──────── */
+
+/* a report's verdict: the status Label, green when upheld, muted when dismissed or closed */
+.moderation-verdict.verdict-upheld {
+  border-color: var(--color-green-dark-1);
+  color: var(--color-green-dark-1);
+}
+
+.moderation-verdict.verdict-dismissed,
+.moderation-verdict.verdict-closed {
+  color: var(--color-muted-text);
+}
+
+/* Request sources' passages: the quote (Inter 400 13/20, as the frozen copy), then its section
+   and report count as a caption */
+.moderation-passages .moderation-passage-quote {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.moderation-option-label > input[type="checkbox"] {
+  flex-shrink: 0;
+  margin: 2px 0 0;
+}
+
+/* the latest decision: a box like Reported section's, the decision line in Inter 400 14/20,
+   each note under its Inter 600 12 title */
+.moderation-latest-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-muted-text);
+}
+
+.moderation-latest-line strong {
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.moderation-latest-note {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.moderation-latest-note p {
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--color-text-primary);
+}
+
+/* Reopen case: the whole-article confirmation's dialog, with a form */
+.moderation-reopen-form {
+  display: contents;
+}
+
+.moderation-reopen-dialog .moderation-confirm-body {
+  gap: 8px;
+}
+
 .moderation-case-cannot-decide {
   padding: 12px 16px;
   border: 1px solid var(--moderation-rule);
