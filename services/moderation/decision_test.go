@@ -16,6 +16,7 @@ import (
 	"code.gitea.io/gitea/models/unittest"
 	user_model "code.gitea.io/gitea/models/user"
 	"code.gitea.io/gitea/modules/setting"
+	"code.gitea.io/gitea/modules/test"
 	"code.gitea.io/gitea/modules/timeutil"
 
 	"github.com/google/uuid"
@@ -509,6 +510,8 @@ func TestCaseViewDecision(t *testing.T) {
 	assert.True(t, d.CanDecide, "the holder")
 	assert.Equal(t, []string{moderation_model.DecisionDismissed, moderation_model.DecisionResolved, moderation_model.DecisionSourcesRequested, moderation_model.DecisionRemoved, moderation_model.DecisionEscalated}, d.Choices)
 	assert.Equal(t, DefaultDeadline(time.Now()).Format(time.DateOnly), d.DefaultDeadline)
+	assert.Equal(t, deadlineIn(time.Now(), MinDeadlineDays).Format(time.DateOnly), d.MinDeadline)
+	assert.Equal(t, deadlineIn(time.Now(), MaxDeadlineDays).Format(time.DateOnly), d.MaxDeadline)
 	assert.Nil(t, d.Current)
 	d = build(t, f.o, "held")
 	assert.False(t, d.CanDecide, "another moderator")
@@ -577,6 +580,39 @@ func TestSourcesRequested(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			assert.Equal(t, tc.want, sourcesRequested(&moderation_model.Case{Decision: tc.decision}, tc.audit))
+		})
+	}
+}
+
+// TestDeadlineBounds checks the dates the decision box offers are those checkDeadline takes,
+// counted in DEFAULT_UI_LOCATION and not in the server's or the browser's time zone.
+func TestDeadlineBounds(t *testing.T) {
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name          string
+		offset        int // hours from UTC
+		first, latest string
+	}{
+		{"SameDay", 0, "2026-12-21", "2027-03-20"},
+		{"AlreadyTomorrow", 14, "2026-12-22", "2027-03-21"},
+		{"StillYesterday", -13, "2026-12-20", "2027-03-19"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			loc := time.FixedZone(tc.name, tc.offset*60*60)
+			defer test.MockVariableValue(&setting.DefaultUILocation, loc)()
+			first, latest := deadlineIn(now, MinDeadlineDays), deadlineIn(now, MaxDeadlineDays)
+			assert.Equal(t, tc.first, first.Format(time.DateOnly))
+			assert.Equal(t, tc.latest, latest.Format(time.DateOnly))
+
+			for _, ok := range []time.Time{first, latest} {
+				got, err := checkDeadline(timeutil.TimeStamp(ok.Unix()), now)
+				require.NoError(t, err)
+				assert.Equal(t, ok.Unix(), int64(got))
+			}
+			for _, refused := range []time.Time{first.AddDate(0, 0, -1), latest.AddDate(0, 0, 1)} {
+				_, err := checkDeadline(timeutil.TimeStamp(refused.Unix()), now)
+				require.ErrorIs(t, err, ErrBadDeadline)
+			}
 		})
 	}
 }

@@ -31,9 +31,10 @@ import (
 // MaxNoteLength is the most characters a decision's note can have.
 const MaxNoteLength = 2000
 
-// Request sources' deadline: DefaultDeadlineDays from today when none is given, and at most
-// MaxDeadlineDays away. A deadline is the end of a day, in [time] DEFAULT_UI_LOCATION.
+// Request sources' deadline: DefaultDeadlineDays from today when none is given, and from
+// MinDeadlineDays to MaxDeadlineDays away. A deadline is the end of a day, in [time] DEFAULT_UI_LOCATION.
 const (
+	MinDeadlineDays     = 1 // tomorrow
 	DefaultDeadlineDays = 14
 	MaxDeadlineDays     = 90
 )
@@ -511,10 +512,15 @@ func endOfDay(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), t.Day(), 23, 59, 59, 0, t.Location())
 }
 
-// DefaultDeadline returns Request sources' default deadline: the end of the day
-// DefaultDeadlineDays after now's, in [time] DEFAULT_UI_LOCATION.
+// deadlineIn returns the deadline a number of days after now: the end of that day, in [time]
+// DEFAULT_UI_LOCATION. The decision box's dates and checkDeadline both count the days with it.
+func deadlineIn(now time.Time, days int) time.Time {
+	return endOfDay(now.In(setting.DefaultUILocation).AddDate(0, 0, days))
+}
+
+// DefaultDeadline returns Request sources' default deadline, DefaultDeadlineDays from now.
 func DefaultDeadline(now time.Time) time.Time {
-	return endOfDay(now.In(setting.DefaultUILocation).AddDate(0, 0, DefaultDeadlineDays))
+	return deadlineIn(now, DefaultDeadlineDays)
 }
 
 // checkDeadline returns Request sources' deadline: DefaultDeadline when none is given. A given
@@ -523,8 +529,8 @@ func checkDeadline(deadline timeutil.TimeStamp, now time.Time) (timeutil.TimeSta
 	if deadline == 0 {
 		return timeutil.TimeStamp(DefaultDeadline(now).Unix()), nil
 	}
-	today := now.In(setting.DefaultUILocation)
-	if int64(deadline) <= endOfDay(today).Unix() || int64(deadline) > endOfDay(today.AddDate(0, 0, MaxDeadlineDays)).Unix() {
+	// any time of the first day is accepted
+	if int64(deadline) <= deadlineIn(now, MinDeadlineDays-1).Unix() || int64(deadline) > deadlineIn(now, MaxDeadlineDays).Unix() {
 		return 0, ErrBadDeadline
 	}
 	return deadline, nil

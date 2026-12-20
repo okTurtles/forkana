@@ -141,6 +141,11 @@ type CaseDecision struct {
 	Passages []DecisionPassage
 	// DefaultDeadline is Request sources' default deadline (YYYY-MM-DD): today + 14 days.
 	DefaultDeadline string
+	// MinDeadline and MaxDeadline are the first and last deadlines Request sources accepts
+	// (YYYY-MM-DD): tomorrow and today + 90 days. The three dates are in [time]
+	// DEFAULT_UI_LOCATION, as checkDeadline's: the browser's date can be another day.
+	MinDeadline string
+	MaxDeadline string
 	// CanRemoveSection: Remove can take the scope "section": the case's part is a section or
 	// the introduction, and it is in the article now. The whole article can always be removed.
 	CanRemoveSection bool
@@ -279,7 +284,12 @@ func casePassages(reports []*moderation_model.Report, subs []*moderation_model.S
 // caseDecision builds the decision box. The current decision is the comment of the case's last
 // decided or escalated audit entry, which the page has already read.
 func caseDecision(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, c *moderation_model.Case, row *QueueRow, audit []*moderation_model.Audit) (CaseDecision, error) {
-	d := CaseDecision{DefaultDeadline: DefaultDeadline(time.Now()).Format(time.DateOnly)}
+	now := time.Now()
+	d := CaseDecision{
+		DefaultDeadline: DefaultDeadline(now).Format(time.DateOnly),
+		MinDeadline:     deadlineIn(now, MinDeadlineDays).Format(time.DateOnly),
+		MaxDeadline:     deadlineIn(now, MaxDeadlineDays).Format(time.DateOnly),
+	}
 	d.CanDecide = !issue.IsClosed && row.CanAct && (row.IsMine || (c.NeedsAdmin && doer.IsAdmin))
 	if d.CanDecide {
 		d.Choices = DecisionChoices(doer, c, sourcesRequested(c, audit))
