@@ -29,8 +29,9 @@ const RemoveSectionMessage = "Remove a section after a moderation decision"
 
 // Why Remove this section was refused. The handler answers each with a 409.
 var (
-	// ErrSectionGone: the case's part isn't in the article now. The owner already removed it,
-	// so the decision is Resolved.
+	// ErrSectionGone: the case's part isn't in the article now. If the owner removed
+	// it, the decision is Resolved; if its heading was renamed, Change part moves the case. An
+	// earlier decision on the case can also have removed it.
 	ErrSectionGone = errors.New("the section isn't in the article anymore")
 	// ErrStale: the article changed while the section was being removed. Reload and decide again.
 	ErrStale = errors.New("the article changed while the section was being removed")

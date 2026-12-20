@@ -225,8 +225,7 @@ func TestModerationDecision(t *testing.T) {
 			assert.NotEqual(t, section.ID, p.ID, "the section is gone")
 		}
 
-		// Decided again after a reopen: there is nothing left to remove, and the refusal says
-		// what to choose instead.
+		// Decided again after a reopen: the section is already gone, so removing it is refused.
 		for _, step := range []struct {
 			action string
 			fields map[string]string
@@ -237,7 +236,7 @@ func TestModerationDecision(t *testing.T) {
 		}
 		answer = decide(t, map[string]string{"remove_scope": "section"}, http.StatusConflict)
 		assert.Equal(t, "section_gone", answer.Code)
-		assert.Equal(t, "This section isn't in the article anymore. If the owner already removed it, choose Resolved.", answer.ErrorMessage)
+		assert.Equal(t, "This section isn't in the article anymore. If the owner already removed it, choose Resolved. If its heading was renamed, use Change part.", answer.ErrorMessage)
 	})
 	t.Run("Reopen", func(t *testing.T) {
 		reopenURL := fmt.Sprintf("/-/moderation/cases/%d/reopen", caseIssue.Index)
