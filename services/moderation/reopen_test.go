@@ -20,14 +20,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// backdateDecision moves a case's decision a minute back, so a reopen in the same second as the
-// decision still comes after it (Case.IsReexamining compares seconds).
-func backdateDecision(t *testing.T, caseIssueID int64) {
-	t.Helper()
-	_, err := db.Exec(t.Context(), "UPDATE moderation_case SET decided_unix = decided_unix - 60 WHERE issue_id = ?", caseIssueID)
-	require.NoError(t, err)
-}
-
 func TestReopenCase(t *testing.T) {
 	f := setupAssignTest(t, "reopen-moderation", "reopen-cases")
 	ctx := t.Context()
@@ -92,7 +84,6 @@ func TestReopenCase(t *testing.T) {
 		reasons := addReasonIssues(t, f.casesRepo, caseIssue, spam, []int64{8, 9}, false)
 		_, err := ApplyDecision(ctx, m, caseIssue.ID, DecisionInput{Decision: moderation_model.DecisionResolved, OwnerNote: "Fixed."})
 		require.NoError(t, err)
-		backdateDecision(t, caseIssue.ID)
 
 		// any moderator who can act on it, not only its holder
 		issue, err := ReopenCase(ctx, o, caseIssue.ID, "  The fix was reverted.  ")
@@ -157,7 +148,6 @@ func TestReopenCase(t *testing.T) {
 		view, err := BuildCaseView(ctx, admin, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: caseIssue.ID}), getCase(t, caseIssue.ID))
 		require.NoError(t, err)
 		assert.True(t, view.Decision.CanReopen)
-		backdateDecision(t, caseIssue.ID)
 
 		_, err = ReopenCase(ctx, admin, caseIssue.ID, "The source was there.")
 		require.NoError(t, err)
@@ -219,7 +209,6 @@ func TestReopenCase(t *testing.T) {
 		require.NoError(t, err)
 		warned, err := moderation_model.CountActiveWarnings(ctx, 5, timeutil.TimeStampNow())
 		require.NoError(t, err)
-		backdateDecision(t, caseIssue.ID)
 		_, err = ReopenCase(ctx, admin, caseIssue.ID, "Check again.")
 		require.NoError(t, err)
 		_, err = AssignToMe(ctx, m, caseIssue.ID)
@@ -264,7 +253,6 @@ func TestReopenCase(t *testing.T) {
 		_, err = ReopenCase(ctx, admin, c["done"].ID, "Look again.")
 		require.ErrorIs(t, err, ErrArticleRemoved)
 		assert.True(t, isClosed(t, c["done"].ID))
-		backdateDecision(t, c["remover"].ID)
 		_, err = ReopenCase(ctx, admin, c["remover"].ID, "Look again.")
 		require.NoError(t, err, "the case that removed it can")
 	})
@@ -276,7 +264,6 @@ func TestReopenCase(t *testing.T) {
 		reason := addReasonIssues(t, f.casesRepo, caseIssue, spam, []int64{8}, false)[0]
 		_, err := ApplyDecision(ctx, m, caseIssue.ID, DecisionInput{Decision: moderation_model.DecisionDismissed, OwnerNote: "Fine.", ReporterNote: "On topic."})
 		require.NoError(t, err)
-		backdateDecision(t, caseIssue.ID)
 		// a resolution the new decision doesn't give is cleared
 		_, err = db.Exec(ctx, "UPDATE moderation_case SET resolution = ? WHERE issue_id = ?", moderation_model.ResolutionSourcesAdded, caseIssue.ID)
 		require.NoError(t, err)

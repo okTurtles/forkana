@@ -286,7 +286,7 @@ func SetNeedsAdmin(ctx context.Context, caseIssueID int64, needsAdmin bool) erro
 	return err
 }
 
-// MarkReopened records a reopen: reopened_unix is now, and reopened_count goes up by one.
+// MarkReopened records a reopen: reopened_unix is now (Case.NextReopenedUnix), and reopened_count goes up by one.
 func MarkReopened(ctx context.Context, caseIssueID int64, now timeutil.TimeStamp) error {
 	_, err := db.GetEngine(ctx).ID(caseIssueID).Incr("reopened_count").Cols("reopened_unix").
 		Update(&Case{ReopenedUnix: now})
@@ -298,6 +298,18 @@ func MarkReopened(ctx context.Context, caseIssueID int64, now timeutil.TimeStamp
 // the new decision.
 func (c *Case) IsReexamining() bool {
 	return c.ReopenedUnix > c.DecidedUnix
+}
+
+// NextReopenedUnix is the time to record for a reopen at now: after the last decision.
+// IsReexamining compares whole seconds, so a reopen in the decision's second would be missed.
+func (c *Case) NextReopenedUnix(now timeutil.TimeStamp) timeutil.TimeStamp {
+	return max(now, c.DecidedUnix+1)
+}
+
+// NextDecidedUnix is the time to record for a decision at now: not before the last reopen,
+// which NextReopenedUnix can have put a second ahead.
+func (c *Case) NextDecidedUnix(now timeutil.TimeStamp) timeutil.TimeStamp {
+	return max(now, c.ReopenedUnix)
 }
 
 // StartWaiting marks the case as waiting for the owner or a site admin. The 48h return skips

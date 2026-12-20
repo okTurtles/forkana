@@ -481,7 +481,6 @@ func TestRemoveSection(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1}).IsModerationTombstone())
 		require.Equal(t, before+1, warnings(t))
-		backdateDecision(t, caseIssue.ID)
 		_, err = ReopenCase(ctx, o, caseIssue.ID, "Only the section.")
 		require.NoError(t, err)
 		_, err = AssignToMe(ctx, m, caseIssue.ID)

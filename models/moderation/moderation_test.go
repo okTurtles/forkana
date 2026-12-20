@@ -209,6 +209,21 @@ func TestCaseWaitAndReopen(t *testing.T) {
 	assert.False(t, (&moderation_model.Case{DecidedUnix: 10}).IsReexamining())
 	assert.True(t, (&moderation_model.Case{DecidedUnix: 10, ReopenedUnix: 20}).IsReexamining())
 	assert.False(t, (&moderation_model.Case{DecidedUnix: 30, ReopenedUnix: 20}).IsReexamining(), "decided again after the reopen")
+
+	// a reopen then a new decision, all in the same second
+	const now = timeutil.TimeStamp(100)
+	same := &moderation_model.Case{DecidedUnix: now}
+	for range 2 {
+		same.ReopenedUnix = same.NextReopenedUnix(now)
+		assert.True(t, same.IsReexamining(), "reopened in the decision's second")
+		same.DecidedUnix = same.NextDecidedUnix(now)
+		assert.False(t, same.IsReexamining(), "decided again in the reopen's second")
+	}
+	// otherwise, the time it is
+	past := &moderation_model.Case{DecidedUnix: 10, ReopenedUnix: 20}
+	assert.Equal(t, now, past.NextReopenedUnix(now))
+	assert.Equal(t, now, past.NextDecidedUnix(now))
+	assert.Equal(t, now, (&moderation_model.Case{}).NextDecidedUnix(now), "never reopened")
 }
 
 func TestCountReportsByReporter(t *testing.T) {
