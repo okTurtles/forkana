@@ -1113,11 +1113,9 @@ func (d *decisionRun) setDecision(ctx context.Context, reporterNote string) erro
 	if d.in.Decision == moderation_model.DecisionRemoved {
 		scope = d.in.RemoveScope
 	}
-	decided := c.NextDecidedUnix(d.now)
-	if err := moderation_model.SetDecision(ctx, c.IssueID, d.in.Decision, scope, reporterNote, d.doer.ID, decided); err != nil {
+	if err := moderation_model.SetDecision(ctx, c, d.in.Decision, scope, reporterNote, d.doer.ID, d.now); err != nil {
 		return fmt.Errorf("set decision: %w", err)
 	}
-	c.Decision, c.RemoveScope, c.ReporterNote, c.DecidedBy, c.DecidedUnix = d.in.Decision, scope, reporterNote, d.doer.ID, decided
 	return syncDecisionLabels(ctx, d.issue, c, d.labels, d.doer)
 }
 

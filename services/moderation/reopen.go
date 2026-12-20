@@ -124,7 +124,7 @@ func ReopenCase(ctx context.Context, doer *user_model.User, caseIssueID int64, r
 		if _, err := issues_model.ReopenIssue(ctx, issue, doer); err != nil {
 			return fmt.Errorf("reopen case: %w", err)
 		}
-		if err := moderation_model.MarkReopened(ctx, c.IssueID, c.NextReopenedUnix(timeutil.TimeStampNow())); err != nil {
+		if err := moderation_model.MarkReopened(ctx, c, timeutil.TimeStampNow()); err != nil {
 			return fmt.Errorf("mark reopened: %w", err)
 		}
 		// Back to the Queue: the holder is removed, with its timeline entry. ToggleIssueAssignee

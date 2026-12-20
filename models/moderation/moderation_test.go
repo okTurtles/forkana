@@ -210,20 +210,37 @@ func TestCaseWaitAndReopen(t *testing.T) {
 	assert.True(t, (&moderation_model.Case{DecidedUnix: 10, ReopenedUnix: 20}).IsReexamining())
 	assert.False(t, (&moderation_model.Case{DecidedUnix: 30, ReopenedUnix: 20}).IsReexamining(), "decided again after the reopen")
 
-	// a reopen then a new decision, all in the same second
-	const now = timeutil.TimeStamp(100)
-	same := &moderation_model.Case{DecidedUnix: now}
-	for range 2 {
-		same.ReopenedUnix = same.NextReopenedUnix(now)
-		assert.True(t, same.IsReexamining(), "reopened in the decision's second")
-		same.DecidedUnix = same.NextDecidedUnix(now)
-		assert.False(t, same.IsReexamining(), "decided again in the reopen's second")
+	// SetDecision and MarkReopened keep the order when all happens in the same second
+	const now = timeutil.TimeStamp(2000)
+	saved := func() *moderation_model.Case {
+		t.Helper()
+		got, err := moderation_model.GetCase(ctx, 1)
+		require.NoError(t, err)
+		assert.Equal(t, [2]timeutil.TimeStamp{got.DecidedUnix, got.ReopenedUnix}, [2]timeutil.TimeStamp{c.DecidedUnix, c.ReopenedUnix}, "the given case is updated too")
+		return got
 	}
-	// otherwise, the time it is
-	past := &moderation_model.Case{DecidedUnix: 10, ReopenedUnix: 20}
-	assert.Equal(t, now, past.NextReopenedUnix(now))
-	assert.Equal(t, now, past.NextDecidedUnix(now))
-	assert.Equal(t, now, (&moderation_model.Case{}).NextDecidedUnix(now), "never reopened")
+	decide := func(at timeutil.TimeStamp) {
+		t.Helper()
+		require.NoError(t, moderation_model.SetDecision(ctx, c, moderation_model.DecisionDismissed, "", "Sourced.", 2, at))
+	}
+	decide(now)
+	assert.Equal(t, now, saved().DecidedUnix, "never reopened: the time it is")
+	for i := range 2 {
+		require.NoError(t, moderation_model.MarkReopened(ctx, c, now))
+		got := saved()
+		assert.True(t, got.IsReexamining(), "reopened in the decision's second")
+		assert.Equal(t, i+1, got.ReopenedCount)
+		decide(now)
+		assert.False(t, saved().IsReexamining(), "decided again in the reopen's second")
+	}
+	// later, the time it is
+	require.NoError(t, moderation_model.MarkReopened(ctx, c, 3000))
+	assert.Equal(t, timeutil.TimeStamp(3000), saved().ReopenedUnix)
+	decide(4000)
+	got := saved()
+	assert.Equal(t, timeutil.TimeStamp(4000), got.DecidedUnix)
+	assert.Equal(t, "Sourced.", got.ReporterNote)
+	assert.Equal(t, int64(2), got.DecidedBy)
 }
 
 func TestCountReportsByReporter(t *testing.T) {

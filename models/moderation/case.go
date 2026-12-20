@@ -261,10 +261,13 @@ func MarkMerged(ctx context.Context, caseIssueID, intoIssueID int64) error {
 }
 
 // SetDecision records a moderator's decision on a case: what was decided, its scope (Remove
-// only), the note to the reporters, who decided and when. It doesn't close the case.
-func SetDecision(ctx context.Context, caseIssueID int64, decision, scope, reporterNote string, by int64, now timeutil.TimeStamp) error {
-	_, err := db.GetEngine(ctx).ID(caseIssueID).Cols("decision", "remove_scope", "reporter_note", "decided_by", "decided_unix").
-		Update(&Case{Decision: decision, RemoveScope: scope, ReporterNote: reporterNote, DecidedBy: by, DecidedUnix: now})
+// only), the note to the reporters, who decided and when. It doesn't close the case. The time
+// is now, but not before the last reopen, which MarkReopened can have put a second ahead.
+// c is the case as read under its lock; its fields are updated too.
+func SetDecision(ctx context.Context, c *Case, decision, scope, reporterNote string, by int64, now timeutil.TimeStamp) error {
+	c.Decision, c.RemoveScope, c.ReporterNote, c.DecidedBy = decision, scope, reporterNote, by
+	c.DecidedUnix = max(now, c.ReopenedUnix)
+	_, err := db.GetEngine(ctx).ID(c.IssueID).Cols("decision", "remove_scope", "reporter_note", "decided_by", "decided_unix").Update(c)
 	return err
 }
 
@@ -286,10 +289,14 @@ func SetNeedsAdmin(ctx context.Context, caseIssueID int64, needsAdmin bool) erro
 	return err
 }
 
-// MarkReopened records a reopen: reopened_unix is now (Case.NextReopenedUnix), and reopened_count goes up by one.
-func MarkReopened(ctx context.Context, caseIssueID int64, now timeutil.TimeStamp) error {
-	_, err := db.GetEngine(ctx).ID(caseIssueID).Incr("reopened_count").Cols("reopened_unix").
-		Update(&Case{ReopenedUnix: now})
+// MarkReopened records a reopen: reopened_count goes up by one, and reopened_unix is now, but
+// at least a second after the last decision. IsReexamining compares whole seconds: a reopen in
+// the decision's second would be missed. c is the case as read under its lock; its
+// ReopenedUnix is updated too.
+func MarkReopened(ctx context.Context, c *Case, now timeutil.TimeStamp) error {
+	c.ReopenedUnix = max(now, c.DecidedUnix+1)
+	_, err := db.GetEngine(ctx).ID(c.IssueID).Incr("reopened_count").Cols("reopened_unix").
+		Update(&Case{ReopenedUnix: c.ReopenedUnix})
 	return err
 }
 
@@ -298,18 +305,6 @@ func MarkReopened(ctx context.Context, caseIssueID int64, now timeutil.TimeStamp
 // the new decision.
 func (c *Case) IsReexamining() bool {
 	return c.ReopenedUnix > c.DecidedUnix
-}
-
-// NextReopenedUnix is the time to record for a reopen at now: after the last decision.
-// IsReexamining compares whole seconds, so a reopen in the decision's second would be missed.
-func (c *Case) NextReopenedUnix(now timeutil.TimeStamp) timeutil.TimeStamp {
-	return max(now, c.DecidedUnix+1)
-}
-
-// NextDecidedUnix is the time to record for a decision at now: not before the last reopen,
-// which NextReopenedUnix can have put a second ahead.
-func (c *Case) NextDecidedUnix(now timeutil.TimeStamp) timeutil.TimeStamp {
-	return max(now, c.ReopenedUnix)
 }
 
 // StartWaiting marks the case as waiting for the owner or a site admin. The 48h return skips
