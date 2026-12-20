@@ -224,6 +224,20 @@ func TestModerationDecision(t *testing.T) {
 		for _, p := range parts {
 			assert.NotEqual(t, section.ID, p.ID, "the section is gone")
 		}
+
+		// Decided again after a reopen: there is nothing left to remove, and the refusal says
+		// what to choose instead.
+		for _, step := range []struct {
+			action string
+			fields map[string]string
+		}{{"reopen", map[string]string{"reason": "Check again."}}, {"assign", nil}} {
+			values := map[string]string{"_csrf": GetUserCSRFToken(t, adminSession)}
+			maps.Copy(values, step.fields)
+			adminSession.MakeRequest(t, NewRequestWithValues(t, "POST", fmt.Sprintf("/-/moderation/cases/%d/%s", sectionIssue.Index, step.action), values), http.StatusOK)
+		}
+		answer = decide(t, map[string]string{"remove_scope": "section"}, http.StatusConflict)
+		assert.Equal(t, "section_gone", answer.Code)
+		assert.Equal(t, "This section isn't in the article anymore. If the owner already removed it, choose Resolved.", answer.ErrorMessage)
 	})
 	t.Run("Reopen", func(t *testing.T) {
 		reopenURL := fmt.Sprintf("/-/moderation/cases/%d/reopen", caseIssue.Index)
