@@ -141,6 +141,10 @@ func TestModerationCaseDecisionPage(t *testing.T) {
 		assert.Contains(t, doc.Find(".moderation-passages").Text(), "“Worked at NASA.”")
 		deadline := doc.Find(`input[name="deadline"]`).AttrOr("value", "")
 		assert.Equal(t, time.Now().AddDate(0, 0, 14).Format("2006-01-02"), deadline, "DefaultDeadline")
+		// the date picker's bounds are the server's MinDeadline and MaxDeadline, in its time zone
+		today := time.Now().In(setting.DefaultUILocation)
+		assert.Equal(t, today.AddDate(0, 0, 1).Format(time.DateOnly), doc.Find(`input[name="deadline"]`).AttrOr("min", ""), "MinDeadline")
+		assert.Equal(t, today.AddDate(0, 0, 90).Format(time.DateOnly), doc.Find(`input[name="deadline"]`).AttrOr("max", ""), "MaxDeadline")
 		assert.Equal(t, 1, doc.Find(`input[name="remove_scope"][value="section"]`).Length(), "CanRemoveSection")
 		assert.Equal(t, 1, doc.Find(`input[name="owner_action"][value="warn"]`).Length(), "CanWarn: user2 is a person")
 		assert.Zero(t, doc.Find(`input[name="owner_action"][checked]`).Length(), "nothing chosen for the moderator")
@@ -177,9 +181,6 @@ func TestModerationCaseDecisionPage(t *testing.T) {
 
 	t.Run("Reopen", func(t *testing.T) {
 		post(t, "/reopen", url.Values{"reason": {"   "}}, http.StatusUnprocessableEntity)
-		// Case.IsReexamining compares whole seconds (ReopenedUnix > DecidedUnix): a reopen in
-		// the decision's second isn't seen as one. Reported to the backend; wait a second.
-		time.Sleep(time.Second)
 		post(t, "/reopen", url.Values{"reason": {"Removed by mistake."}}, http.StatusOK)
 		doc := page(t)
 		assert.Contains(t, doc.Find(".moderation-case-banner-info").Text(), "Reopened: Removed by mistake.")

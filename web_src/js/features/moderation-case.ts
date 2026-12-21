@@ -358,20 +358,15 @@ export function decisionFields(decision: string): {owner: boolean, admin: boolea
   };
 }
 
-/* The local date `days` days after `from`, as an <input type="date"> value (yyyy-mm-dd). */
-export function dateAfter(from: Date, days: number): string {
-  const d = new Date(from.getFullYear(), from.getMonth(), from.getDate() + days);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
 /* The first thing the form misses, or null when it can be applied, by the server's rules (the
-   server checks again). `today` and `latest` (today + 90 days) are yyyy-mm-dd. */
-export function validateDecision(v: DecisionValues, today: string, latest: string, owner: string, tr: Translate = t): DecisionError | null {
+   server checks again). `first` and `latest` are the first and last deadlines the server
+   accepts (its MinDeadline and MaxDeadline, yyyy-mm-dd, in its time zone); empty skips the check. */
+export function validateDecision(v: DecisionValues, first: string, latest: string, owner: string, tr: Translate = t): DecisionError | null {
   if (!v.decision) return {field: 'decision', message: tr('moderation.case.missing_decision')};
   if (v.decision === 'sources-requested') {
     if (v.hasPassages && !v.passages.length) return {field: 'passages', message: tr('moderation.case.missing_passages')};
     // empty is the default deadline
-    if (v.deadline && (!/^\d{4}-\d{2}-\d{2}$/.test(v.deadline) || v.deadline <= today || v.deadline > latest)) {
+    if (v.deadline && (!/^\d{4}-\d{2}-\d{2}$/.test(v.deadline) || (first && v.deadline < first) || (latest && v.deadline > latest))) {
       return {field: 'deadline', message: tr('moderation.case.missing_deadline', deadlineMaxDays)};
     }
   }
@@ -420,14 +415,6 @@ function formValues(form: HTMLFormElement): DecisionValues {
   };
 }
 
-/* What a refusal of /decide says: its translated errorMessage, and for Remove this section
-   the alternative the contract names when the section is gone (too_large's and stale's
-   messages already say what to do). */
-export function decideError(body: any, fallback: string, tr: Translate = t): string {
-  const message = errorText(body, fallback);
-  return body?.code === 'section_gone' ? `${message} ${tr('moderation.case.section_gone_hint')}` : message;
-}
-
 type CaseRef = {index: number, link: string};
 
 /* Applies the decision. A decision that closes the case, Request sources and Escalate all
@@ -454,7 +441,8 @@ async function submitDecision(form: HTMLFormElement, button: HTMLButtonElement, 
     window.location.reload();
     return;
   }
-  const message = decideError(body, t('moderation.case.action_failed'));
+  // the server's translated message, which says what to do instead (section_gone, too_large, stale)
+  const message = errorText(body, t('moderation.case.action_failed'));
   if (['closed', 'not_yours', 'cannot_act'].includes(body?.code) && keepForReload(keptKey, {error: message})) {
     window.location.reload();
     return;
@@ -473,13 +461,6 @@ function initDecision(page: HTMLElement) {
   const confirm = page.querySelector<HTMLDialogElement>('#moderation-confirm-dialog');
   const owner = form.getAttribute('data-owner') ?? '';
   const field = (name: string) => form.querySelector<HTMLElement>(`[data-field="${name}"]`);
-
-  // the deadline: the server's default (today + 14 days), after today, at most 90 days away
-  const deadline = form.querySelector<HTMLInputElement>('input[name="deadline"]');
-  if (deadline) {
-    deadline.min = dateAfter(new Date(), 1);
-    deadline.max = dateAfter(new Date(), deadlineMaxDays);
-  }
 
   const update = () => {
     const v = formValues(form);
@@ -513,8 +494,9 @@ function initDecision(page: HTMLElement) {
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const v = formValues(form);
-    const now = new Date();
-    const problem = validateDecision(v, dateAfter(now, 0), dateAfter(now, deadlineMaxDays), owner);
+    // the deadline's bounds come from the server (in its time zone, not the browser's)
+    const deadline = form.querySelector<HTMLInputElement>('input[name="deadline"]');
+    const problem = validateDecision(v, deadline?.min ?? '', deadline?.max ?? '', owner);
     if (problem) {
       error.textContent = problem.message;
       error.hidden = false;

@@ -215,10 +215,6 @@ test('the decision: only for its holder, the checks, the confirmation, then No v
 
 test('Reopen: the reason, then the case is back, its decision the earlier one', async ({browser}, workerInfo) => {
   const page = await moderatorPage(browser, workerInfo, caseLink);
-  // a reopen in the decision's very second isn't seen as one by the backend
-  // (Case.IsReexamining compares whole seconds): nothing on the page to wait for
-  // eslint-disable-next-line playwright/no-wait-for-timeout
-  await page.waitForTimeout(1100);
   await page.locator('.moderation-actions-menu > summary').click();
   await page.locator('[data-case-dialog="reopen"]').click();
   const dialog = page.locator('#moderation-reopen-dialog');

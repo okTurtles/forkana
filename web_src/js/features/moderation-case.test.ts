@@ -1,4 +1,4 @@
-import {compareSummary, dateAfter, decideError, decisionFields, decisionPayload, markCasePart, markHighlights, parseHunks, reasonError, validateDecision} from './moderation-case.ts';
+import {compareSummary, decisionFields, decisionPayload, markCasePart, markHighlights, parseHunks, reasonError, validateDecision} from './moderation-case.ts';
 import type {DecisionValues} from './moderation-case.ts';
 import type {DiffHunk} from './moderation-diff.ts';
 
@@ -7,14 +7,10 @@ const values = (v: Partial<DecisionValues>): DecisionValues => ({
   passages: [], hasPassages: false, hasAction: true, ...v,
 });
 const today = '2026-12-18';
-const latest = '2027-03-18'; // today + 90 days
-const check = (v: Partial<DecisionValues>) => validateDecision(values(v), today, latest, 'JaneZ');
-
-test('dateAfter counts local days', () => {
-  expect(dateAfter(new Date(2026, 11, 18, 23, 30), 14)).toBe('2027-01-01');
-  expect(dateAfter(new Date(2026, 1, 28), 1)).toBe('2026-03-01');
-  expect(dateAfter(new Date(2026, 11, 18), 90)).toBe(latest);
-});
+// the server's MinDeadline and MaxDeadline: tomorrow and today + 90 days
+const first = '2026-12-19';
+const latest = '2027-03-18';
+const check = (v: Partial<DecisionValues>) => validateDecision(values(v), first, latest, 'JaneZ');
 
 test('decisionFields: which notes each decision takes (the #522 contract)', () => {
   expect(decisionFields('dismissed')).toEqual({owner: true, admin: false, reporters: 'required'});
@@ -39,6 +35,7 @@ test('validateDecision: the first missing field, by the server’s rules', () =>
   expect(check({decision: 'sources-requested', hasPassages: true, passages: ['12'], owner_note: 'x'})).toBeNull();
   expect(check({decision: 'sources-requested', deadline: today, owner_note: 'x'})).toEqual({field: 'deadline', message: 'Choose a deadline after today and at most 90 days away.'});
   expect(check({decision: 'sources-requested', deadline: '2027-03-19', owner_note: 'x'})?.field).toBe('deadline');
+  expect(check({decision: 'sources-requested', deadline: first, owner_note: 'x'})).toBeNull();
   expect(check({decision: 'sources-requested', deadline: latest, owner_note: 'x'})).toBeNull();
   expect(check({decision: 'sources-requested', owner_note: 'x'})).toBeNull(); // empty: the default
   // Remove: the scope, the action (when asked), the note
@@ -64,12 +61,6 @@ test('decisionPayload sends only the chosen decision’s fields, by the contract
   expect(Array.from(decisionPayload(values({decision: 'escalated', owner_note: 'x', reporter_note: 'y', admin_note: ' Legal ', owner_action: 'none'})))).toEqual([['decision', 'escalated'], ['admin_note', 'Legal']]);
   // Remove without an owner (no action asked): no owner_action
   expect(decisionPayload(values({decision: 'removed', remove_scope: 'article', owner_note: 'x', hasAction: false})).has('owner_action')).toBe(false);
-});
-
-test('decideError: the server’s message, and Resolved when the section is gone', () => {
-  expect(decideError({errorMessage: 'Too large.', code: 'too_large'}, 'x')).toBe('Too large.');
-  expect(decideError({errorMessage: 'Gone.', code: 'section_gone'}, 'x')).toBe('Gone. If the owner already removed it, choose Resolved.');
-  expect(decideError(null, 'Something went wrong.')).toBe('Something went wrong.');
 });
 
 test('reasonError: 1 to 255 characters, trimmed', () => {

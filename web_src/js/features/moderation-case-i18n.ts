@@ -24,7 +24,6 @@ export const caseMessages = {
   'moderation.case.missing_deadline': 'Choose a deadline after today and at most %d days away.',
   'moderation.case.missing_passages': 'Tick at least one passage that needs a source.',
   'moderation.case.note_too_long': 'A note can be at most %d characters.',
-  'moderation.case.section_gone_hint': 'If the owner already removed it, choose Resolved.',
   'moderation.case.closed_cases': 'The article’s other open cases closed with it:',
   'moderation.case.missing_reason': 'Write why the case is reopened.',
   'moderation.case.reason_too_long': 'The reason can be at most %d characters.',

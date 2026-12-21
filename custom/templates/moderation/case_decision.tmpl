@@ -73,7 +73,7 @@
 						</div>
 					{{end}}
 					<label class="moderation-details-title" for="moderation-deadline">{{ctx.Locale.Tr "moderation.case.deadline"}}</label>
-					<input class="moderation-input moderation-date" type="date" id="moderation-deadline" name="deadline" value="{{$d.DefaultDeadline}}" data-max-days="90">
+					<input class="moderation-input moderation-date" type="date" id="moderation-deadline" name="deadline" value="{{$d.DefaultDeadline}}" min="{{$d.MinDeadline}}" max="{{$d.MaxDeadline}}">
 					<span class="moderation-option-desc">{{ctx.Locale.Tr "moderation.case.deadline_hint" $owner}}</span>
 				</div>
 			</div>
