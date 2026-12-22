@@ -166,6 +166,7 @@
   --color-danger-fg: #f85149;
   --color-danger-bg: #f851491a;
   --color-danger-emphasis-bg: #da3633; /* Primer dark bgColor-danger-emphasis (#543) */
+  --color-overlay-shadow: 0 6px 18px var(--color-shadow), 0 6px 12px -3px color-mix(in srgb, var(--color-shadow) 30%, transparent), 0 0 0 1px #3d444d80; /* the theme's dark shadow, the dark #3d444d ring (#543) */
   --color-danger-border: #f8514966;
   --color-attention-fg: #d29922;
   --color-input-readonly-bg: #212830; /* #336 Tabnav-extra/button fill I5629:49689 */
@@ -326,6 +327,7 @@
     --color-danger-fg: #f85149;
     --color-danger-bg: #f851491a;
     --color-danger-emphasis-bg: #da3633; /* Primer dark bgColor-danger-emphasis (#543) */
+    --color-overlay-shadow: 0 6px 18px var(--color-shadow), 0 6px 12px -3px color-mix(in srgb, var(--color-shadow) 30%, transparent), 0 0 0 1px #3d444d80; /* the theme's dark shadow, the dark #3d444d ring (#543) */
     --color-danger-border: #f8514966;
     --color-attention-fg: #d29922;
     --color-input-readonly-bg: #212830; /* #336 Tabnav-extra/button fill I5629:49689 */

@@ -1,11 +1,11 @@
-import {GET, POST} from '../modules/fetch.ts';
+import {GET} from '../modules/fetch.ts';
 import {showErrorToast} from '../modules/toast.ts';
 import {t, tn} from './moderation-case-i18n.ts';
 import type {CaseMessageKey} from './moderation-case-i18n.ts';
-import {hunkInRange, renderSideBySide, renderUnified} from './moderation-diff.ts';
+import {hasVisibleChange, hunkInRange, renderSideBySide, renderUnified} from './moderation-diff.ts';
 import type {DiffHunk} from './moderation-diff.ts';
 import {parseSourceRange, sourceRangeAttr} from './moderation-passage.ts';
-import {errorText, initDetailsMenus, isOutside, jsonBody, keepForReload, takeKept} from './moderation-ui.ts';
+import {endAction, errorText, initDetailsMenus, isActing, isOutside, jsonBody, keepForReload, postForm, startAction, takeKept} from './moderation-ui.ts';
 
 /* The case page (#543, custom/templates/moderation/case.tmpl): the changes since the report,
    "Show who and why", the two dialogs over the case (Show current article, Compare full
@@ -18,11 +18,12 @@ type Translate = (key: CaseMessageKey, ...args: Array<string | number>) => strin
 
 /* ── The changes ─────────────────────────────────────────────────────────────────────── */
 
-/* The hunks of a [data-case-hunks] attribute, or [] when it isn't a list. */
+/* The hunks of a [data-case-hunks] attribute, or [] when it isn't a list. A hunk that only
+   adds or removes blank lines is left out: the tables don't show blank lines. */
 export function parseHunks(json: string | null): DiffHunk[] {
   try {
     const hunks = JSON.parse(json ?? '[]');
-    return Array.isArray(hunks) ? hunks : [];
+    return Array.isArray(hunks) ? hunks.filter(hasVisibleChange) : [];
   } catch {
     return [];
   }
@@ -65,18 +66,18 @@ function headingLevel(el: Element): number {
 /* Wraps the case's part of a rendered article in a box marked "This case · <reason>" (1.6a
    8291:35715): from its heading to the next heading of its level or higher, or, for the
    introduction, what comes before the first heading. Returns the box, or null when the part
-   isn't in this revision. */
+   isn't in this revision (or its anchor isn't a heading). */
 export function markCasePart(root: Element, anchor: string, label: string): HTMLElement | null {
   const blocks = Array.from(root.children);
-  let start = -1;
+  let start = 0;
   let level = 0;
   if (anchor === ':intro') {
-    start = blocks.findIndex((b) => !headingLevel(b));
-    if (start < 0 || blocks.slice(0, start).some((b) => headingLevel(b))) return null;
+    if (!blocks.length || headingLevel(blocks[0])) return null;
   } else {
     start = blocks.findIndex((b) => b.id === anchor || b.querySelector(`[id="${CSS.escape(anchor)}"]`));
     if (start < 0) return null;
     level = headingLevel(blocks[start]);
+    if (!level) return null;
   }
   let end = start + 1;
   while (end < blocks.length) {
@@ -133,7 +134,8 @@ async function fillArticle(dialog: HTMLDialogElement, link: string) {
 }
 
 /* "N changes · X in the reported section · Y elsewhere", and the index of the first hunk in
-   the reported part (where its band goes), from the compare answer's hunks. */
+   the reported part (where its band goes), from the compare answer's hunks. first and last
+   are 0 when the part isn't in the reported revision: the page then shows no "where". */
 export function compareSummary(hunks: DiffHunk[], first: number, last: number, whole: boolean) {
   const inPart = whole ? hunks.map(() => true) : hunks.map((h) => hunkInRange(h, first, last));
   return {
@@ -191,14 +193,16 @@ async function fillCompare(dialog: HTMLDialogElement, link: string, caseIndex: n
     status.textContent = t('moderation.case.load_failed');
     return false;
   }
-  const hunks: DiffHunk[] = Array.isArray(body.hunks) ? body.hunks : [];
+  const hunks: DiffHunk[] = Array.isArray(body.hunks) ? body.hunks.filter(hasVisibleChange) : [];
   if (body.unavailable || !hunks.length) {
     status.textContent = t(body.unavailable ? 'moderation.case.compare_unavailable' : 'moderation.case.compare_none');
     return true;
   }
   status.remove();
   const whole = dialog.getAttribute('data-part-whole') === 'true';
-  const sum = compareSummary(hunks, Number(dialog.getAttribute('data-first-line') ?? 0), Number(dialog.getAttribute('data-last-line') ?? 0), whole);
+  const first = Number(dialog.getAttribute('data-first-line') || 0);
+  const last = Number(dialog.getAttribute('data-last-line') || 0);
+  const sum = compareSummary(hunks, first, last, whole);
   // Summary (8543:113710): the count Label, then where the changes are
   const summary = document.createElement('div');
   summary.className = 'moderation-compare-summary';
@@ -206,7 +210,9 @@ async function fillCompare(dialog: HTMLDialogElement, link: string, caseIndex: n
   label.className = 'moderation-status-label';
   label.textContent = tn(sum.total, 'moderation.case.changes_1', 'moderation.case.changes_n', sum.total);
   summary.append(label);
-  if (!whole) {
+  // the "where" needs the part in the reported revision ("Change part" can move the case to a
+  // heading added since)
+  if (!whole && first && last) {
     const where = document.createElement('span');
     where.textContent = t('moderation.case.changes_where', sum.inPart, sum.elsewhere);
     summary.append(where);
@@ -279,22 +285,14 @@ function initChangePart(page: HTMLElement) {
   const menu = page.querySelector('.moderation-part-menu');
   if (!menu) return;
   const link = page.getAttribute('data-case-link');
-  let busy = false;
   menu.addEventListener('click', async (e) => {
     const option = (e.target as Element).closest<HTMLButtonElement>('[data-part-id]');
-    if (!option || option.disabled || busy) return;
-    busy = true;
+    if (!option || option.disabled || !startAction()) return;
     menu.removeAttribute('open');
     const current = menu.querySelector('[data-part-id][aria-current]');
-    const from = current?.getAttribute('data-part-id') === '' ? t('moderation.case.remove_whole_article') : current?.getAttribute('data-part-name') ?? '';
-    const to = option.getAttribute('data-part-id') === '' ? t('moderation.case.remove_whole_article') : option.getAttribute('data-part-name');
-    let status = 0;
-    let body: any = null;
-    try {
-      const resp = await POST(`${link}/part`, {data: new URLSearchParams({section: option.getAttribute('data-part-id')})});
-      status = resp.status;
-      body = await jsonBody(resp);
-    } catch {}
+    const from = current?.getAttribute('data-part-id') === '' ? t('moderation.queue.whole_article') : current?.getAttribute('data-part-name') ?? '';
+    const to = option.getAttribute('data-part-id') === '' ? t('moderation.queue.whole_article') : option.getAttribute('data-part-name');
+    const {status, body} = await postForm(`${link}/part`, new URLSearchParams({section: option.getAttribute('data-part-id')}));
     if (status === 200 && body?.case) {
       // merged: the case closed into the one its part already had (1.6r); moved: same case (1.6q)
       if (body.merged) {
@@ -310,7 +308,7 @@ function initChangePart(page: HTMLElement) {
       window.location.reload();
       return;
     }
-    busy = false;
+    endAction();
     showErrorToast(error);
   });
 }
@@ -333,12 +331,12 @@ function initReporters(page: HTMLElement) {
 /* ── The decision (the #522 contract: POST {case}/decide) ────────────────────────────── */
 
 export const noteMaxLength = 2000;
-export const deadlineMaxDays = 90;
 export const reasonMaxLength = 255;
 
 export type Decision = 'dismissed' | 'resolved' | 'sources-requested' | 'removed' | 'escalated';
 export type DecisionValues = {
   decision: string, deadline: string, remove_scope: string, owner_action: string,
+  deadlineIncomplete: boolean, // a date typed in part: the input's value is '', not the default
   owner_note: string, admin_note: string, reporter_note: string, passages: string[],
   hasPassages: boolean, // Request sources lists passages: at least one is needed
   hasAction: boolean, // Remove asks for the action on the owner
@@ -358,16 +356,21 @@ export function decisionFields(decision: string): {owner: boolean, admin: boolea
   };
 }
 
+/* Request sources' deadline as the server accepts it: `first` and `latest` are its MinDeadline
+   and MaxDeadline (yyyy-mm-dd, in its time zone; empty skips that end), maxDays its
+   MaxDeadlineDays, for the message. */
+export type DeadlineBounds = {first: string, latest: string, maxDays: number};
+
 /* The first thing the form misses, or null when it can be applied, by the server's rules (the
-   server checks again). `first` and `latest` are the first and last deadlines the server
-   accepts (its MinDeadline and MaxDeadline, yyyy-mm-dd, in its time zone); empty skips the check. */
-export function validateDecision(v: DecisionValues, first: string, latest: string, owner: string, tr: Translate = t): DecisionError | null {
+   server checks again). */
+export function validateDecision(v: DecisionValues, bounds: DeadlineBounds, owner: string, tr: Translate = t): DecisionError | null {
   if (!v.decision) return {field: 'decision', message: tr('moderation.case.missing_decision')};
   if (v.decision === 'sources-requested') {
     if (v.hasPassages && !v.passages.length) return {field: 'passages', message: tr('moderation.case.missing_passages')};
-    // empty is the default deadline
-    if (v.deadline && (!/^\d{4}-\d{2}-\d{2}$/.test(v.deadline) || (first && v.deadline < first) || (latest && v.deadline > latest))) {
-      return {field: 'deadline', message: tr('moderation.case.missing_deadline', deadlineMaxDays)};
+    // empty is the default deadline, unless a date is half typed
+    const {first, latest, maxDays} = bounds;
+    if (v.deadlineIncomplete || (v.deadline && (!/^\d{4}-\d{2}-\d{2}$/.test(v.deadline) || (first && v.deadline < first) || (latest && v.deadline > latest)))) {
+      return {field: 'deadline', message: tr('moderation.case.missing_deadline', maxDays)};
     }
   }
   if (v.decision === 'removed') {
@@ -408,6 +411,7 @@ function formValues(form: HTMLFormElement): DecisionValues {
   const value = (name: string) => String(data.get(name) ?? '');
   return {
     decision: value('decision'), deadline: value('deadline'), remove_scope: value('remove_scope'), owner_action: value('owner_action'),
+    deadlineIncomplete: form.querySelector<HTMLInputElement>('input[name="deadline"]')?.validity.badInput ?? false,
     owner_note: value('owner_note'), admin_note: value('admin_note'), reporter_note: value('reporter_note'),
     passages: data.getAll('passages').map(String),
     hasPassages: Boolean(form.querySelector('input[name="passages"]')),
@@ -421,20 +425,11 @@ type CaseRef = {index: number, link: string};
    reload the page, which then shows the case closed or waiting; a whole-article removal
    lists the other cases it closed. A refusal shows its message in the form; one that means the
    case moved meanwhile (closed, not yours, can't act) reloads the page with it. */
-// a decision is being sent: Apply stays unavailable whatever the form does meanwhile
-let deciding = false;
-
+// while a decision is being sent (isActing), Apply stays unavailable whatever the form does
 async function submitDecision(form: HTMLFormElement, button: HTMLButtonElement, error: HTMLElement) {
-  if (deciding) return;
-  deciding = true;
+  if (!startAction()) return;
   button.disabled = true;
-  let status = 0;
-  let body: any = null;
-  try {
-    const resp = await POST(form.getAttribute('data-decide-url'), {data: decisionPayload(formValues(form))});
-    status = resp.status;
-    body = await jsonBody(resp);
-  } catch {}
+  const {status, body} = await postForm(form.getAttribute('data-decide-url'), decisionPayload(formValues(form)));
   if (status === 200 && body) {
     const closedCases: CaseRef[] = Array.isArray(body.closed_cases) ? body.closed_cases : [];
     if (closedCases.length) keepForReload(keptKey, {closedCases});
@@ -447,7 +442,7 @@ async function submitDecision(form: HTMLFormElement, button: HTMLButtonElement, 
     window.location.reload();
     return;
   }
-  deciding = false;
+  endAction();
   button.disabled = false;
   error.textContent = message;
   error.hidden = false;
@@ -484,7 +479,7 @@ function initDecision(page: HTMLElement) {
       p.hidden = p.getAttribute('data-confirm-action') !== (v.owner_action === 'warn' ? 'warn' : 'none');
     }
     // Apply decision is unavailable until a decision is chosen
-    apply.disabled = deciding || !v.decision;
+    apply.disabled = isActing() || !v.decision;
     error.hidden = true;
   };
   form.addEventListener('change', update);
@@ -496,7 +491,8 @@ function initDecision(page: HTMLElement) {
     const v = formValues(form);
     // the deadline's bounds come from the server (in its time zone, not the browser's)
     const deadline = form.querySelector<HTMLInputElement>('input[name="deadline"]');
-    const problem = validateDecision(v, deadline?.min ?? '', deadline?.max ?? '', owner);
+    const bounds = {first: deadline?.min ?? '', latest: deadline?.max ?? '', maxDays: Number(form.getAttribute('data-deadline-max-days'))};
+    const problem = validateDecision(v, bounds, owner);
     if (problem) {
       error.textContent = problem.message;
       error.hidden = false;
@@ -542,19 +538,15 @@ function initReopen(page: HTMLElement) {
       reason.focus();
       return;
     }
+    if (!startAction()) return;
     submit.disabled = true;
-    let status = 0;
-    let body: any = null;
-    try {
-      const resp = await POST(form.getAttribute('data-reopen-url'), {data: new URLSearchParams({reason: reason.value.trim()})});
-      status = resp.status;
-      body = await jsonBody(resp);
-    } catch {}
+    const {status, body} = await postForm(form.getAttribute('data-reopen-url'), new URLSearchParams({reason: reason.value.trim()}));
     if (status === 200 && body?.case?.link) {
       window.location.assign(body.case.link);
       return;
     }
     // not_closed, merged, open_case_exists, article_removed, bad_reason…: their own message
+    endAction();
     submit.disabled = false;
     error.textContent = errorText(body, t('moderation.case.action_failed'));
     error.hidden = false;

@@ -335,11 +335,7 @@
   border: none;
   border-radius: 12px;
   background: var(--color-box-body);
-  /* figma's #25292e at 12% and 4%: --color-shadow, which stays dark in the dark theme
-     (as the Table view's Sort menu, subject-views.css) */
-  box-shadow: 0 6px 18px 0 var(--color-shadow),
-    0 6px 12px -3px color-mix(in srgb, var(--color-shadow) 30%, transparent),
-    0 0 0 1px color-mix(in srgb, var(--color-border-light) 50%, transparent);
+  box-shadow: var(--color-overlay-shadow);
 }
 
 #article-tabs .ui.dropdown.article-more-dropdown > .menu > .item.article-more-report {
@@ -743,7 +739,7 @@
   padding: 8px;
   border: none;
   border-radius: 12px;
-  box-shadow: 0 6px 18px rgb(37 41 46 / 12%), 0 6px 12px -3px rgb(37 41 46 / 4%), 0 0 0 1px color-mix(in srgb, var(--color-border-light) 50%, transparent);
+  box-shadow: var(--color-overlay-shadow);
 }
 
 /* ActionList.Item/SingleSelect (I641:64307;26998:14906 and ;14907): 32px tall, 6px 8px,

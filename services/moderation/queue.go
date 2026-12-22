@@ -102,6 +102,8 @@ type QueueRow struct {
 	// admin can act on it), and on the doer's own cases: about their article or them, or
 	// reported by them. Another moderator takes those.
 	CanAct bool
+	// NeedsAdmin: the case is escalated, and only a site admin can hold it.
+	NeedsAdmin bool
 	// ReturnsAtUnix is when an assigned case goes back to the queue; 0 when unassigned, or
 	// while it waits for the owner or an admin.
 	ReturnsAtUnix timeutil.TimeStamp
@@ -163,7 +165,7 @@ func Queue(ctx context.Context, doer *user_model.User, opts QueueOptions) (*Queu
 		QueueCounts:      *counts,
 		Limit:            limit,
 		RoomLeft:         max(limit-int(counts.Mine), 0),
-		ReturnAfterHours: int(setting.Moderation.AssignmentTimeout / time.Hour),
+		ReturnAfterHours: ReturnAfterHours(),
 	}
 
 	tabs, err := moderation_model.CountQueueTabs(ctx, mopts)
@@ -261,6 +263,7 @@ func queueRows(ctx context.Context, doer *user_model.User, issues issues_model.I
 			HighWhy:          highWhy(issue.Priority, c.Reason),
 			Status:           queueStatus(issue, c),
 			CanAct:           (!c.NeedsAdmin || doer.IsAdmin) && !own.Contains(issue.ID),
+			NeedsAdmin:       c.NeedsAdmin,
 			IsClosed:         issue.IsClosed,
 			Decision:         c.Decision,
 			DecidedBy:        decider(decidedBy, c.DecidedBy),
@@ -359,6 +362,12 @@ func highWhy(priority int, reason moderation_model.Reason) string {
 // in SQL, for the return after ASSIGNMENT_TIMEOUT: change both together.
 func isWaiting(c *moderation_model.Case) bool {
 	return c.NeedsAdmin || c.WaitingOn != ""
+}
+
+// ReturnAfterHours is how many hours an assigned case stays with its moderator before it goes
+// back to the queue ([moderation] ASSIGNMENT_TIMEOUT), at least 1: the page says "after N hours".
+func ReturnAfterHours() int {
+	return max(1, int(setting.Moderation.AssignmentTimeout/time.Hour))
 }
 
 // queueStatus is what the queue shows under an open case's section: why it came back to its

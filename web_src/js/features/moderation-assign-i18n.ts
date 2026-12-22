@@ -9,6 +9,8 @@ import {pageMessages} from '../modules/page-i18n.ts';
 export const assignMessages = {
   'moderation.assign.you': 'You',
   'moderation.assign.at_limit': 'at the limit',
+  'moderation.assign.not_admin': 'not a site admin',
+  'moderation.assign.owner': 'owns the article',
   'moderation.assign.no_match': 'No moderator matches.',
   'moderation.assign.loading': 'Loading the moderators…',
   'moderation.assign.load_failed': 'The moderators couldn’t be loaded. Try again.',

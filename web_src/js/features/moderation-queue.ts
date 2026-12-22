@@ -1,8 +1,7 @@
-import {POST} from '../modules/fetch.ts';
 import {showErrorToast, showInfoToast} from '../modules/toast.ts';
 import {t, tn} from './moderation-queue-i18n.ts';
 import type {QueueMessageKey} from './moderation-queue-i18n.ts';
-import {initDetailsMenus, isOutside, phoneQuery} from './moderation-ui.ts';
+import {endAction, errorText, initDetailsMenus, isOutside, keepForReload, phoneQuery, postForm, startAction, takeKept} from './moderation-ui.ts';
 
 /* The moderation queue (#542, custom/templates/moderation/queue.tmpl): the greeting, the
    times of the rows, Take next / Assign to me (the #520 contract), its menus and the recent
@@ -58,8 +57,7 @@ export function actionOutcome(status: number, body: any, fallback: string): Acti
   if (status >= 200 && status < 300 && json) {
     return {reload: true, taken: Array.isArray(json.taken) ? json.taken.length : 0};
   }
-  const error = typeof json?.errorMessage === 'string' && json.errorMessage ? json.errorMessage : fallback;
-  return {reload: status === 409, error};
+  return {reload: status === 409, error: errorText(json, fallback)};
 }
 
 /* The recent searches, newest first, without duplicates. */
@@ -98,27 +96,14 @@ function writeRecent(key: string, list: string[]) {
   } catch {}
 }
 
-// A toast to show after the reload: the page is drawn again, so it is kept for the next one.
-// Returns false when it couldn't be kept (no storage): the caller shows it before reloading.
-function toastAfterReload(kind: 'info' | 'error', text: string): boolean {
-  try {
-    sessionStorage.setItem(toastKey, JSON.stringify({kind, text}));
-    return true;
-  } catch {
-    return false;
-  }
-}
+type Toast = {kind: 'info' | 'error', text: string};
 
+// the toast kept by runAction for after the reload
 function showPendingToast() {
-  try {
-    const raw = sessionStorage.getItem(toastKey);
-    if (!raw) return;
-    sessionStorage.removeItem(toastKey);
-    const {kind, text} = JSON.parse(raw);
-    if (typeof text !== 'string') return;
-    if (kind === 'error') showErrorToast(text);
-    else showInfoToast(text);
-  } catch {}
+  const toast = takeKept<Toast>(toastKey);
+  if (typeof toast?.text !== 'string') return;
+  if (toast.kind === 'error') showErrorToast(toast.text);
+  else showInfoToast(toast.text);
 }
 
 const nowUnix = () => Math.floor(Date.now() / 1000);
@@ -140,30 +125,21 @@ function fillTimes(root: Element) {
   }
 }
 
-// One action at a time on the page: a second one (Take 1, then Take N) would take more than
-// meant, and its toast would replace the first's. Only cleared when the page isn't reloaded.
-let busy = false;
-
+// One action at a time on the page (startAction, shared with Assign to…): a second one (Take
+// 1, then Take N) would take more than meant, and its toast would replace the first's.
 async function runAction(btn: HTMLElement) {
-  if (busy) return;
-  busy = true;
+  if (!startAction()) return;
   const url = btn.getAttribute('data-queue-action');
-  const data = new URLSearchParams(); // form fields: the handlers don't read JSON
+  const data = new URLSearchParams();
   const count = btn.getAttribute('data-count');
   if (count) data.set('count', count);
   btn.setAttribute('disabled', '');
-  let status = 0;
-  let body: any = null;
-  try {
-    const resp = await POST(url, {data});
-    status = resp.status;
-    if (resp.headers.get('content-type')?.includes('application/json')) body = await resp.json();
-  } catch {}
+  const {status, body} = await postForm(url, data);
   const outcome = actionOutcome(status, body, t('moderation.queue.action_failed'));
   if (outcome.reload) {
     let kept = true;
-    if (outcome.error) kept = toastAfterReload('error', outcome.error);
-    else if (count && outcome.taken) kept = toastAfterReload('info', tn(outcome.taken, 'moderation.queue.took_1', 'moderation.queue.took_n', outcome.taken));
+    if (outcome.error) kept = keepForReload(toastKey, {kind: 'error', text: outcome.error} satisfies Toast);
+    else if (count && outcome.taken) kept = keepForReload(toastKey, {kind: 'info', text: tn(outcome.taken, 'moderation.queue.took_1', 'moderation.queue.took_n', outcome.taken)} satisfies Toast);
     if (kept) {
       window.location.reload();
     } else {
@@ -173,15 +149,13 @@ async function runAction(btn: HTMLElement) {
     }
     return;
   }
-  busy = false;
+  endAction();
   btn.removeAttribute('disabled');
   // a take option failed: close its menu and give the focus back to the button
   const menu = btn.closest<HTMLDialogElement>('dialog');
   if (menu?.open) menu.close();
   showErrorToast(outcome.error);
 }
-
-export {isOutside};
 
 function initTakeMenu(page: Element) {
   const toggle = page.querySelector<HTMLButtonElement>('[data-take-menu-toggle]');

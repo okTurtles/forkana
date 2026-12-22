@@ -6,6 +6,7 @@ package integration
 import (
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -95,10 +96,10 @@ func TestModerationCaseDecisionPage(t *testing.T) {
 		t.Helper()
 		return NewHTMLParser(t, session.MakeRequest(t, NewRequest(t, "GET", caseURL), http.StatusOK).Body)
 	}
-	post := func(t *testing.T, path string, values url.Values, status int) {
+	post := func(t *testing.T, path string, values url.Values, status int) *httptest.ResponseRecorder {
 		t.Helper()
 		values.Set("_csrf", GetUserCSRFToken(t, session))
-		session.MakeRequest(t, NewRequestWithURLValues(t, "POST", caseURL+path, values), status)
+		return session.MakeRequest(t, NewRequestWithURLValues(t, "POST", caseURL+path, values), status)
 	}
 	options := func(doc *HTMLDoc) []string {
 		var out []string
@@ -119,8 +120,7 @@ func TestModerationCaseDecisionPage(t *testing.T) {
 		// and doesn't take the case from them
 		_, _, err := issues_model.ToggleIssueAssignee(ctx, caseIssue, admin, 8)
 		require.NoError(t, err)
-		values := url.Values{"_csrf": {GetUserCSRFToken(t, session)}}
-		resp := session.MakeRequest(t, NewRequestWithURLValues(t, "POST", caseURL+"/unassign", values), http.StatusConflict)
+		resp := post(t, "/unassign", url.Values{}, http.StatusConflict)
 		assert.Contains(t, resp.Body.String(), `"code":"not_yours"`)
 		ids, err := issues_model.GetAssigneeIDsByIssue(ctx, caseIssue.ID)
 		require.NoError(t, err)
@@ -139,12 +139,14 @@ func TestModerationCaseDecisionPage(t *testing.T) {
 		assert.Equal(t, 2, passages.Length(), "both passages, ticked")
 		assert.Equal(t, 2, doc.Find(`input[name="passages"][checked]`).Length())
 		assert.Contains(t, doc.Find(".moderation-passages").Text(), "“Worked at NASA.”")
-		deadline := doc.Find(`input[name="deadline"]`).AttrOr("value", "")
-		assert.Equal(t, time.Now().AddDate(0, 0, 14).Format("2006-01-02"), deadline, "DefaultDeadline")
-		// the date picker's bounds are the server's MinDeadline and MaxDeadline, in its time zone
+		// the deadline and the date picker's bounds: DefaultDeadline, MinDeadline and
+		// MaxDeadline, in the server's time zone
+		deadline := doc.Find(`input[name="deadline"]`)
 		today := time.Now().In(setting.DefaultUILocation)
-		assert.Equal(t, today.AddDate(0, 0, 1).Format(time.DateOnly), doc.Find(`input[name="deadline"]`).AttrOr("min", ""), "MinDeadline")
-		assert.Equal(t, today.AddDate(0, 0, 90).Format(time.DateOnly), doc.Find(`input[name="deadline"]`).AttrOr("max", ""), "MaxDeadline")
+		assert.Equal(t, today.AddDate(0, 0, 14).Format(time.DateOnly), deadline.AttrOr("value", ""), "DefaultDeadline")
+		assert.Equal(t, today.AddDate(0, 0, 1).Format(time.DateOnly), deadline.AttrOr("min", ""), "MinDeadline")
+		assert.Equal(t, today.AddDate(0, 0, 90).Format(time.DateOnly), deadline.AttrOr("max", ""), "MaxDeadline")
+		assert.Equal(t, "90", doc.Find("#moderation-decision").AttrOr("data-deadline-max-days", ""), "MaxDeadlineDays")
 		assert.Equal(t, 1, doc.Find(`input[name="remove_scope"][value="section"]`).Length(), "CanRemoveSection")
 		assert.Equal(t, 1, doc.Find(`input[name="owner_action"][value="warn"]`).Length(), "CanWarn: user2 is a person")
 		assert.Zero(t, doc.Find(`input[name="owner_action"][checked]`).Length(), "nothing chosen for the moderator")
@@ -170,7 +172,9 @@ func TestModerationCaseDecisionPage(t *testing.T) {
 		assert.Contains(t, latest.Text(), "Latest decision")
 		assert.Equal(t, "<b>Removed</b> for no source.", latest.Find(`[data-note="owner"]`).Text(), "plain text")
 		assert.Zero(t, latest.Find("b").Length())
-		doc.Find(".moderation-case-report").Each(func(_ int, s *goquery.Selection) {
+		reports := doc.Find(".moderation-case-report")
+		require.Positive(t, reports.Length())
+		reports.Each(func(_ int, s *goquery.Selection) {
 			assert.Equal(t, "upheld", s.Find(".moderation-verdict").AttrOr("data-verdict", ""))
 		})
 		assert.Equal(t, 1, doc.Find(`[data-case-dialog="reopen"]`).Length(), "CanReopen")

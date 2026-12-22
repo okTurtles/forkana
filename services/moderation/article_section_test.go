@@ -4,7 +4,7 @@
 package moderation
 
 import (
-	"strconv"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -32,19 +32,25 @@ func texts(lines []CaseLine) []string {
 }
 
 // TestMarkHeadings: only the parser's headings are marked, with their text (#543); a "#1" or
-// "#hashtag" paragraph and a "#" comment in a code block keep their whole text.
+// "#hashtag" paragraph and a "#" comment in a code block keep their whole text. A setext
+// heading's other lines, its underline included, are marked as part of it; a "---" rule after
+// an ATX heading isn't.
 func TestMarkHeadings(t *testing.T) {
-	raw := "## Career\n\n#1 single in 1969\n\n#hashtag\n\n```\n# comment\n```\n\n### C# and more ##\n"
+	raw := "## Career\n\n#1 single in 1969\n\n#hashtag\n\n```\n# comment\n```\n\n### C# and more ##\n\nLater\nlife\n=====\n\n## Rule\n---\n"
 	a := newArticleLines([]byte(raw), markdown.SourceBlocks(t.Context(), []byte(raw)))
 	lines, ok := a.part(moderation_model.SectionWholeArticle)
 	require.True(t, ok)
-	var headings []string
+	var headings, rest []string
 	for _, l := range a.markHeadings(lines) {
 		if l.Heading {
-			headings = append(headings, strings.Join([]string{strconv.Itoa(l.Number), l.HeadingText}, ":"))
+			headings = append(headings, fmt.Sprintf("%d:%s", l.Number, l.HeadingText))
+		}
+		if l.InHeading {
+			rest = append(rest, fmt.Sprintf("%d:%s", l.Number, l.Text))
 		}
 	}
-	assert.Equal(t, []string{"1:Career", "11:C# and more"}, headings)
+	assert.Equal(t, []string{"1:Career", "11:C# and more", "13:Later life", "17:Rule"}, headings)
+	assert.Equal(t, []string{"14:life", "15:====="}, rest)
 }
 
 func TestArticlePart(t *testing.T) {

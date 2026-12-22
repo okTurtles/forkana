@@ -143,6 +143,7 @@
   --color-danger-fg: #d1242f; /* Primer fgColor-danger: the red labels of the settings' buttons (#477) */
   --color-danger-bg: #ffebe9; /* Primer bgColor-danger-muted: the error Banner of a dialog */
   --color-danger-emphasis-bg: #a40e26; /* the danger button's fill: Remove article (Button 8627:3140, #543) */
+  --color-overlay-shadow: 0 6px 18px #25292e1f, 0 6px 12px -3px #25292e0a, 0 0 0 1px #d1d9e080; /* Overlay: menus and pickers (#543) */
   --color-danger-border: #ff818266; /* Primer borderColor-danger-muted */
   --color-attention-fg: #9a6700; /* Primer fgColor-attention: the "Waiting invite" Label */
   --color-input-readonly-bg: #eff2f5; /* the read-only TextInput of the settings (7581:68933) */

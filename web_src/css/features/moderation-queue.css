@@ -17,10 +17,6 @@
   margin: 0;
 }
 
-.moderation-queue-page .moderation-phone-only {
-  display: none;
-}
-
 /* Title row (8703:28237): the greeting (12px gap: the 58.58px wave, then the Inter 700 20/32
    hello and the Inter 400 14/20 #59636e overview, 2px apart), Take next case at the end */
 .moderation-queue-title-row {
@@ -104,7 +100,7 @@
   border-radius: 12px;
   background: var(--color-surface);
   color: var(--color-text-primary);
-  box-shadow: var(--moderation-overlay-shadow);
+  box-shadow: var(--color-overlay-shadow);
 }
 
 .moderation-take-menu:not([open]) {
@@ -448,7 +444,7 @@ a.moderation-card:hover {
   padding: 8px;
   border-radius: 12px;
   background: var(--color-surface);
-  box-shadow: var(--moderation-overlay-shadow);
+  box-shadow: var(--color-overlay-shadow);
 }
 
 .moderation-recent-options {
@@ -650,14 +646,6 @@ a.moderation-card:hover {
   color: var(--color-attention-fg);
 }
 
-.moderation-row-status:is(.status-waiting_admin, .status-waiting_owner, .closed) {
-  color: var(--color-muted-text);
-}
-
-.moderation-row-status.status-deadline_passed {
-  color: var(--color-danger-fg);
-}
-
 /* IssueLabel (8703:28307): 20px, 1px 7px, round, Inter 600 12/18 #1f2328 on #e0dcff (the
    brand at 18% on white); child safety's (9386:2232) on #ffebe9 */
 .moderation-reason-label {
@@ -753,15 +741,6 @@ summary.moderation-assignee {
 
 summary.moderation-assignee > .svg {
   color: var(--color-text-primary);
-}
-
-.moderation-assignee img {
-  flex-shrink: 0;
-  width: 20px;
-  height: 20px;
-  margin: 0;
-  border-radius: 9999px;
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-text-primary) 15%, transparent);
 }
 
 .moderation-assignee-name {
@@ -1002,14 +981,6 @@ a.moderation-pager-direction:hover {
 @media (max-width: 767.98px) {
   .moderation-queue-page {
     gap: 16px;
-  }
-
-  .moderation-queue-page .moderation-wide-only {
-    display: none;
-  }
-
-  .moderation-queue-page .moderation-phone-only {
-    display: flex;
   }
 
   /* the greeting, the banner, the full-width button, then the rest (8703:31197), in the

@@ -1,14 +1,6 @@
-/* Moderation passage anchors (web_src/js/features/moderation-passage.ts). Placeholder styling
-   until the case review (1.6) and the report modal (1.1) bring their design. */
-.moderation-passage-root[data-passage-select] [data-source-range] {
-  cursor: pointer;
-}
-
-.moderation-passage-root .moderation-passage-hover {
-  background: var(--color-primary-alpha-10);
-}
-
-.moderation-passage-root .moderation-passage-highlight {
+/* The reported passages in the case page's "Show current article" (#543): the blocks
+   markHighlights marks (web_src/js/features/moderation-case.ts). */
+.moderation-article-reader .moderation-passage-highlight {
   background: var(--color-primary-alpha-20);
   box-shadow: -4px 0 0 var(--color-primary);
 }
@@ -45,23 +37,61 @@
   color: var(--color-text-primary);
 }
 
+/* The workspace's shared values (#542, #543): the 70% #d1d9e0 rules, the 12% #818b98 tint and
+   the #e0dcff brand tint (the brand at 18% on white), through the theme's variables so the
+   dark theme gets its own. The overlays' shadow is --color-overlay-shadow (base.css). */
+.page-content.moderation {
+  --moderation-rule: color-mix(in srgb, var(--color-border-light) 70%, transparent);
+  --moderation-tint: color-mix(in srgb, var(--color-button-text-disabled) 12%, transparent);
+  --moderation-brand-tint: color-mix(in srgb, var(--color-primary) 18%, var(--color-surface));
+}
+
+/* What only a phone shows, and what it hides (767.98px: moderation-ui.ts's phoneQuery). Each
+   element keeps its own display where it shows. */
+@media (min-width: 768px) {
+  .page-content.moderation .moderation-phone-only {
+    display: none;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .page-content.moderation .moderation-wide-only {
+    display: none;
+  }
+}
+
+/* A status's colour, under a case in the queue (.moderation-row-status, #542) and in the
+   case's Label (.moderation-status-label, #543): a passed deadline in red, waiting and
+   closed muted */
+:is(.moderation-row-status, .moderation-status-label).status-deadline_passed {
+  color: var(--color-danger-fg);
+}
+
+:is(.moderation-row-status, .moderation-status-label):is(.status-waiting_admin, .status-waiting_owner, .closed) {
+  color: var(--color-muted-text);
+}
+
+.moderation-status-label:is(.status-needs_reply, .status-source_added) {
+  color: var(--color-attention-fg);
+}
+
+/* the 20px avatars: round, with a 15% ring (Avatar 8703:28316, 8703:31754) */
+:is(.moderation-assignee, .moderation-case-owner, .moderation-case-report, .moderation-avatar-stack) img,
+.moderation-assign-avatar {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  border-radius: 9999px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-text-primary) 15%, transparent);
+}
+
 /* #538: the workspace (Figma 1.5 "Body" 8703:28229). A 240px #f6f8fa sidebar, 24px 16px
    inside, items 2px apart; the section beside it, 32px 48px 48px inside. Sidebar items
    (NavList.Item 8703:28231): 32px, 6px 8px, 6px corners, a 20px muted icon 8px before
    an Inter 14/20 label, the counter at the end; the current one has the grey of
    "currentSelection" and the 4×24 primary indicator 8px left of the item. A phone has
    no sidebar (1.5 mobile 8703:28875): the section starts 16px from the edges. */
-/* The workspace's shared values (#542, #543): the 70% #d1d9e0 rules, the 12% #818b98 tint, the
-   #e0dcff brand tint (the brand at 18% on white) and the overlay shadows (Overlay, 12px
-   corners: 0 6 18 #25292e 12%, 0 6 12 -3 #25292e 4%, a 1px #d1d9e0 50% ring), through the
-   theme's variables so the dark theme gets its own */
-.page-content.moderation {
-  --moderation-rule: color-mix(in srgb, var(--color-border-light) 70%, transparent);
-  --moderation-tint: color-mix(in srgb, var(--color-button-text-disabled) 12%, transparent);
-  --moderation-brand-tint: color-mix(in srgb, var(--color-primary) 18%, var(--color-surface));
-  --moderation-overlay-shadow: 0 6px 18px var(--color-shadow), 0 6px 12px -3px color-mix(in srgb, var(--color-shadow) 30%, transparent), 0 0 0 1px color-mix(in srgb, var(--color-border-light) 50%, transparent);
-}
-
 /* the sidebar runs down to the window's bottom: the footer starts below it */
 .page-content.moderation > .moderation-workspace:first-child {
   display: flex;

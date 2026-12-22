@@ -63,7 +63,7 @@
 						     me, as at the end of the case's Actions ▾ (#543) */}}
 						<div class="moderation-menu-options">
 							{{if $r.CanAct}}
-							<button type="button" class="moderation-menu-option" data-assign-picker data-case-link="{{$r.Link}}" data-case-title="{{$title}}" data-assignee-id="{{$r.Assignee.ID}}">
+							<button type="button" class="moderation-menu-option" data-assign-picker data-case-link="{{$r.Link}}" data-case-title="{{$title}}" data-assignee-id="{{$r.Assignee.ID}}"{{if $r.NeedsAdmin}} data-escalated{{end}}{{if $r.Article}} data-owner-id="{{$r.Article.Owner.ID}}"{{end}}>
 								<span class="moderation-menu-check">{{svg "octicon-people"}}</span>
 								<span class="moderation-menu-option-text"><span>{{ctx.Locale.Tr "moderation.queue.assign_to"}}</span></span>
 							</button>

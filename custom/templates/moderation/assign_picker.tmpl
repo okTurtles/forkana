@@ -8,6 +8,8 @@
 	data-i18n="{{JsonUtils.EncodeToString (dict
 		"moderation.assign.you" (ctx.Locale.Tr "moderation.assign.you")
 		"moderation.assign.at_limit" (ctx.Locale.Tr "moderation.assign.at_limit")
+		"moderation.assign.not_admin" (ctx.Locale.Tr "moderation.assign.not_admin")
+		"moderation.assign.owner" (ctx.Locale.Tr "moderation.assign.owner")
 		"moderation.assign.no_match" (ctx.Locale.Tr "moderation.assign.no_match")
 		"moderation.assign.loading" (ctx.Locale.Tr "moderation.assign.loading")
 		"moderation.assign.load_failed" (ctx.Locale.Tr "moderation.assign.load_failed")
@@ -26,8 +28,9 @@
 		<input class="moderation-assign-filter" type="text" autocomplete="off" placeholder="{{ctx.Locale.Tr "moderation.assign.filter"}}" aria-label="{{ctx.Locale.Tr "moderation.assign.filter"}}">
 	</div>
 	<span class="moderation-assign-group">{{ctx.Locale.Tr "moderation.assign.moderators"}}</span>
-	<div class="moderation-assign-list" role="listbox" aria-labelledby="moderation-assign-picker-title"></div>
-	<hr class="moderation-assign-divider">
+	{{/* plain buttons in a dialog, not a listbox: aria-current marks who holds the case */}}
+	<div class="moderation-assign-list"></div>
+	<hr class="moderation-menu-divider">
 	<button type="button" class="moderation-assign-option" data-assignee="0">
 		<span class="moderation-assign-check">{{svg "octicon-check"}}</span>
 		<span class="moderation-avatar-empty"></span>

@@ -8,6 +8,6 @@
 	<p class="forkana-banner-text">
 		{{if .Title}}<strong>{{.Title}}</strong> · {{end}}{{.Text}}
 		{{if .Link}} <a class="forkana-link" href="{{.Link}}">{{.LinkText}}</a>{{end}}
-		{{if .SoonText}} <span class="moderation-soon-link" aria-disabled="true" data-tooltip-content="{{ctx.Locale.Tr "moderation.case.coming_soon"}}">{{.SoonText}}</span>{{end}}
+		{{if .SoonText}} {{template "moderation/soon_link" (dict "Text" .SoonText)}}{{end}}
 	</p>
 </div>

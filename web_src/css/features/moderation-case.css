@@ -8,14 +8,11 @@
    #4ac26b 40% --color-success-border, #fff8c5 --color-warning-bg and its #d4a72c 40%
    --color-warning-border, #9a6700 --color-attention-fg, #f6f8fa --color-surface-muted. */
 
-/* Case (8703:31723): 24px 32px inside, its parts 20px apart; the bottom leaves room for the
-   64px sticky bar (104px in all) */
+/* Case (8703:31723): 24px 32px 40px inside, its parts 20px apart. The sticky bar, on a page
+   one can decide on, pulls itself down over the 40px (.moderation-sticky-bar). */
 .page-content.moderation-case .moderation-main {
   padding: 24px 32px 40px;
 }
-
-/* the sticky bar (a page one can decide on) ends the page flush with the window: it pulls
-   itself down over the bottom padding; without it, the padding stays (on a phone too) */
 
 .moderation-case-page {
   display: flex;
@@ -26,10 +23,6 @@
 
 .moderation-case-page p {
   margin: 0;
-}
-
-.moderation-case-page .moderation-phone-only {
-  display: none;
 }
 
 .moderation-banner-slot:empty {
@@ -76,16 +69,19 @@
 .moderation-case-banner-closed,
 .moderation-case-banner-info {
   border-color: color-mix(in srgb, var(--color-primary) 40%, transparent);
+}
+
+.moderation-case-banner-closed {
   background: var(--moderation-brand-tint);
+}
+
+.moderation-case-banner-info {
+  background: var(--color-banner-bg);
 }
 
 .moderation-case-banner-closed .forkana-banner-icon,
 .moderation-case-banner-info .forkana-banner-icon {
   color: var(--color-primary);
-}
-
-.moderation-case-banner-info {
-  background: var(--color-banner-bg);
 }
 
 .moderation-case-banner strong {
@@ -240,7 +236,8 @@
   background: var(--color-nav-hover-bg);
 }
 
-.moderation-case-controls .moderation-menu > summary.forkana-btn.forkana-btn {
+.moderation-case-controls .moderation-menu > summary.forkana-btn.forkana-btn,
+.moderation-part-menu > summary.forkana-btn.forkana-btn {
   color: var(--color-button-text);
 }
 
@@ -249,7 +246,8 @@
 }
 
 /* the menus: Actions 240px (8705:29675), the switcher 400px (8778:131361), Change part 300px
-   (8705:31331), a person's 232px (8778:132104); items with a 20px icon 8px before the label */
+   (8705:31331; a small secondary button, 8705:31132), a person's the menus' 232px
+   (8778:132104); items with a 20px icon 8px before the label */
 .moderation-actions-menu .moderation-menu-options {
   width: 240px;
 }
@@ -262,11 +260,6 @@
 
 .moderation-part-menu .moderation-menu-options {
   width: 300px;
-}
-
-.moderation-person-menu .moderation-menu-options {
-  right: 0;
-  width: 232px;
 }
 
 .moderation-menu-icon {
@@ -354,10 +347,6 @@
   gap: 8px;
 }
 
-.moderation-case-page .moderation-reason-label {
-  max-width: 100%;
-}
-
 .moderation-case-status {
   display: flex;
   flex-wrap: wrap;
@@ -385,36 +374,18 @@
   color: var(--color-text-primary);
 }
 
-/* the statuses' colours as in the queue (moderation-queue.css): a passed deadline in red,
-   waiting and closed muted */
-.moderation-status-label.status-needs_reply,
-.moderation-status-label.status-source_added {
+/* the statuses' colours are the queue's (moderation.css); the outline follows them. Label
+   Warned (8703:31758, .attention) has the #9a6700 outline and text. */
+.moderation-status-label:is(.status-needs_reply, .status-source_added, .attention) {
   border-color: var(--color-attention-fg);
+}
+
+.moderation-status-label.attention {
   color: var(--color-attention-fg);
 }
 
 .moderation-status-label.status-deadline_passed {
   border-color: var(--color-danger-fg);
-  color: var(--color-danger-fg);
-}
-
-.moderation-status-label:is(.status-waiting_admin, .status-waiting_owner, .closed) {
-  color: var(--color-muted-text);
-}
-
-/* Label Warned (8703:31758): the #9a6700 outline and text */
-.moderation-attention-label {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  height: 20px;
-  padding: 0 7px;
-  border: 1px solid var(--color-attention-fg);
-  border-radius: 100px;
-  font-size: 12px;
-  line-height: 18px;
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-attention-fg);
 }
 
 .moderation-case-meta {
@@ -438,17 +409,6 @@
   font-size: 12px;
   line-height: 14.52px;
   color: var(--color-muted-text);
-}
-
-.moderation-case-owner img,
-.moderation-case-report img,
-.moderation-avatar-stack img {
-  flex-shrink: 0;
-  width: 20px;
-  height: 20px;
-  margin: 0;
-  border-radius: 9999px;
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-text-primary) 15%, transparent);
 }
 
 .moderation-case-owner-name {
@@ -517,11 +477,6 @@
   flex-direction: column;
   gap: 20px;
   padding: 12px 20px 20px;
-}
-
-/* Change part (8705:31132): a small secondary button */
-.moderation-part-menu > summary.forkana-btn.forkana-btn {
-  color: var(--color-button-text);
 }
 
 .moderation-case-note {
@@ -833,7 +788,7 @@
   white-space: nowrap;
   font-size: 14px;
   line-height: 16.94px;
-  font-weight: var(--font-weight-medium, 500);
+  font-weight: var(--font-weight-medium);
   color: var(--color-text-primary);
 }
 
@@ -899,7 +854,7 @@
   cursor: pointer;
 }
 
-.moderation-option-label > input[type="radio"] {
+.moderation-option-label > input:is([type="radio"], [type="checkbox"]) {
   flex-shrink: 0;
   margin: 2px 0 0;
 }
@@ -1031,11 +986,14 @@
   align-items: center;
   justify-content: flex-end;
   height: 64px;
+  /* it ends the page flush with the window: it pulls itself over the page's 40px bottom
+     padding (on a phone, the :has() rule drops that padding instead) */
   margin: 0 -32px -40px;
   padding: 0 32px;
   border-top: 1px solid var(--moderation-rule);
   background: var(--color-surface);
-  box-shadow: 0 -4px 12px color-mix(in srgb, var(--color-text-primary) 8%, transparent);
+  /* #1f2429 8% (8703:31965): --color-shadow, dark in the dark theme too, at about that */
+  box-shadow: 0 -4px 12px color-mix(in srgb, var(--color-shadow) 53%, transparent);
 }
 
 /* ── Not in Figma yet (#543, Pierre's decision): built from the page's own parts ──────── */
@@ -1063,11 +1021,6 @@
   line-height: 20px;
   color: var(--color-text-primary);
   overflow-wrap: anywhere;
-}
-
-.moderation-option-label > input[type="checkbox"] {
-  flex-shrink: 0;
-  margin: 2px 0 0;
 }
 
 /* the latest decision: a box like Reported section's, the decision line in Inter 400 14/20,
@@ -1296,7 +1249,8 @@
   border-color: color-mix(in srgb, var(--color-text-primary) 15%, transparent);
   background: var(--color-danger-emphasis-bg);
   color: var(--color-white);
-  box-shadow: 0 1px 3px color-mix(in srgb, var(--color-text-primary) 8%, transparent), 0 1px 0 color-mix(in srgb, var(--color-text-primary) 6%, transparent);
+  /* #1f2328 8% and 6% (8627:3140), from --color-shadow as the sticky bar's */
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--color-shadow) 53%, transparent), 0 1px 0 color-mix(in srgb, var(--color-shadow) 40%, transparent);
 }
 
 .forkana-btn.moderation-danger-button:hover {
@@ -1322,11 +1276,7 @@
   border-radius: 12px;
   background: var(--color-surface);
   color: var(--color-text-primary);
-  box-shadow: var(--moderation-overlay-shadow);
-}
-
-.moderation-assign-picker:not([open]) {
-  display: none;
+  box-shadow: var(--color-overlay-shadow);
 }
 
 .moderation-assign-picker::backdrop {
@@ -1345,10 +1295,6 @@
 
 .moderation-assign-header > span {
   flex: 1;
-}
-
-.moderation-assign-picker .moderation-phone-only {
-  display: none;
 }
 
 .moderation-assign-search {
@@ -1428,16 +1374,8 @@
   visibility: hidden;
 }
 
-.moderation-assign-option[aria-selected="true"] .moderation-assign-check {
+.moderation-assign-option[aria-current="true"] .moderation-assign-check {
   visibility: visible;
-}
-
-.moderation-assign-avatar {
-  flex-shrink: 0;
-  width: 20px;
-  height: 20px;
-  border-radius: 9999px;
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-text-primary) 15%, transparent);
 }
 
 .moderation-assign-name {
@@ -1465,16 +1403,6 @@
   color: var(--color-muted-text);
 }
 
-.moderation-assign-divider {
-  margin: 6px 0;
-  border: 0;
-  border-top: 1px solid var(--color-border-light);
-}
-
-.moderation-assign-option .moderation-avatar-empty {
-  border-style: dashed;
-}
-
 /* ── Between a phone and a wide screen: the header's controls go under the hero ───────── */
 @media (max-width: 1099.98px) {
   .moderation-case-controls {
@@ -1497,18 +1425,6 @@
 
   .moderation-case-page {
     gap: 16px;
-  }
-
-  .moderation-case-page .moderation-wide-only {
-    display: none;
-  }
-
-  .moderation-case-page .moderation-phone-only {
-    display: revert;
-  }
-
-  .moderation-case-page .moderation-diff-unified.moderation-phone-only {
-    display: block;
   }
 
   .moderation-case-header {
@@ -1679,8 +1595,8 @@
   }
 
   .moderation-dialog {
-    width: 100vw;
-    max-width: 100vw;
+    width: 100%;
+    max-width: 100%;
     height: 100%;
     max-height: 100%;
     margin: 0;
@@ -1701,10 +1617,7 @@
     flex-wrap: wrap;
   }
 
-  .moderation-article-dialog .moderation-dialog-body {
-    padding: 16px;
-  }
-
+  .moderation-article-dialog .moderation-dialog-body,
   .moderation-compare-dialog .moderation-dialog-body {
     padding: 16px;
   }
@@ -1716,10 +1629,6 @@
     max-height: 80vh;
     padding: 12px 0 calc(24px + env(safe-area-inset-bottom));
     border-radius: 16px 16px 0 0;
-  }
-
-  .moderation-assign-picker .moderation-phone-only {
-    display: flex;
   }
 
   .moderation-assign-header {

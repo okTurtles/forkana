@@ -6,8 +6,9 @@
      owner (Remove · details 8625:2143: None, and Warn only with CanWarn), and the whole article
      asks for a confirmation (Dialog 8627:3107). web_src/js/features/moderation-case.ts checks
      the form as the server does and posts it to /decide (the #522 contract).
-     Takes .Case, .Title, .PartTitle, .Noun, .OwnerName and .Others (the other open cases on
-     the article). */}}
+     Takes .Case, .Title, .PartTitle, .Noun, .OwnerName, .Others (the other open cases on the article),
+     and .DeadlineDefaultDays and .DeadlineMaxDays (Request sources' default and furthest
+     deadline, in days). */}}
 {{$c := .Case}}
 {{$r := $c.Row}}
 {{$d := $c.Decision}}
@@ -17,10 +18,10 @@
 {{$partTitle := .PartTitle}}
 {{$noun := .Noun}}
 {{$others := .Others}}
-<form class="moderation-box moderation-decision" id="moderation-decision" novalidate data-decide-url="{{$r.Link}}/decide" data-owner="{{$owner}}">
+<form class="moderation-box moderation-decision" id="moderation-decision" novalidate data-decide-url="{{$r.Link}}/decide" data-owner="{{$owner}}" data-deadline-max-days="{{.DeadlineMaxDays}}">
 	<div class="moderation-box-header">
 		<h2>{{ctx.Locale.Tr "moderation.case.decision_title"}}</h2>
-		<a class="moderation-box-link" href="{{$guidelines}}" target="_blank" rel="noopener">{{ctx.Locale.Tr "moderation.case.decision_guidelines"}}</a>
+		<a class="moderation-box-link" href="{{$guidelines}}" target="_blank" rel="noopener">{{ctx.Locale.Tr "moderation.guidelines"}}</a>
 	</div>
 	<div class="moderation-box-body">
 		<fieldset class="moderation-options">
@@ -66,7 +67,7 @@
 									<input type="checkbox" name="passages" value="{{.SubmissionID}}" checked>
 									<span class="moderation-option-text">
 										<span class="moderation-passage-quote">“{{.Quote}}”</span>
-										<span class="moderation-option-desc">{{if .SectionTitle}}{{.SectionTitle}}{{else}}{{ctx.Locale.Tr "moderation.case.part_intro"}}{{end}} · {{ctx.Locale.TrN .Reports "moderation.case.passage_reports_1" "moderation.case.passage_reports_n" .Reports}}</span>
+										<span class="moderation-option-desc">{{if .SectionTitle}}{{.SectionTitle}}{{else}}{{ctx.Locale.Tr "moderation.queue.introduction"}}{{end}} · {{ctx.Locale.TrN .Reports "moderation.case.passage_reports_1" "moderation.case.passage_reports_n" .Reports}}</span>
 									</span>
 								</label>
 							{{end}}
@@ -74,7 +75,7 @@
 					{{end}}
 					<label class="moderation-details-title" for="moderation-deadline">{{ctx.Locale.Tr "moderation.case.deadline"}}</label>
 					<input class="moderation-input moderation-date" type="date" id="moderation-deadline" name="deadline" value="{{$d.DefaultDeadline}}" min="{{$d.MinDeadline}}" max="{{$d.MaxDeadline}}">
-					<span class="moderation-option-desc">{{ctx.Locale.Tr "moderation.case.deadline_hint" $owner}}</span>
+					<span class="moderation-option-desc">{{ctx.Locale.Tr "moderation.case.deadline_hint" $.DeadlineDefaultDays $owner}}</span>
 				</div>
 			</div>
 			{{else if eq . "removed"}}
@@ -83,7 +84,7 @@
 					<input type="radio" name="decision" value="removed">
 					<span class="moderation-option-text">
 						<span class="moderation-option-title">{{ctx.Locale.Tr "moderation.case.decision.remove"}}</span>
-						<span class="moderation-option-desc">{{ctx.Locale.Tr "moderation.case.decision.remove_desc" (Iif $d.CanRemoveSection $noun (ctx.Locale.Tr "moderation.case.noun_article")) $owner}}</span>
+						<span class="moderation-option-desc">{{ctx.Locale.Tr "moderation.case.decision.remove_desc" $owner}}</span>
 					</span>
 				</label>
 				<div class="moderation-option-details" hidden>
@@ -100,7 +101,7 @@
 							<label class="moderation-option-label">
 								<input type="radio" name="remove_scope" value="article">
 								<span class="moderation-option-text">
-									<span class="moderation-option-title">{{ctx.Locale.Tr "moderation.case.remove_whole_article"}}</span>
+									<span class="moderation-option-title">{{ctx.Locale.Tr "moderation.queue.whole_article"}}</span>
 									<span class="moderation-option-desc">{{$title}}</span>
 								</span>
 							</label>
@@ -109,7 +110,7 @@
 						{{/* the whole article is the only scope (a whole-article case, or a part gone) */}}
 						<input type="hidden" name="remove_scope" value="article">
 						<span class="moderation-details-title">{{ctx.Locale.Tr "moderation.case.what_to_remove"}}</span>
-						<span class="moderation-option-title">{{ctx.Locale.Tr "moderation.case.remove_whole_article"}}</span>
+						<span class="moderation-option-title">{{ctx.Locale.Tr "moderation.queue.whole_article"}}</span>
 					{{end}}
 					<p class="moderation-option-desc moderation-whole-hint"{{if $d.CanRemoveSection}} hidden{{end}}>
 						{{if $others}}{{ctx.Locale.TrN $others "moderation.case.remove_whole_hint_1" "moderation.case.remove_whole_hint_n" $title $others}}{{else}}{{ctx.Locale.Tr "moderation.case.remove_whole_hint_alone" $title}}{{end}}
@@ -118,7 +119,7 @@
 						<hr class="moderation-details-divider">
 						<div class="moderation-action-header">
 							<span class="moderation-details-title">{{ctx.Locale.Tr "moderation.case.action_on" $owner}}</span>
-							<span class="moderation-option-desc">{{ctx.Locale.TrN .UpheldViolations "moderation.case.owner_violations_1" "moderation.case.owner_violations_n" .UpheldViolations}} · {{ctx.Locale.TrN .ActiveWarnings "moderation.case.owner_warnings_1" "moderation.case.owner_warnings_n" .ActiveWarnings}} · <span class="moderation-soon-link" aria-disabled="true" data-tooltip-content="{{ctx.Locale.Tr "moderation.case.coming_soon"}}">{{ctx.Locale.Tr "moderation.case.view_record"}}</span></span>
+							<span class="moderation-option-desc">{{template "moderation/owner_record" .}}</span>
 						</div>
 						{{/* Story 1: None, and Warn when the owner can be warned (CanWarn). Suspend and
 						     Ban come with Story 3: not drawn, not even unavailable. When Warn can be

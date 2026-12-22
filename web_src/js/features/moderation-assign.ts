@@ -1,8 +1,8 @@
-import {GET, POST} from '../modules/fetch.ts';
-import {showErrorToast} from '../modules/toast.ts';
+import {GET} from '../modules/fetch.ts';
+import {showErrorToast, showInfoToast} from '../modules/toast.ts';
 import {t} from './moderation-assign-i18n.ts';
 import type {AssignMessageKey} from './moderation-assign-i18n.ts';
-import {errorText, isOutside, isPhone, jsonBody, keepForReload, takeKept} from './moderation-ui.ts';
+import {endAction, errorText, isOutside, isPhone, jsonBody, keepForReload, postForm, startAction, takeKept} from './moderation-ui.ts';
 
 /* Assign to… and Unassign me (#543), on the case page's Actions ▾ and the queue's "You ▾":
    the list of custom/templates/moderation/assign_picker.tmpl, POST
@@ -40,8 +40,6 @@ export function filterModerators(list: Moderator[], query: string): Moderator[] 
 
 const doerId = () => Number(document.querySelector('[data-user-id]')?.getAttribute('data-user-id') ?? 0);
 
-let busy = false;
-
 /* The refusals that mean the case itself moved meanwhile (it closed, it's now someone's own
    case or escalated, or one already holds it): the page reloads to show it. The others are
    about the chosen moderator (target_holds, target_at_limit, target_own_case…): only their
@@ -52,17 +50,16 @@ const staleCodes = ['closed', 'cannot_act', 'already_assigned', 'not_yours'];
    message and its Undo). A stale refusal reloads too, with its message, so the page shows who
    holds the case now; another refusal is only shown. */
 async function postAssignment(url: string, data: URLSearchParams, confirm: (body: any) => Kept) {
-  if (busy) return;
-  busy = true;
-  let status = 0;
-  let body: any = null;
-  try {
-    const resp = await POST(url, {data});
-    status = resp.status;
-    body = await jsonBody(resp);
-  } catch {}
+  if (!startAction()) return;
+  const {status, body} = await postForm(url, data);
   if (status === 200 && body) {
-    keepForReload(keptKey, confirm(body));
+    const kept = confirm(body);
+    if (!keepForReload(keptKey, kept) && kept.text) {
+      // without storage the message can't survive the reload: show it, and reload once it's read
+      showInfoToast(kept.text);
+      setTimeout(() => window.location.reload(), 3000);
+      return;
+    }
     window.location.reload();
     return;
   }
@@ -71,7 +68,7 @@ async function postAssignment(url: string, data: URLSearchParams, confirm: (body
     window.location.reload();
     return;
   }
-  busy = false;
+  endAction();
   showErrorToast(error);
 }
 
@@ -99,20 +96,26 @@ export function unassignMe(link: string, title: string) {
   return postAssignment(`${link}/unassign`, new URLSearchParams(), () => unassignedKept(link, title, doerId()));
 }
 
+/* The request Undo sends. Giving the case back to oneself is Assign to me (/assign), which
+   refuses once someone else holds it, so a late Undo after Unassign me can't take it from a
+   new holder. Giving it back to another moderator (or to nobody) is Assign to…, which gives
+   the case whoever holds it now: a moderator who took it between the change and the Undo
+   loses it. The contract has no "expected holder" to refuse that; the banner shows only on
+   the reloaded page, so the window is short. */
+export function undoRequest(undo: {link: string, assignee: number}, doer: number): [string, URLSearchParams] {
+  if (undo.assignee && undo.assignee === doer) return [`${undo.link}/assign`, new URLSearchParams()];
+  return [`${undo.link}/assign-to`, new URLSearchParams({assignee: String(undo.assignee)})];
+}
+
 async function undo(kept: Kept, banner: HTMLElement) {
-  if (busy || !kept.undo) return;
-  busy = true;
-  try {
-    const resp = await POST(`${kept.undo.link}/assign-to`, {data: new URLSearchParams({assignee: String(kept.undo.assignee)})});
-    if (resp.ok) {
-      window.location.reload();
-      return;
-    }
-    showErrorToast(errorText(await jsonBody(resp), t('moderation.assign.failed')));
-  } catch {
-    showErrorToast(t('moderation.assign.failed'));
+  if (!kept.undo || !startAction()) return;
+  const {status, body} = await postForm(...undoRequest(kept.undo, doerId()));
+  if (status === 200) {
+    window.location.reload();
+    return;
   }
-  busy = false;
+  showErrorToast(errorText(body, t('moderation.assign.failed')));
+  endAction();
   banner.remove();
 }
 
@@ -138,7 +141,7 @@ function showKept() {
   slot.append(banner);
 }
 
-type PickerState = {link: string, title: string, current: number, trigger: HTMLElement};
+type PickerState = {link: string, title: string, current: number, escalated: boolean, owner: number, trigger: HTMLElement};
 let state: PickerState | null = null;
 let moderators: Promise<Moderator[]> | null = null;
 
@@ -160,16 +163,27 @@ function loadModerators(): Promise<Moderator[]> {
   return moderators;
 }
 
-function optionFor(m: Moderator, current: number): HTMLButtonElement {
+/* Why a moderator can't be given the case, as the server would refuse it, or '': at the limit
+   (except the one who holds it already), not a site admin on an escalated case, or the
+   article's owner. The server also refuses a case about the moderator or one they reported,
+   which the page doesn't know: that refusal is shown after the pick. */
+export function unavailableReason(m: Moderator, s: {current: number, escalated: boolean, owner: number}, tr: Translate = t): string {
+  if (m.id === s.current) return '';
+  if (s.escalated && !m.is_admin) return tr('moderation.assign.not_admin');
+  if (s.owner && m.id === s.owner) return tr('moderation.assign.owner');
+  if (m.at_limit) return tr('moderation.assign.at_limit');
+  return '';
+}
+
+function optionFor(m: Moderator, s: PickerState): HTMLButtonElement {
   const you = m.id === doerId();
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'moderation-assign-option';
-  button.setAttribute('role', 'option');
   button.setAttribute('data-assignee', String(m.id));
-  button.setAttribute('aria-selected', String(m.id === current));
-  // a moderator at the limit can't take another case, except the one who holds it already
-  if (m.at_limit && m.id !== current) {
+  button.setAttribute('aria-current', String(m.id === s.current));
+  const why = unavailableReason(m, s);
+  if (why) {
     button.disabled = true;
     button.setAttribute('aria-disabled', 'true');
   }
@@ -187,7 +201,7 @@ function optionFor(m: Moderator, current: number): HTMLButtonElement {
   strong.textContent = you ? t('moderation.assign.you') : m.name;
   const login = document.createElement('span');
   login.className = 'moderation-assign-login';
-  login.textContent = `@${m.name}${m.at_limit && m.id !== current ? ` · ${t('moderation.assign.at_limit')}` : ''}`;
+  login.textContent = `@${m.name}${why ? ` · ${why}` : ''}`;
   name.append(strong, ' ', login);
   button.append(check, avatar, name);
   return button;
@@ -208,7 +222,7 @@ function renderList(picker: HTMLDialogElement, list: Moderator[] | null, message
     renderList(picker, null, t('moderation.assign.no_match'));
     return;
   }
-  container.replaceChildren(...shown.map((m) => optionFor(m, state?.current ?? 0)));
+  container.replaceChildren(...shown.map((m) => optionFor(m, state)));
 }
 
 function place(picker: HTMLDialogElement, trigger: HTMLElement) {
@@ -241,10 +255,12 @@ async function openPicker(trigger: HTMLElement) {
     link: trigger.getAttribute('data-case-link'),
     title: trigger.getAttribute('data-case-title'),
     current: Number(trigger.getAttribute('data-assignee-id') ?? 0),
+    escalated: trigger.hasAttribute('data-escalated'),
+    owner: Number(trigger.getAttribute('data-owner-id') ?? 0),
     trigger: holder,
   };
   picker.querySelector<HTMLInputElement>('.moderation-assign-filter').value = '';
-  picker.querySelector('[data-assignee="0"]').setAttribute('aria-selected', String(state.current === 0));
+  picker.querySelector('[data-assignee="0"]').setAttribute('aria-current', String(state.current === 0));
   renderList(picker, null, t('moderation.assign.loading'));
   if (isPhone()) picker.showModal();
   else picker.show();
@@ -297,9 +313,14 @@ function initPicker(picker: HTMLDialogElement) {
       closePicker(picker);
     }
   });
-  new ResizeObserver(() => {
-    if (picker.open && state) place(picker, state.trigger);
-  }).observe(document.documentElement);
+  // the desktop list is fixed under its trigger: it follows it on a resize and a scroll
+  const follow = () => {
+    if (picker.open && state && !isPhone()) place(picker, state.trigger);
+  };
+  new ResizeObserver(follow).observe(document.documentElement);
+  // an observer can't tell that the trigger moved under a fixed list: the scroll can
+  // eslint-disable-next-line github/prefer-observers
+  window.addEventListener('scroll', follow);
 }
 
 export function initModerationAssign() {

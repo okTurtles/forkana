@@ -1,4 +1,4 @@
-import {headingText, hunkInRange, padLine, renderSideBySide, renderUnified, sideBySideRows, unifiedLines} from './moderation-diff.ts';
+import {hasVisibleChange, headingText, hunkInRange, padLine, renderSideBySide, renderUnified, sideBySideRows, unifiedLines} from './moderation-diff.ts';
 import type {DiffHunk, DiffLine} from './moderation-diff.ts';
 
 const same = (old: number, now: number, text: string): DiffLine => ({op: ' ', old, new: now, text});
@@ -75,4 +75,11 @@ test('renderUnified: − / + marks and the line numbers of each side', () => {
   expect(rows.map((r) => [r.querySelector('.moderation-diff-number').textContent, r.querySelector('.moderation-diff-sign').textContent])).toEqual([['7', ''], ['9', '−'], ['9', '+'], ['11', '']]);
   expect(rows[1].classList.contains('removed')).toBe(true);
   expect(rows[2].classList.contains('added')).toBe(true);
+});
+
+test('hasVisibleChange: a hunk that only adds or removes blank lines has nothing to show', () => {
+  const hunk = (lines: DiffLine[]): DiffHunk => ({old_start: 1, old_lines: 1, new_start: 1, new_lines: 1, lines});
+  expect(hasVisibleChange(hunk([same(1, 1, 'a'), {op: '+', old: 0, new: 2, text: '  '}]))).toBe(false);
+  expect(hasVisibleChange(hunk([removed(2, '')]))).toBe(false);
+  expect(hasVisibleChange(hunk([removed(2, 'b')]))).toBe(true);
 });

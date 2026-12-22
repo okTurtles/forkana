@@ -1,3 +1,5 @@
+import {POST} from '../modules/fetch.ts';
+
 /* What the moderation workspace's pages share (#542, #543): the phone breakpoint, the
    <details> menus, the clicks outside a dialog, and what a page keeps across its reload. */
 
@@ -76,3 +78,32 @@ export async function jsonBody(resp: Response): Promise<any> {
 export function errorText(body: any, fallback: string): string {
   return typeof body?.errorMessage === 'string' && body.errorMessage ? body.errorMessage : fallback;
 }
+
+/* POSTs form fields (the handlers don't read JSON): the status (0 when the request failed)
+   and the JSON body, or null. */
+export async function postForm(url: string, data: URLSearchParams): Promise<{status: number, body: any}> {
+  try {
+    const resp = await POST(url, {data});
+    return {status: resp.status, body: await jsonBody(resp)};
+  } catch {
+    return {status: 0, body: null};
+  }
+}
+
+/* One action at a time on the page, whichever script starts it (the queue's Take and Assign
+   to…, the case page's decision and Assign to…): a second one would act on a page about to be
+   drawn again. startAction returns false while one runs; endAction is called only when the
+   page isn't reloaded. */
+let acting = false;
+
+export function startAction(): boolean {
+  if (acting) return false;
+  acting = true;
+  return true;
+}
+
+export function endAction() {
+  acting = false;
+}
+
+export const isActing = () => acting;

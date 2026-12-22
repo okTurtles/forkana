@@ -115,7 +115,7 @@ test('Assign to…, the green message, and Undo', async ({browser}, workerInfo) 
   const you = picker.locator('.moderation-assign-list .moderation-assign-option').first();
   await expect(you).toContainText('You');
   // a check marks who holds the case: nobody
-  await expect(picker.locator('[data-assignee="0"]')).toHaveAttribute('aria-selected', 'true');
+  await expect(picker.locator('[data-assignee="0"]')).toHaveAttribute('aria-current', 'true');
   await picker.locator('.moderation-assign-filter').fill('zzz');
   await expect(picker.locator('.moderation-assign-empty')).toHaveText('No moderator matches.');
   await picker.locator('.moderation-assign-filter').fill('');

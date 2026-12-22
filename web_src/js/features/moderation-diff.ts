@@ -16,6 +16,12 @@ export function isBlank(text: string): boolean {
   return text.trim() === '';
 }
 
+/* Whether a hunk changes a line the tables show: one that only adds or removes blank lines
+   has nothing to draw, so it isn't counted as a change. */
+export function hasVisibleChange(hunk: DiffHunk): boolean {
+  return hunk.lines.some((l) => l.op !== ' ' && !isBlank(l.text));
+}
+
 /* A Markdown ATX heading ("## Career") without its marks, or null for any other line. */
 export function headingText(text: string): string | null {
   const m = /^#{1,6}\s+(.*?)\s*#*\s*$/.exec(text);
@@ -90,8 +96,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, te
 // a line's text: a heading without its marks, in bold
 function lineText(text: string, className: string): HTMLElement {
   const heading = headingText(text);
-  const span = el('span', className + (heading === null ? '' : ' heading'), heading ?? text);
-  return span;
+  return el('span', className + (heading === null ? '' : ' heading'), heading ?? text);
 }
 
 function sideCell(cell: SideCell | null, changed: boolean, side: 'old' | 'now'): HTMLElement {

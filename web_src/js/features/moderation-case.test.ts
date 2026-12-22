@@ -3,14 +3,14 @@ import type {DecisionValues} from './moderation-case.ts';
 import type {DiffHunk} from './moderation-diff.ts';
 
 const values = (v: Partial<DecisionValues>): DecisionValues => ({
-  decision: '', deadline: '', remove_scope: '', owner_action: '', owner_note: '', admin_note: '', reporter_note: '',
+  decision: '', deadline: '', deadlineIncomplete: false, remove_scope: '', owner_action: '', owner_note: '', admin_note: '', reporter_note: '',
   passages: [], hasPassages: false, hasAction: true, ...v,
 });
 const today = '2026-12-18';
 // the server's MinDeadline and MaxDeadline: tomorrow and today + 90 days
 const first = '2026-12-19';
 const latest = '2027-03-18';
-const check = (v: Partial<DecisionValues>) => validateDecision(values(v), first, latest, 'JaneZ');
+const check = (v: Partial<DecisionValues>) => validateDecision(values(v), {first, latest, maxDays: 90}, 'JaneZ');
 
 test('decisionFields: which notes each decision takes (the #522 contract)', () => {
   expect(decisionFields('dismissed')).toEqual({owner: true, admin: false, reporters: 'required'});
@@ -38,6 +38,9 @@ test('validateDecision: the first missing field, by the server’s rules', () =>
   expect(check({decision: 'sources-requested', deadline: first, owner_note: 'x'})).toBeNull();
   expect(check({decision: 'sources-requested', deadline: latest, owner_note: 'x'})).toBeNull();
   expect(check({decision: 'sources-requested', owner_note: 'x'})).toBeNull(); // empty: the default
+  // a half-typed date reads as empty, but isn't the default
+  expect(check({decision: 'sources-requested', deadlineIncomplete: true, owner_note: 'x'})?.field).toBe('deadline');
+  expect(check({decision: 'dismissed', deadlineIncomplete: true, owner_note: 'x', reporter_note: 'y'})).toBeNull();
   // Remove: the scope, the action (when asked), the note
   expect(check({decision: 'removed', owner_note: 'x'})?.field).toBe('remove_scope');
   expect(check({decision: 'removed', remove_scope: 'section', owner_note: 'x'})).toEqual({field: 'owner_action', message: 'Choose the action on JaneZ.'});
@@ -70,7 +73,9 @@ test('reasonError: 1 to 255 characters, trimmed', () => {
 });
 
 test('parseHunks', () => {
-  expect(parseHunks('[{"old_start":1,"lines":[]}]')).toHaveLength(1);
+  expect(parseHunks('[{"old_start":1,"lines":[{"op":"+","old":0,"new":1,"text":"a"}]}]')).toHaveLength(1);
+  // a hunk of blank lines only isn't a change the page can show
+  expect(parseHunks('[{"old_start":1,"lines":[{"op":"+","old":0,"new":1,"text":""}]}]')).toHaveLength(0);
   expect(parseHunks('null')).toEqual([]);
   expect(parseHunks('{')).toEqual([]);
   expect(parseHunks(null)).toEqual([]);
@@ -90,10 +95,15 @@ test('markCasePart boxes a section up to the next heading of its level', () => {
   expect(Array.from(box.children).slice(1).map((e) => e.textContent)).toEqual(['Career', 'one', 'Sub', 'two']);
   expect(root.lastElementChild.textContent).toBe('three');
   expect(markCasePart(root, 'gone', 'x')).toBeNull();
+  // an anchor inside a block that isn't a heading: no box, rather than one to the end
+  document.body.innerHTML = `<div id="n"><p>a <span id="inner">b</span></p><h2 id="h">H</h2></div>`;
+  expect(markCasePart(document.querySelector('#n'), 'inner', 'x')).toBeNull();
 
   document.body.innerHTML = `<div id="b"><p>intro</p><p>more</p><h2 id="x">X</h2></div>`;
   const intro = markCasePart(document.querySelector('#b'), ':intro', 'This case');
   expect(Array.from(intro.children).slice(1).map((e) => e.textContent)).toEqual(['intro', 'more']);
+  document.body.innerHTML = `<div id="d"><h2 id="x">X</h2><p>after</p></div>`;
+  expect(markCasePart(document.querySelector('#d'), ':intro', 'x')).toBeNull();
 });
 
 test('markHighlights marks every block of a valid range only', () => {

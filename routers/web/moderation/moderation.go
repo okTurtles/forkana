@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	issues_model "code.gitea.io/gitea/models/issues"
 	moderation_model "code.gitea.io/gitea/models/moderation"
@@ -140,7 +139,11 @@ func Case(ctx *context.Context) {
 	}
 	ctx.Data["Case"] = view
 	// for "Returned to the queue after 48 hours"
-	ctx.Data["ReturnAfterHours"] = int(setting.Moderation.AssignmentTimeout / time.Hour)
+	ctx.Data["ReturnAfterHours"] = moderation_service.ReturnAfterHours()
+	// Request sources' deadline: the default and the most days away (the deadline hint and
+	// the decision's check)
+	ctx.Data["DeadlineDefaultDays"] = moderation_service.DefaultDeadlineDays
+	ctx.Data["DeadlineMaxDays"] = moderation_service.MaxDeadlineDays
 	ctx.HTML(http.StatusOK, tplCase)
 }
 
