@@ -47,7 +47,7 @@ const (
 const (
 	PriorityNormal         = 0
 	PriorityHigh           = 1 // a harmful reason, or three or more submissions on the case
-	PriorityDeadlinePassed = 2 // Request sources, and the deadline passed: after child safety, for every moderator (#519)
+	PriorityDeadlinePassed = 2 // Request sources, and the deadline passed: after child safety, for every moderator
 	PriorityChildSafety    = 3 // a child-safety case: reviewed first
 	highPrioritySubmits    = 3
 )
@@ -99,6 +99,10 @@ var ErrInvalidReport = util.NewInvalidArgumentErrorf("invalid report")
 // ErrTokenReused is returned when a client token comes back with another target.
 var ErrTokenReused = errors.New("client token already used for another target")
 
+// errReadmeTooLarge is the ErrInvalidReport of a README over maxReadmeSize, for the callers that
+// tell it from a missing one.
+var errReadmeTooLarge = errors.New("the article is too large to check a passage in")
+
 func invalid(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalidReport, fmt.Sprintf(format, args...))
 }
@@ -142,7 +146,7 @@ func SubmitReport(ctx context.Context, in ReportInput) (*ReportResult, error) {
 	// requests (and across processes with a redis global lock); the transaction re-checks. It
 	// is per article, not per case, because Change part and a whole-article removal touch
 	// several of the article's cases.
-	release, err := globallock.Lock(ctx, fmt.Sprintf("moderation:case:repo:%d", in.Repo.ID))
+	release, err := globallock.Lock(ctx, articleLockKey(in.Repo.ID))
 	if err != nil {
 		return nil, fmt.Errorf("lock the article's case: %w", err)
 	}
@@ -498,7 +502,7 @@ func readArticleOf(commit *git.Commit) ([]byte, string, error) {
 	}
 	blob := entry.Blob()
 	if blob.Size() > maxReadmeSize {
-		return nil, "", invalid("the article at %s is too large to check a passage in", commit.ID)
+		return nil, "", fmt.Errorf("%w: %w (at %s)", ErrInvalidReport, errReadmeTooLarge, commit.ID)
 	}
 	raw, err := blob.GetBlobBytes(maxReadmeSize)
 	if err != nil {
@@ -686,7 +690,7 @@ func anchorsOverlap(s *moderation_model.Submission, status moderation_model.Anch
 		return s.AnchorStatus == status
 	}
 	// A section report is about the whole part, and both submissions are in the case of that
-	// part: a reason already reported on the same part is a repeat (#515), whatever passage
+	// part: a reason already reported on the same part is a repeat, whatever passage
 	// the other submission pointed at.
 	if s.AnchorStatus == moderation_model.AnchorSection || status == moderation_model.AnchorSection {
 		return true
@@ -759,7 +763,7 @@ func updateCasePriority(ctx context.Context, issue *issues_model.Issue, c *moder
 	return nil
 }
 
-// casePriority is a case's priority (#519): child safety first, then an open Request sources
+// casePriority is a case's priority: child safety first, then an open Request sources
 // case whose deadline passed, then High, which is a harmful reason or three or more
 // submissions. submissions counts the case's submissions with a report not on hold: a
 // child-safety or harmful case with none is normal, but a passed deadline still counts.

@@ -53,6 +53,10 @@ const (
 	// AuditClosedWithArticle: another case removed the whole article, so this one closed.
 	// Summary: by:<case issue id>.
 	AuditClosedWithArticle AuditAction = "closed_with_article"
+	// AuditOverturned: a new decision on the reopened case reversed its earlier removal: the
+	// case's active sanctions were overturned, and a moderation tombstone lifted. Summary:
+	// to:<the new decision>.
+	AuditOverturned AuditAction = "overturned"
 )
 
 // Summaries of AuditReturnedToQueue.

@@ -83,7 +83,7 @@ func TestReposListsTombstones(t *testing.T) {
 	// repo 10 is the base of repo 11, so it can only be tombstoned, and the admin
 	// listing is the only place left where it can be found.
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 10})
-	require.NoError(t, repo_service.TombstoneRepository(t.Context(), repo))
+	require.NoError(t, repo_service.TombstoneRepository(t.Context(), repo, repo_model.TombstoneByAuthor))
 
 	ctx, resp := contexttest.MockContext(t, "GET http://host/-/admin/repos?q=repo10")
 	contexttest.LoadUser(t, ctx, 1)

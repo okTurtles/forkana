@@ -50,8 +50,8 @@ func RequireModerator(ctx *context.Context) {
 	ctx.Data["PageIsModeration"] = true
 }
 
-// Queue renders the moderation queue (#519): the moderator's workload, the tabs and a page of
-// cases. Its markup is the frontend's (#542); ctx.Data["Queue"] is a moderation_service.QueueView.
+// Queue renders the moderation queue: the moderator's workload, the tabs and a page of
+// cases. Its markup is the frontend's; ctx.Data["Queue"] is a moderation_service.QueueView.
 func Queue(ctx *context.Context) {
 	ctx.Data["Title"] = ctx.Tr("moderation.title")
 	ctx.Data["ModerationSection"] = "queue"
@@ -63,7 +63,7 @@ func Queue(ctx *context.Context) {
 		return
 	}
 	ctx.Data["Queue"] = view
-	ctx.Data["QueueOptions"] = opts // for #542's tabs and menus: the page doesn't read it yet
+	ctx.Data["QueueOptions"] = opts // for the queue's tabs and menus: the page doesn't read it yet
 
 	pager := context.NewPagination(int(view.Total), view.PageSize, view.Page, 5)
 	pager.AddParamFromRequest(ctx.Req)
@@ -107,7 +107,7 @@ func parseQueueOptions(form func(string) string) moderation_service.QueueOptions
 	return opts
 }
 
-// section renders a workspace section that Story 1 shows without content (#538): the
+// section renders a workspace section that Story 1 shows without content: the
 // sidebar with the section current, and its title.
 func section(ctx *context.Context, name, titleKey string) {
 	ctx.Data["Title"] = ctx.Tr(titleKey)
@@ -120,9 +120,9 @@ func AuditLog(ctx *context.Context)   { section(ctx, "audit", "moderation.audit_
 func Guidelines(ctx *context.Context) { section(ctx, "guidelines", "moderation.guidelines") }
 func Settings(ctx *context.Context)   { section(ctx, "settings", "moderation.settings") }
 
-// Case renders one case (#521). It answers 404 for an index that isn't a case of the cases
-// repository. ctx.Data["Case"] is a moderation_service.CaseView; its markup is the frontend's
-// (#543). Opening the page changes nothing on the case.
+// Case renders one case. It answers 404 for an index that isn't a case of the cases
+// repository. ctx.Data["Case"] is a moderation_service.CaseView; its markup is the frontend's.
+// Opening the page changes nothing on the case.
 func Case(ctx *context.Context) {
 	issue, c, err := caseIssueByIndex(ctx, ctx.PathParamInt64("index"))
 	if err != nil {
@@ -140,7 +140,7 @@ func Case(ctx *context.Context) {
 	}
 	ctx.Data["Case"] = view
 
-	// Until #543's page: the reported passage, highlighted.
+	// Until the case page's markup lands: the reported passage, highlighted.
 	passage, err := moderation_service.RenderCasePassage(ctx, c)
 	if err != nil {
 		ctx.ServerError("RenderCasePassage", err)

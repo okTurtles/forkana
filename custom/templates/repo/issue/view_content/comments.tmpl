@@ -13,7 +13,8 @@
 		29 = PULL_PUSH_EVENT, 30 = PROJECT_CHANGED, 31 = PROJECT_BOARD_CHANGED
 		32 = DISMISSED_REVIEW, 33 = COMMENT_TYPE_CHANGE_ISSUE_REF, 34 = PR_SCHEDULE_TO_AUTO_MERGE,
 		35 = CANCEL_SCHEDULED_AUTO_MERGE_PR, 36 = PIN_ISSUE, 37 = UNPIN_ISSUE,
-		38 = COMMENT_TYPE_CHANGE_TIME_ESTIMATE, 39 = COMMENT_TYPE_FORK_REJECTED -->
+		38 = COMMENT_TYPE_CHANGE_TIME_ESTIMATE, 39 = COMMENT_TYPE_FORK_REJECTED,
+		40 = COMMENT_TYPE_MODERATION_DECISION -->
 		{{if eq .Type 0}}
 			<div class="timeline-item comment" id="{{.HashTag}}">
 			{{if .OriginalAuthor}}
@@ -707,6 +708,31 @@
 					<a href="{{$.ForkedRepoLink}}" class="ui secondary button">
 						{{ctx.Locale.Tr "repo.pulls.fork_rejected.view_fork"}}
 					</a>
+				{{end}}
+			</div>
+		{{else if eq .Type 40}}
+			{{/* The notes are plain text a moderator typed: escaped, never rendered as Markdown. */}}
+			{{$meta := and .CommentMetaData .CommentMetaData.ModerationDecision}}
+			<div class="timeline-item event" id="{{.HashTag}}">
+				<span class="badge">{{svg "octicon-law"}}</span>
+				{{template "shared/user/avatarlink" dict "user" .Poster}}
+				<span class="comment-text-line">
+					{{template "shared/user/authorlink" .Poster}}
+					{{if and $meta (eq $meta.Decision "escalated")}}
+						{{ctx.Locale.Tr "repo.issues.moderation_escalated" $createdStr}}
+					{{else if $meta}}
+						{{ctx.Locale.Tr "repo.issues.moderation_decided" (ctx.Locale.Tr (printf "moderation.queue.decision.%s" $meta.Decision)) $createdStr}}
+					{{end}}
+					{{if and $meta $meta.Superseded}}<span class="ui label">{{ctx.Locale.Tr "moderation.decision.superseded"}}</span>{{end}}
+				</span>
+				{{if .Content}}
+					<div class="detail flex-text-block tw-flex-wrap tw-whitespace-pre-wrap"><strong>{{ctx.Locale.Tr "moderation.decision.owner_note"}}</strong> {{.Content}}</div>
+				{{end}}
+				{{if and $meta $meta.ReporterNote}}
+					<div class="detail flex-text-block tw-flex-wrap tw-whitespace-pre-wrap"><strong>{{ctx.Locale.Tr "moderation.decision.reporter_note"}}</strong> {{$meta.ReporterNote}}</div>
+				{{end}}
+				{{if and $meta $meta.AdminNote}}
+					<div class="detail flex-text-block tw-flex-wrap tw-whitespace-pre-wrap"><strong>{{ctx.Locale.Tr "moderation.decision.admin_note"}}</strong> {{$meta.AdminNote}}</div>
 				{{end}}
 			</div>
 		{{end}}

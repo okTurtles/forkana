@@ -64,8 +64,15 @@ type ChangeRepoFilesOptions struct {
 	// InternalPush skips pre-receive and post-receive hooks when pushing.
 	// This should ONLY be used for internal/programmatic operations where
 	// permissions have already been verified (e.g., submit-change-request workflow).
-	// WARNING: Using this bypasses branch protection and other security checks!
+	// It only picks the push environment: ChangeRepoFiles still checks branch
+	// protection before it, unless SkipBranchProtection is set too.
 	InternalPush bool
+	// SkipBranchProtection skips VerifyBranchProtection on a commit to an existing
+	// branch. Only the moderation service sets it, for a Remove decision's commit made
+	// as the moderation organization: the decision service has already checked the
+	// moderator, and a decision doesn't depend on the owner's branch settings.
+	// WARNING: Never set it for a commit a user asked for.
+	SkipBranchProtection bool
 }
 
 type RepoFileOptions struct {
@@ -186,8 +193,10 @@ func ChangeRepoFiles(ctx context.Context, repo *repo_model.Repository, doer *use
 				BranchName: opts.NewBranch,
 			}
 		}
-	} else if err := VerifyBranchProtection(ctx, repo, doer, opts.OldBranch, treePaths); err != nil {
-		return nil, err
+	} else if !opts.SkipBranchProtection {
+		if err := VerifyBranchProtection(ctx, repo, doer, opts.OldBranch, treePaths); err != nil {
+			return nil, err
+		}
 	}
 
 	message := strings.TrimSpace(opts.Message)

@@ -411,6 +411,7 @@ func prepareMigrationTasks() []*migration {
 		newMigration(334, "Forkana: create subject_follow table", v1_25_custom.CreateSubjectFollowTable),
 		newMigration(335, "Forkana: create moderation_case, moderation_submission, moderation_report and moderation_audit tables", v1_25_custom.CreateModerationTables),
 		newMigration(336, "Forkana: create moderation_sanction table", v1_25_custom.CreateModerationSanctionTable),
+		newMigration(337, "Forkana: add tombstone_reason to repository", v1_25_custom.AddTombstoneReasonToRepository),
 	}
 	return preparedMigrations
 }

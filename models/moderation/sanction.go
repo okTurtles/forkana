@@ -64,6 +64,14 @@ func activeCond(userID int64, kind SanctionKind, now timeutil.TimeStamp) builder
 		And(builder.Eq{"ends_unix": 0}.Or(builder.Gt{"ends_unix": now}))
 }
 
+// OverturnCaseSanctions marks a case's active sanctions as overturned: the decision behind
+// them was reversed. It returns how many it changed.
+func OverturnCaseSanctions(ctx context.Context, caseIssueID int64) (int64, error) {
+	return db.GetEngine(ctx).
+		Where(builder.Eq{"case_issue_id": caseIssueID, "status": SanctionActive}).
+		Cols("status").Update(&Sanction{Status: SanctionOverturned})
+}
+
 // FindActiveWarnings returns the user's warnings in force at now, newest first: the standing
 // the owner strip shows.
 func FindActiveWarnings(ctx context.Context, userID int64, now timeutil.TimeStamp) ([]*Sanction, error) {

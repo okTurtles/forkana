@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 
+	moderation_model "code.gitea.io/gitea/models/moderation"
 	user_model "code.gitea.io/gitea/models/user"
 	"code.gitea.io/gitea/modules/setting"
 	"code.gitea.io/gitea/modules/util"
@@ -15,8 +16,8 @@ import (
 	moderation_service "code.gitea.io/gitea/services/moderation"
 )
 
-// Refusal codes of the take, assign, unassign, Assign to… and Change part endpoints, for the
-// page's copy.
+// Refusal codes of the take, assign, unassign, Assign to…, Change part and decision endpoints,
+// for the page's copy.
 const (
 	codeAtLimit         = "at_limit"
 	codeNoneLeft        = "none_left"
@@ -32,6 +33,28 @@ const (
 	codeTargetAtLimit   = "target_at_limit"
 	codeTargetOwnCase   = "target_own_case"
 	codeTargetNotAdmin  = "target_not_admin"
+	codeTargetHolds     = "target_holds"
+	// a decision's fields (422)
+	codeBadDecision          = "bad_decision"
+	codeOwnerNoteRequired    = "owner_note_required"
+	codeReporterNoteRequired = "reporter_note_required"
+	codeNoteTooLong          = "note_too_long"
+	codeBadDeadline          = "bad_deadline"
+	codeBadPassages          = "bad_passages"
+	codeBadScope             = "bad_scope"
+	codeBadOwnerAction       = "bad_owner_action"
+	// the decision's state refusals (409)
+	codeAlreadyRequested = "already_requested"
+	codeAlreadyWarned    = "already_warned"
+	codeSectionGone      = "section_gone"
+	codeStale            = "stale"
+	codeTooLarge         = "too_large"
+	// Reopen's
+	codeNotClosed = "not_closed"
+	codeMerged    = "merged"
+	codeOpenCase  = "open_case_exists"
+	codeRemoved   = "article_removed"
+	codeBadReason = "bad_reason"
 )
 
 // refusals maps the service's errors to their code. They are all 409: the case's or the
@@ -51,6 +74,16 @@ var refusals = []struct {
 	{moderation_service.ErrTargetAtLimit, codeTargetAtLimit},
 	{moderation_service.ErrTargetOwnCase, codeTargetOwnCase},
 	{moderation_service.ErrTargetNotAdmin, codeTargetNotAdmin},
+	{moderation_service.ErrTargetHolds, codeTargetHolds},
+	{moderation_service.ErrAlreadyRequested, codeAlreadyRequested},
+	{moderation_service.ErrAlreadyWarned, codeAlreadyWarned},
+	{moderation_service.ErrSectionGone, codeSectionGone},
+	{moderation_service.ErrStale, codeStale},
+	{moderation_service.ErrArticleTooLarge, codeTooLarge},
+	{moderation_service.ErrNotClosed, codeNotClosed},
+	{moderation_service.ErrMerged, codeMerged},
+	{moderation_service.ErrOpenCaseExists, codeOpenCase},
+	{moderation_service.ErrArticleRemoved, codeRemoved},
 }
 
 // refusalCode returns the code of a refusal, or "" for any other error.
@@ -68,9 +101,17 @@ func refusalCode(err error) string {
 // its own copy instead.
 func refuse(ctx *context.Context, status int, code string) {
 	var msg string
-	if code == codeAtLimit || code == codeTargetAtLimit {
+	// the limits the text names come from the checks, so it can't drift from them
+	switch code {
+	case codeAtLimit, codeTargetAtLimit:
 		msg = ctx.Locale.TrString("moderation.take."+code, setting.Moderation.MaxAssignedCases)
-	} else {
+	case codeNoteTooLong:
+		msg = ctx.Locale.TrString("moderation.take."+code, moderation_service.MaxNoteLength)
+	case codeBadDeadline:
+		msg = ctx.Locale.TrString("moderation.take."+code, moderation_service.MaxDeadlineDays)
+	case codeBadReason:
+		msg = ctx.Locale.TrString("moderation.take."+code, moderation_model.MaxAuditSummaryLength)
+	default:
 		msg = ctx.Locale.TrString("moderation.take." + code)
 	}
 	ctx.JSON(status, map[string]any{"errorMessage": msg, "renderFormat": "text", "code": code})
@@ -97,7 +138,8 @@ type AssignResponse struct {
 
 // answerError answers an error of the moderation actions (take, assign, unassign, Assign to…,
 // Change part): a refusal is a 409 with its code, a field the service found invalid is a 422
-// with invalidCode, a missing case is a 404, anything else a server error.
+// with invalidCode (none when invalidCode is ""), a missing case is a 404, anything else a
+// server error.
 func answerError(ctx *context.Context, name string, err error, invalidCode string) {
 	if code := refusalCode(err); code != "" {
 		refuse(ctx, http.StatusConflict, code)
@@ -113,7 +155,8 @@ func answerError(ctx *context.Context, name string, err error, invalidCode strin
 		refuse(ctx, http.StatusUnprocessableEntity, codeNotModerator)
 		return
 	}
-	if errors.Is(err, util.ErrInvalidArgument) {
+	// no invalidCode: the action has no field the service checks
+	if invalidCode != "" && errors.Is(err, util.ErrInvalidArgument) {
 		refuse(ctx, http.StatusUnprocessableEntity, invalidCode)
 		return
 	}
@@ -217,12 +260,12 @@ func AssignTo(ctx *context.Context) {
 	}
 	issue, _, err := caseIssueByIndex(ctx, ctx.PathParamInt64("index"))
 	if err != nil {
-		answerError(ctx, "caseIssueByIndex", err, codeNotModerator)
+		answerError(ctx, "caseIssueByIndex", err, "")
 		return
 	}
 	result, err := moderation_service.AssignTo(ctx, ctx.Doer, issue.ID, assigneeID)
 	if err != nil {
-		answerError(ctx, "AssignTo", err, codeNotModerator)
+		answerError(ctx, "AssignTo", err, "")
 		return
 	}
 	ctx.JSON(http.StatusOK, AssignToResponse{

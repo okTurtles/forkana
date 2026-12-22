@@ -99,6 +99,15 @@ func numbered(first int, lines ...string) []CaseLine {
 	return out
 }
 
+func TestArticleWithout(t *testing.T) {
+	without := func(text string, first, last int) string {
+		return newArticleLines([]byte(text), nil).without(first, last)
+	}
+	assert.Equal(t, "A\n\nC\n", without("A\n\n## B\nb\n\nC\n", 3, 4), "two blank lines become one")
+	assert.Equal(t, "Text\n\nNext\n----\n", without("Text\n## B\nb\nNext\n----\n", 2, 3), "joined lines are kept apart")
+	assert.Equal(t, "A\n", without("A\n\n## B\nb\n", 3, 4), "no trailing blank line")
+}
+
 func TestLineDiff(t *testing.T) {
 	t.Run("Unchanged", func(t *testing.T) {
 		lines := numbered(5, "a", "b")
@@ -109,18 +118,14 @@ func TestLineDiff(t *testing.T) {
 		before := numbered(10, "1", "2", "3", "4", "5", "6", "7", "8")
 		after := numbered(20, "1", "2", "3", "4", "five", "6", "7", "8")
 		h := lineDiff(before, after, 2)
-		require.Len(t, h, 1)
-		assert.Equal(t, []DiffLine{
+		assert.Equal(t, []DiffHunk{{OldStart: 12, OldLines: 5, NewStart: 22, NewLines: 5, Lines: []DiffLine{
 			{Op: DiffEqual, Old: 12, New: 22, Text: "3"},
 			{Op: DiffEqual, Old: 13, New: 23, Text: "4"},
 			{Op: DiffDelete, Old: 14, Text: "5"},
 			{Op: DiffInsert, New: 24, Text: "five"},
 			{Op: DiffEqual, Old: 15, New: 25, Text: "6"},
 			{Op: DiffEqual, Old: 16, New: 26, Text: "7"},
-		}, h[0].Lines)
-		assert.Equal(t, DiffHunk{OldStart: 12, OldLines: 5, NewStart: 22, NewLines: 5}, DiffHunk{
-			OldStart: h[0].OldStart, OldLines: h[0].OldLines, NewStart: h[0].NewStart, NewLines: h[0].NewLines,
-		})
+		}}}, h)
 	})
 
 	t.Run("SeparateChanges", func(t *testing.T) {

@@ -136,7 +136,7 @@ func TestModerationQueue(t *testing.T) {
 		}
 	})
 
-	// The row controls the take contract describes (#542's queue_row.tmpl): Assign to me on an
+	// The row controls the take contract describes (queue_row.tmpl): Assign to me on an
 	// unassigned case, unavailable at the limit; Unassign me (and "You ▾") on one's own.
 	t.Run("Controls", func(t *testing.T) {
 		page := func(t *testing.T) *HTMLDoc {

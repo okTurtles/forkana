@@ -39,6 +39,7 @@ var (
 	ErrTargetAtLimit  = errors.New("the moderator already holds as many cases as they can")
 	ErrTargetOwnCase  = errors.New("the case is about the moderator's article or them, or they reported it")
 	ErrTargetNotAdmin = errors.New("the case is escalated: only a site admin can hold it")
+	ErrTargetHolds    = errors.New("the moderator already holds the case")
 )
 
 // maxTakeRounds bounds how many times Take next asks the queue for more cases when others take
@@ -53,14 +54,22 @@ type AssignResult struct {
 }
 
 // Locks, always taken in this order: the doer's take lock (it guards their limit), then the
-// case's assign lock (it guards its assignee). Nothing takes them the other way round. They
-// are global locks, so they hold across processes with a Redis locker.
+// case's assign lock (it guards its assignee). Nothing takes them the other way round. A
+// decision takes the article's lock (articleLockKey) then the case's; nothing that holds a
+// case's lock takes an article's. They are global locks, so they hold across processes with a
+// Redis locker.
 func takeLockKey(doerID int64) string {
 	return fmt.Sprintf("moderation:take:%d", doerID)
 }
 
 func assignLockKey(caseIssueID int64) string {
 	return fmt.Sprintf("moderation:assign:case:%d", caseIssueID)
+}
+
+// articleLockKey guards an article's open cases: a report filing into one, Change part moving
+// or merging one, a decision closing one.
+func articleLockKey(repoID int64) string {
+	return fmt.Sprintf("moderation:case:repo:%d", repoID)
 }
 
 func actorRole(doer *user_model.User) moderation_model.ActorRole {
@@ -340,7 +349,7 @@ type AssignToResult struct {
 	RoomLeft int
 }
 
-// AssignTo gives a case to a moderator, or to nobody with assigneeID 0 (Assign to…, #543),
+// AssignTo gives a case to a moderator, or to nobody with assigneeID 0 (Assign to…),
 // whoever holds it now. The doer must be able to act on the case, as for Change part
 // (checkCanAct): a moderator doesn't choose who reviews their own case, and only a site admin
 // moves an escalated one. Two moves are left to everyone, as Assign to me and Unassign me
@@ -406,7 +415,10 @@ func AssignTo(ctx context.Context, doer *user_model.User, caseIssueID, assigneeI
 		}
 		if target != nil {
 			if slices.ContainsFunc(previous, func(u *user_model.User) bool { return u.ID == target.ID }) {
-				return ErrAlreadyAssigned
+				if toSelf {
+					return ErrAlreadyAssigned // Assign to me's error
+				}
+				return ErrTargetHolds
 			}
 			if err := checkHolder(ctx, doer, target, c, target.IsAdmin); err != nil {
 				return err

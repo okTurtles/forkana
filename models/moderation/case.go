@@ -39,12 +39,15 @@ const (
 	RemoveArticle = "article" // the whole article: the article's other open cases close with ResolutionArticleRemoved
 )
 
-// How a case ended without a decision of its own (Case.Resolution). The other resolutions
-// (sources added, removed after the deadline, overturned) follow a decision.
+// How a case ended (Case.Resolution). Merged and article-removed close a case without a
+// decision of its own; sources-added and removed-after-deadline follow a decision on a case
+// whose sources were requested; overturned marks a decision a later one reversed.
 const (
-	ResolutionMerged         = "merged"          // Change part moved it onto an open case with the same key: Case.MergedIntoIssueID
-	ResolutionArticleRemoved = "article-removed" // another case on the article removed the whole article
-	ResolutionOverturned     = "overturned"      // the case's decision was reversed
+	ResolutionSourcesAdded         = "sources-added"          // Resolved after Request sources
+	ResolutionRemovedAfterDeadline = "removed-after-deadline" // Remove after the sources deadline passed
+	ResolutionMerged               = "merged"                 // Change part moved it onto an open case with the same key: Case.MergedIntoIssueID
+	ResolutionArticleRemoved       = "article-removed"        // another case on the article removed the whole article
+	ResolutionOverturned           = "overturned"             // the case's decision was reversed
 )
 
 // SectionWholeArticle and SectionIntro are the two Case.SectionAnchor values that aren't a
@@ -200,17 +203,17 @@ func FindOpenCasesByTargetRepo(ctx context.Context, repoID int64) ([]*Case, erro
 		Asc("moderation_case.issue_id").Find(&cases)
 }
 
-// HasPriorRemoval reports whether a closed case on the repository removed a section or the
-// whole article: the case page's "Removed before" marker. A removal that was overturned
-// doesn't count.
-func HasPriorRemoval(ctx context.Context, repoID int64) (bool, error) {
+// HasPriorRemoval reports whether another closed case on the repository (not exceptIssueID)
+// removed a section or the whole article: the case page's "Removed before" marker. A removal
+// that was overturned doesn't count.
+func HasPriorRemoval(ctx context.Context, repoID, exceptIssueID int64) (bool, error) {
 	return db.GetEngine(ctx).Table("moderation_case").
 		Join("INNER", "issue", "issue.id = moderation_case.issue_id").
 		Where(builder.Eq{
 			"moderation_case.target_repo_id": repoID,
 			"moderation_case.decision":       DecisionRemoved,
 			"issue.is_closed":                true,
-		}.And(builder.Neq{"moderation_case.resolution": ResolutionOverturned})).
+		}.And(builder.Neq{"moderation_case.resolution": ResolutionOverturned, "moderation_case.issue_id": exceptIssueID})).
 		Exist()
 }
 
@@ -257,6 +260,46 @@ func MarkMerged(ctx context.Context, caseIssueID, intoIssueID int64) error {
 	return err
 }
 
+// SetDecision records a moderator's decision on a case: what was decided, its scope (Remove
+// only), the note to the reporters, who decided and when. It doesn't close the case. The time
+// is now, but not before the last reopen, which MarkReopened can have put a second ahead.
+// c is the case as read under its lock; its fields are updated too.
+func SetDecision(ctx context.Context, c *Case, decision, scope, reporterNote string, by int64, now timeutil.TimeStamp) error {
+	c.Decision, c.RemoveScope, c.ReporterNote, c.DecidedBy = decision, scope, reporterNote, by
+	c.DecidedUnix = max(now, c.ReopenedUnix)
+	_, err := db.GetEngine(ctx).ID(c.IssueID).Cols("decision", "remove_scope", "reporter_note", "decided_by", "decided_unix").Update(c)
+	return err
+}
+
+// SetResolution records how the case ended (a Resolution* value).
+func SetResolution(ctx context.Context, caseIssueID int64, resolution string) error {
+	_, err := db.GetEngine(ctx).ID(caseIssueID).Cols("resolution").Update(&Case{Resolution: resolution})
+	return err
+}
+
+// SetFlaggedBlocks records the passages Request sources flagged (MarshalFlaggedBlocks).
+func SetFlaggedBlocks(ctx context.Context, caseIssueID int64, blocks string) error {
+	_, err := db.GetEngine(ctx).ID(caseIssueID).Cols("flagged_blocks").Update(&Case{FlaggedBlocks: blocks})
+	return err
+}
+
+// SetNeedsAdmin marks the case as escalated to a site admin, or clears it when the admin decides.
+func SetNeedsAdmin(ctx context.Context, caseIssueID int64, needsAdmin bool) error {
+	_, err := db.GetEngine(ctx).ID(caseIssueID).Cols("needs_admin").Update(&Case{NeedsAdmin: needsAdmin})
+	return err
+}
+
+// MarkReopened records a reopen: reopened_count goes up by one, and reopened_unix is now, but
+// at least a second after the last decision. IsReexamining compares whole seconds: a reopen in
+// the decision's second would be missed. c is the case as read under its lock; its
+// ReopenedUnix is updated too.
+func MarkReopened(ctx context.Context, c *Case, now timeutil.TimeStamp) error {
+	c.ReopenedUnix = max(now, c.DecidedUnix+1)
+	_, err := db.GetEngine(ctx).ID(c.IssueID).Incr("reopened_count").Cols("reopened_unix").
+		Update(&Case{ReopenedUnix: c.ReopenedUnix})
+	return err
+}
+
 // IsReexamining reports whether the case was reopened after its last decision: the earlier
 // verdicts stay in place, and reporters are shown that the case is being re-examined, until
 // the new decision.
@@ -277,6 +320,12 @@ func StartWaiting(ctx context.Context, caseIssueID int64, on string) error {
 func ReturnToModerator(ctx context.Context, caseIssueID int64, attention string, now timeutil.TimeStamp) error {
 	_, err := db.GetEngine(ctx).ID(caseIssueID).Cols("waiting_on", "attention", "assigned_unix").
 		Update(&Case{Attention: attention, AssignedUnix: now})
+	return err
+}
+
+// StopWaiting clears who the case waits for and its attention: a decision closed it.
+func StopWaiting(ctx context.Context, caseIssueID int64) error {
+	_, err := db.GetEngine(ctx).ID(caseIssueID).Cols("waiting_on", "attention").Update(&Case{})
 	return err
 }
 
@@ -309,8 +358,8 @@ func EndAssignment(ctx context.Context, caseIssueID int64) error {
 // notes, label, part or reason edits and other moderators' comments don't restart it, and
 // there is no "extend" action.
 //
-// TODO: nothing calls it yet. Request sources and Escalate (Story 1 sprints 5-6, #522) and the
-// messages to the owner and the reporters (sprints 10-11) must.
+// Escalate and Request sources call it (ApplyDecision). TODO: the messages to the owner and the
+// reporters must too.
 func RestartAssignmentTimer(ctx context.Context, caseIssueID int64, now timeutil.TimeStamp) error {
 	_, err := db.GetEngine(ctx).ID(caseIssueID).Cols("assigned_unix").Update(&Case{AssignedUnix: now})
 	return err

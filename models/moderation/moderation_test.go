@@ -39,15 +39,18 @@ func TestModerationRecords(t *testing.T) {
 	c, err := moderation_model.FindOpenCase(ctx, 42, "history", doxxing)
 	require.NoError(t, err)
 	assert.Nil(t, c, "a closed case isn't the open case")
-	removedBefore, err := moderation_model.HasPriorRemoval(ctx, 42)
+	removedBefore, err := moderation_model.HasPriorRemoval(ctx, 42, 0)
 	require.NoError(t, err)
 	assert.True(t, removedBefore)
-	removedBefore, err = moderation_model.HasPriorRemoval(ctx, 43)
+	removedBefore, err = moderation_model.HasPriorRemoval(ctx, 42, closed.ID)
+	require.NoError(t, err)
+	assert.False(t, removedBefore, "the case itself isn't before it")
+	removedBefore, err = moderation_model.HasPriorRemoval(ctx, 43, 0)
 	require.NoError(t, err)
 	assert.False(t, removedBefore)
 	_, err = db.GetEngine(ctx).ID(closed.ID).Cols("resolution").Update(&moderation_model.Case{Resolution: moderation_model.ResolutionOverturned})
 	require.NoError(t, err)
-	removedBefore, err = moderation_model.HasPriorRemoval(ctx, 42)
+	removedBefore, err = moderation_model.HasPriorRemoval(ctx, 42, 0)
 	require.NoError(t, err)
 	assert.False(t, removedBefore, "an overturned removal doesn't count")
 	_, err = db.GetEngine(ctx).ID(closed.ID).Cols("resolution").Update(&moderation_model.Case{})
@@ -206,6 +209,38 @@ func TestCaseWaitAndReopen(t *testing.T) {
 	assert.False(t, (&moderation_model.Case{DecidedUnix: 10}).IsReexamining())
 	assert.True(t, (&moderation_model.Case{DecidedUnix: 10, ReopenedUnix: 20}).IsReexamining())
 	assert.False(t, (&moderation_model.Case{DecidedUnix: 30, ReopenedUnix: 20}).IsReexamining(), "decided again after the reopen")
+
+	// SetDecision and MarkReopened keep the order when all happens in the same second
+	const now = timeutil.TimeStamp(2000)
+	saved := func() *moderation_model.Case {
+		t.Helper()
+		got, err := moderation_model.GetCase(ctx, 1)
+		require.NoError(t, err)
+		assert.Equal(t, [2]timeutil.TimeStamp{got.DecidedUnix, got.ReopenedUnix}, [2]timeutil.TimeStamp{c.DecidedUnix, c.ReopenedUnix}, "the given case is updated too")
+		return got
+	}
+	decide := func(at timeutil.TimeStamp) {
+		t.Helper()
+		require.NoError(t, moderation_model.SetDecision(ctx, c, moderation_model.DecisionDismissed, "", "Sourced.", 2, at))
+	}
+	decide(now)
+	assert.Equal(t, now, saved().DecidedUnix, "never reopened: the time it is")
+	for i := range 2 {
+		require.NoError(t, moderation_model.MarkReopened(ctx, c, now))
+		got := saved()
+		assert.True(t, got.IsReexamining(), "reopened in the decision's second")
+		assert.Equal(t, i+1, got.ReopenedCount)
+		decide(now)
+		assert.False(t, saved().IsReexamining(), "decided again in the reopen's second")
+	}
+	// later, the time it is
+	require.NoError(t, moderation_model.MarkReopened(ctx, c, 3000))
+	assert.Equal(t, timeutil.TimeStamp(3000), saved().ReopenedUnix)
+	decide(4000)
+	got := saved()
+	assert.Equal(t, timeutil.TimeStamp(4000), got.DecidedUnix)
+	assert.Equal(t, "Sourced.", got.ReporterNote)
+	assert.Equal(t, int64(2), got.DecidedBy)
 }
 
 func TestCountReportsByReporter(t *testing.T) {
