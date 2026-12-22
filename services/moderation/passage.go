@@ -58,17 +58,27 @@ func RenderCasePassage(ctx context.Context, c *moderation_model.Case) (*CasePass
 	} else if err != nil {
 		return nil, err
 	}
-	rctx := renderhelper.NewRenderContextRepoFile(ctx, repo, renderhelper.RepoFileOptions{
-		CurrentRefPath:  "commit/" + sub.CommitSHA,
-		CurrentTreePath: "",
-	}).WithSourceRanges(true)
-	html, err := markdown.RenderString(rctx, string(raw))
+	html, err := renderArticleAt(ctx, repo, sub.CommitSHA, raw)
 	if err != nil {
-		return nil, fmt.Errorf("render case article: %w", err)
+		return nil, err
 	}
 	return &CasePassage{
 		HTML:      html,
 		Range:     fmt.Sprintf("%d-%d", sub.SourceStart, sub.SourceEnd),
 		CommitSHA: sub.CommitSHA,
 	}, nil
+}
+
+// renderArticleAt renders an article's README read at a commit, as the article page renders it
+// (sanitised), with every block carrying its source range.
+func renderArticleAt(ctx context.Context, repo *repo_model.Repository, sha string, raw []byte) (template.HTML, error) {
+	rctx := renderhelper.NewRenderContextRepoFile(ctx, repo, renderhelper.RepoFileOptions{
+		CurrentRefPath:  "commit/" + sha,
+		CurrentTreePath: "",
+	}).WithSourceRanges(true)
+	html, err := markdown.RenderString(rctx, string(raw))
+	if err != nil {
+		return "", fmt.Errorf("render case article: %w", err)
+	}
+	return html, nil
 }

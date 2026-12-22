@@ -1,0 +1,140 @@
+// Copyright 2026 okTurtles Foundation. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+package moderation
+
+import (
+	"strings"
+	"testing"
+
+	moderation_model "code.gitea.io/gitea/models/moderation"
+	"code.gitea.io/gitea/modules/markup/markdown"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const sectionArticle = "---\ntitle: Moon\n---\nIntro line.\n\n## Early life\n\nBorn.\n\n### School\n\nWent.\n\n## Career\n\nWorked.\n"
+
+func partOf(t *testing.T, raw, section string) ([]CaseLine, bool) {
+	t.Helper()
+	a := newArticleLines([]byte(raw), markdown.SourceBlocks(t.Context(), []byte(raw)))
+	return a.part(section)
+}
+
+func texts(lines []CaseLine) []string {
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		out[i] = l.Text
+	}
+	return out
+}
+
+func TestArticlePart(t *testing.T) {
+	blocks := markdown.SourceBlocks(t.Context(), []byte(sectionArticle))
+	id := func(title string) string {
+		for _, b := range blocks {
+			if b.Kind == "heading" && strings.HasSuffix(b.Quote, title) {
+				return b.SectionAnchor
+			}
+		}
+		t.Fatalf("no heading %q", title)
+		return ""
+	}
+
+	t.Run("SectionWithSubsection", func(t *testing.T) {
+		lines, ok := partOf(t, sectionArticle, id("Early life"))
+		require.True(t, ok)
+		assert.Equal(t, []string{"## Early life", "", "Born.", "", "### School", "", "Went."}, texts(lines))
+		assert.Equal(t, 6, lines[0].Number, "the README's own line numbers, front matter included")
+	})
+
+	t.Run("Subsection", func(t *testing.T) {
+		lines, ok := partOf(t, sectionArticle, id("School"))
+		require.True(t, ok)
+		assert.Equal(t, []string{"### School", "", "Went."}, texts(lines), "ends at the next heading of a higher level")
+	})
+
+	t.Run("LastSection", func(t *testing.T) {
+		lines, ok := partOf(t, sectionArticle, id("Career"))
+		require.True(t, ok)
+		assert.Equal(t, []string{"## Career", "", "Worked."}, texts(lines))
+	})
+
+	t.Run("Intro", func(t *testing.T) {
+		lines, ok := partOf(t, sectionArticle, moderation_model.SectionIntro)
+		require.True(t, ok)
+		assert.Equal(t, []string{"Intro line."}, texts(lines), "after the front matter")
+		assert.Equal(t, 4, lines[0].Number)
+
+		_, ok = partOf(t, "## Only\n\nText.\n", moderation_model.SectionIntro)
+		assert.False(t, ok, "nothing before the first heading")
+	})
+
+	t.Run("Whole", func(t *testing.T) {
+		lines, ok := partOf(t, sectionArticle, moderation_model.SectionWholeArticle)
+		require.True(t, ok)
+		assert.Len(t, lines, strings.Count(sectionArticle, "\n"))
+		assert.Equal(t, "---", lines[0].Text)
+	})
+
+	t.Run("Gone", func(t *testing.T) {
+		_, ok := partOf(t, sectionArticle, "user-content-no-such-heading")
+		assert.False(t, ok)
+	})
+
+	t.Run("CRLF", func(t *testing.T) {
+		lf, _ := partOf(t, sectionArticle, id("Career"))
+		crlf, ok := partOf(t, strings.ReplaceAll(sectionArticle, "\n", "\r\n"), id("Career"))
+		require.True(t, ok)
+		assert.Equal(t, lf, crlf)
+	})
+}
+
+func numbered(first int, lines ...string) []CaseLine {
+	out := make([]CaseLine, len(lines))
+	for i, l := range lines {
+		out[i] = CaseLine{Number: first + i, Text: l}
+	}
+	return out
+}
+
+func TestLineDiff(t *testing.T) {
+	t.Run("Unchanged", func(t *testing.T) {
+		lines := numbered(5, "a", "b")
+		assert.Empty(t, lineDiff(lines, numbered(9, "a", "b"), diffContext))
+	})
+
+	t.Run("OneChange", func(t *testing.T) {
+		before := numbered(10, "1", "2", "3", "4", "5", "6", "7", "8")
+		after := numbered(20, "1", "2", "3", "4", "five", "6", "7", "8")
+		h := lineDiff(before, after, 2)
+		require.Len(t, h, 1)
+		assert.Equal(t, []DiffLine{
+			{Op: DiffEqual, Old: 12, New: 22, Text: "3"},
+			{Op: DiffEqual, Old: 13, New: 23, Text: "4"},
+			{Op: DiffDelete, Old: 14, Text: "5"},
+			{Op: DiffInsert, New: 24, Text: "five"},
+			{Op: DiffEqual, Old: 15, New: 25, Text: "6"},
+			{Op: DiffEqual, Old: 16, New: 26, Text: "7"},
+		}, h[0].Lines)
+		assert.Equal(t, DiffHunk{OldStart: 12, OldLines: 5, NewStart: 22, NewLines: 5}, DiffHunk{
+			OldStart: h[0].OldStart, OldLines: h[0].OldLines, NewStart: h[0].NewStart, NewLines: h[0].NewLines,
+		})
+	})
+
+	t.Run("SeparateChanges", func(t *testing.T) {
+		before := numbered(1, "a", "1", "2", "3", "4", "5", "6", "b")
+		after := numbered(1, "A", "1", "2", "3", "4", "5", "6", "B")
+		assert.Len(t, lineDiff(before, after, 1), 2, "far apart: two changes")
+		assert.Len(t, lineDiff(before, after, 3), 1, "within twice the context: one change")
+	})
+
+	t.Run("AllRemoved", func(t *testing.T) {
+		h := lineDiff(numbered(3, "x", "y"), nil, diffContext)
+		require.Len(t, h, 1)
+		assert.Equal(t, 3, h[0].OldStart)
+		assert.Zero(t, h[0].NewStart)
+		assert.Equal(t, 2, h[0].OldLines)
+	})
+}

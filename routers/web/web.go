@@ -936,9 +936,14 @@ func registerWebRoutes(m *web.Router) {
 		m.Get("/guidelines", moderation.Guidelines)
 		m.Get("/settings", moderation.Settings)
 		m.Get("/cases/{index}", moderation.Case)
+		m.Get("/cases/{index}/article", moderation.CaseArticle)
+		m.Get("/cases/{index}/compare", moderation.CaseCompare)
 		m.Post("/take", moderation.TakeNext)
 		m.Post("/cases/{index}/assign", moderation.AssignToMe)
 		m.Post("/cases/{index}/unassign", moderation.UnassignMe)
+		m.Post("/cases/{index}/part", moderation.ChangePart)
+		m.Post("/cases/{index}/assign-to", moderation.AssignTo)
+		m.Get("/moderators", moderation.Moderators)
 	}, moderation.RequireEnabled, reqSignIn, reqModerator)
 	// ***** END: Moderation *****
 
