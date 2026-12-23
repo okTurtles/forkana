@@ -189,6 +189,12 @@ const diffContext = 3
 // with context unchanged lines around each. Changes at most twice the context apart share a
 // hunk. No hunks means no change.
 func lineDiff(before, after []CaseLine, context int) []DiffHunk {
+	return hunks(diffLines(before, after), context)
+}
+
+// diffLines compares two runs of README lines, line by line, and returns every line of both:
+// the unchanged ones once, with their numbers on each side.
+func diffLines(before, after []CaseLine) []DiffLine {
 	join := func(lines []CaseLine) string {
 		var b strings.Builder
 		for _, l := range lines {
@@ -224,7 +230,7 @@ func lineDiff(before, after []CaseLine, context int) []DiffHunk {
 			}
 		}
 	}
-	return hunks(all, context)
+	return all
 }
 
 // hunks groups the changed lines with their context.
