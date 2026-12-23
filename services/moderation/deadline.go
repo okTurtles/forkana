@@ -5,6 +5,7 @@ package moderation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	moderation_model "code.gitea.io/gitea/models/moderation"
@@ -27,7 +28,9 @@ func CheckDeadlines(ctx context.Context) (int, error) {
 		return 0, nil
 	}
 	handled := 0
+	var errs []error // one case's failure doesn't keep the later ones from coming back
 	for {
+		errs = nil // a case that failed is still selected, and read again
 		ids, err := moderation_model.FindDeadlinePassedCaseIDs(ctx, timeutil.TimeStampNow(), PriorityDeadlinePassed, deadlineBatchSize)
 		if err != nil {
 			return handled, err
@@ -39,7 +42,8 @@ func CheckDeadlines(ctx context.Context) (int, error) {
 			}
 			ok, err := passDeadline(ctx, id)
 			if err != nil {
-				return handled, err
+				errs = append(errs, fmt.Errorf("case %d: %w", id, err))
+				continue
 			}
 			if ok {
 				handled++
@@ -52,9 +56,9 @@ func CheckDeadlines(ctx context.Context) (int, error) {
 		}
 	}
 	if handled > 0 {
-		log.Info("moderation: %d cases are past their sources deadline", handled)
+		log.Info("moderation: sources deadline passed, cases updated: %d", handled)
 	}
-	return handled, nil
+	return handled, errors.Join(errs...)
 }
 
 // passDeadline handles one case past its deadline, checked again under its locks: it can have

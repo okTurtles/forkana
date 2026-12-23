@@ -37,6 +37,7 @@ func TestCheckDeadlines(t *testing.T) {
 			{name: "admin", reason: noSource, created: 400, assignee: f.m.ID, assigned: 1, decision: requested, attention: moderation_model.AttentionAdminDecided, deadline: -1},
 			{name: "nobody", reason: noSource, created: 400, decision: requested, waitingOn: owner, deadline: -1},
 			{name: "sourced", reason: noSource, created: 400, assignee: f.m.ID, assigned: 1, decision: requested, attention: moderation_model.AttentionSourceAdded, deadline: -1},
+			{name: "replied", reason: noSource, created: 400, assignee: f.m.ID, assigned: 1, decision: requested, attention: moderation_model.AttentionNeedsReply, deadline: -1},
 			{name: "later", reason: noSource, created: 400, assignee: f.m.ID, assigned: 399, decision: requested, waitingOn: owner, deadline: 1},
 			{name: "closed", reason: noSource, created: 400, decision: requested, deadline: -1, closed: 1},
 			{name: "escalated", reason: noSource, created: 400, assignee: f.m.ID, assigned: 1, decision: moderation_model.DecisionEscalated, needsAdmin: true, waitingOn: moderation_model.WaitingOnAdmin, deadline: -1},
@@ -46,7 +47,7 @@ func TestCheckDeadlines(t *testing.T) {
 		addReasonIssues(t, f.casesRepo, c["child"], moderation_model.ReasonChildSafety, []int64{8}, false)
 		n, err := CheckDeadlines(ctx)
 		require.NoError(t, err)
-		assert.Equal(t, 6, n)
+		assert.Equal(t, 7, n)
 
 		for _, name := range []string{"passed", "raised", "child", "admin", "nobody"} {
 			got := getCase(t, c[name].ID)
@@ -67,6 +68,8 @@ func TestCheckDeadlines(t *testing.T) {
 		assert.Equal(t, moderation_model.AttentionSourceAdded, getCase(t, c["sourced"].ID).Attention, "it says more than the deadline")
 		assert.Equal(t, PriorityDeadlinePassed, priority(t, c["sourced"]))
 		assert.Empty(t, auditOf(t, c["sourced"].ID))
+		assert.Equal(t, moderation_model.AttentionNeedsReply, getCase(t, c["replied"].ID).Attention)
+		assert.Equal(t, PriorityDeadlinePassed, priority(t, c["replied"]))
 		for _, name := range []string{"later", "closed", "escalated", "undecided"} {
 			assert.Empty(t, getCase(t, c[name].ID).Attention, name)
 			assert.Zero(t, priority(t, c[name]), name)
