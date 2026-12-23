@@ -39,7 +39,8 @@ const (
 	// moderator took it off its holder).
 	AuditReturnedToQueue AuditAction = "returned_to_queue"
 	// AuditReturnedToModerator: a waiting case came back to its moderator. Summary is the
-	// attention (needs_reply: actor user; deadline_passed: automatic; admin_decided: admin).
+	// attention (needs_reply and source_added: actor user, for source_added whoever pushed the
+	// change; deadline_passed: automatic; admin_decided: admin).
 	AuditReturnedToModerator AuditAction = "returned_to_moderator"
 	AuditDecided             AuditAction = "decided"
 	AuditWarned              AuditAction = "warned"
