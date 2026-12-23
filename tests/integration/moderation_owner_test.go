@@ -22,6 +22,7 @@ import (
 	"code.gitea.io/gitea/models/unittest"
 	user_model "code.gitea.io/gitea/models/user"
 	"code.gitea.io/gitea/modules/git"
+	"code.gitea.io/gitea/modules/gitrepo"
 	"code.gitea.io/gitea/modules/setting"
 	api "code.gitea.io/gitea/modules/structs"
 	"code.gitea.io/gitea/modules/test"
@@ -183,6 +184,16 @@ func testModerationOwnerSources(t *testing.T, u *url.URL) {
 	t.Run("MergedChangeRequest", func(t *testing.T) {
 		testEditFileToNewBranch(t, ownerSession, "user2", "repo1", "master", "sources", "README.md", edited("1903"))
 		assert.Empty(t, attention(t, issue), "not in the article yet")
+		gitRepo, err := gitrepo.OpenRepository(ctx, article)
+		require.NoError(t, err)
+		defer gitRepo.Close()
+		sha, err := gitRepo.GetBranchCommitID("sources")
+		require.NoError(t, err)
+		_, err = moderation_service.SubmitReport(ctx, moderation_service.ReportInput{
+			Reporter: reader, Repo: article, ClientToken: uuid.NewString(), Anchor: moderation_model.AnchorSection, CommitSHA: sha, Section: career,
+			Reasons: []moderation_service.ReasonInput{{Reason: moderation_model.ReasonNoSource, Explanation: "Explained."}},
+		})
+		require.ErrorIs(t, err, moderation_service.ErrInvalidReport, "a report can't quote a change request as the article")
 		token := getTokenForLoggedInUser(t, ownerSession, auth_model.AccessTokenScopeWriteRepository)
 		pr := new(api.PullRequest)
 		DecodeJSON(t, ownerSession.MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/pulls",
