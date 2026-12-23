@@ -9,8 +9,8 @@ import (
 
 // FlaggedBlock is a passage Request sources asked the owner to source (Case.FlaggedBlocks). A
 // block flags a reported passage (SubmissionID, its range and quote), or, on a case with no
-// passage report, the case's part itself (SubmissionID 0). Sourced is set when the owner adds
-// a source to it.
+// passage report, the case's part itself (SubmissionID 0). Sourced is set by the
+// moderator who accepts a source for it; it is never detected.
 type FlaggedBlock struct {
 	SubmissionID  int64  `json:"submission_id"`
 	SourceStart   int64  `json:"source_start"`

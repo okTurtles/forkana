@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 
 	issues_model "code.gitea.io/gitea/models/issues"
@@ -54,10 +55,7 @@ func caseSources(issue *issues_model.Issue, c *moderation_model.Case, audit []*m
 	if err != nil {
 		return nil, fmt.Errorf("decode flagged blocks: %w", err)
 	}
-	titles := make(map[string]string, len(parts))
-	for _, p := range parts {
-		titles[p.ID] = p.Title
-	}
+	titles := partTitles(parts)
 	s := &CaseSources{
 		Passages:       make([]CaseSourcePassage, 0, len(blocks)),
 		CanMarkSourced: canDecide,
@@ -70,7 +68,8 @@ func caseSources(issue *issues_model.Issue, c *moderation_model.Case, audit []*m
 }
 
 // MarkSourced records whether a flagged passage has its source now: the moderator decides, it
-// is never detected. passage is its submission id, 0 for a case that flags its part. The doer
+// is never detected. passage is its submission id, 0 for a case that flags its part; other
+// reports of the same passage are marked with it, as the owner sees one claim. The doer
 // holds the case (checkCanDecide). It leaves the case's attention and assignment timer alone:
 // checking one claim of several isn't acting on the case yet. Marking what is already marked
 // changes nothing.
@@ -87,16 +86,16 @@ func MarkSourced(ctx context.Context, doer *user_model.User, caseIssueID, passag
 		if err != nil {
 			return false, fmt.Errorf("decode flagged blocks: %w", err)
 		}
-		found, changed := false, false
+		at := slices.IndexFunc(blocks, func(b moderation_model.FlaggedBlock) bool { return b.SubmissionID == passage })
+		if at < 0 {
+			return false, ErrBadPassages
+		}
+		claim, changed := claimKeyOf(blocks[at], ""), false
 		for i := range blocks {
-			if blocks[i].SubmissionID == passage {
-				found = true
+			if claimKeyOf(blocks[i], "") == claim {
 				changed = changed || blocks[i].Sourced != sourced
 				blocks[i].Sourced = sourced
 			}
-		}
-		if !found {
-			return false, ErrBadPassages
 		}
 		if !changed {
 			return false, nil

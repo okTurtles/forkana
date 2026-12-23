@@ -42,7 +42,7 @@ type OwnerSourceRequest struct {
 	DeadlineUnix timeutil.TimeStamp // the end of the last day
 	Overdue      bool
 	Sourced      int
-	Passages     []*OwnerPassage // in the order they were reported in; never empty
+	Passages     []*OwnerPassage // in article order when reported, quote-only ones first; never empty
 }
 
 // OwnerPassage is one flagged claim.
@@ -142,18 +142,20 @@ func ownerSourceRequest(ctx context.Context, c *moderation_model.Case, audit []*
 	for _, s := range subs {
 		subByID[s.ID] = s
 	}
+	seen := make(map[claimKey]*OwnerPassage, len(blocks))
 	for _, b := range blocks {
 		p, err := finder.find(b, subByID[b.SubmissionID])
 		if err != nil {
 			return nil, err
 		}
-		// Two reporters can have quoted the same passage: it is one claim to source. Passages
-		// with no quote to show can't be told apart, so each counts.
-		same := slices.IndexFunc(r.Passages, func(o *OwnerPassage) bool { return p.Quote != "" && o.Range == p.Range && o.Quote == p.Quote })
-		if same >= 0 {
-			r.Passages[same].Sourced = r.Passages[same].Sourced || p.Sourced
+		// Two reporters can have quoted the same passage: it is one claim to source, or the
+		// total would tell the owner how many reports there are.
+		key := claimKeyOf(b, p.Range)
+		if same := seen[key]; same != nil {
+			same.Sourced = same.Sourced || p.Sourced
 			continue
 		}
+		seen[key] = p
 		r.Passages = append(r.Passages, p)
 	}
 	for _, p := range r.Passages {
@@ -162,6 +164,22 @@ func ownerSourceRequest(ctx context.Context, c *moderation_model.Case, audit []*
 		}
 	}
 	return r, nil
+}
+
+// claimKey tells flagged claims apart. It is made from the stored block, not from what the owner
+// sees: a withheld quote still tells two claims apart. It never leaves this file.
+type claimKey struct {
+	rng, quote string
+	// for a passage that can't be located: where it was
+	section    string
+	start, end int64
+}
+
+func claimKeyOf(b moderation_model.FlaggedBlock, rng string) claimKey {
+	if rng != "" {
+		return claimKey{rng: rng, quote: b.Quote}
+	}
+	return claimKey{quote: b.Quote, section: b.SectionAnchor, start: b.SourceStart, end: b.SourceEnd}
 }
 
 // articleRevision is a README parsed for finding passages: its text after end-of-line
@@ -236,6 +254,12 @@ func (f *passageFinder) find(b moderation_model.FlaggedBlock, sub *moderation_mo
 	if sub == nil || !isPassage(sub) {
 		return p, nil
 	}
+	if sub.AnchorStatus == moderation_model.AnchorExact {
+		p.Quote = b.Quote // the server's own, from the block
+		if f.now == nil {
+			return p, nil
+		}
+	}
 	was, err := f.revision(sub.CommitSHA)
 	if err != nil {
 		return nil, err
@@ -250,10 +274,6 @@ func (f *passageFinder) find(b moderation_model.FlaggedBlock, sub *moderation_mo
 		p.Changed = f.now != nil && !f.now.says(b.Quote)
 		return p, nil
 	}
-	p.Quote = b.Quote // the server's own, from the block
-	if f.now == nil {
-		return p, nil
-	}
 	block, unchanged := f.locate(b, sub.CommitSHA, was)
 	p.Changed = !unchanged
 	if block != nil {
@@ -266,25 +286,41 @@ func (f *passageFinder) find(b moderation_model.FlaggedBlock, sub *moderation_mo
 // text is unchanged. It returns nil rather than guess: a passage is then shown as changed, never
 // marked on the wrong text.
 func (f *passageFinder) locate(b moderation_model.FlaggedBlock, sha string, was *articleRevision) (block *markdown.SourceBlock, unchanged bool) {
-	if was != nil {
-		start, end := int(b.SourceStart), int(b.SourceEnd)
-		if old, ok := markdown.FindSourceRange(was.blocks, len(was.text), start, end); ok {
-			if block := f.shifted(sha, was, start, end); block != nil {
-				return block, true
-			}
-			text := was.text[start:end]
-			if block := f.only(b.SectionAnchor, func(n *markdown.SourceBlock) bool {
-				return n.Kind == old.Kind && f.now.text[n.Start:n.End] == text
-			}); block != nil {
-				return block, true
+	if was == nil {
+		return nil, false
+	}
+	start, end := int(b.SourceStart), int(b.SourceEnd)
+	old, ok := markdown.FindSourceRange(was.blocks, len(was.text), start, end)
+	if !ok {
+		return nil, false
+	}
+	if block := f.shifted(sha, was, start, end); block != nil {
+		return block, true
+	}
+	// find looks for the one block that matches now. When another block of the reported README
+	// matched too, the one left can be that one, which nobody flagged.
+	find := func(match func(r *articleRevision, n *markdown.SourceBlock) bool) *markdown.SourceBlock {
+		for i := range was.blocks {
+			o := &was.blocks[i]
+			// the blocks around or inside the passage have its words too
+			apart := o.End <= start || end <= o.Start
+			if apart && match(was, o) {
+				return nil
 			}
 		}
+		return f.only(b.SectionAnchor, func(n *markdown.SourceBlock) bool { return match(f.now, n) })
+	}
+	text := was.text[start:end]
+	if block := find(func(r *articleRevision, n *markdown.SourceBlock) bool {
+		return n.Kind == old.Kind && r.text[n.Start:n.End] == text
+	}); block != nil {
+		return block, true
 	}
 	if b.Quote == "" {
 		return nil, false
 	}
 	// The same words with other Markdown, such as a footnote added to them.
-	if block := f.only(b.SectionAnchor, func(n *markdown.SourceBlock) bool { return n.Quote == b.Quote }); block != nil {
+	if block := find(func(_ *articleRevision, n *markdown.SourceBlock) bool { return n.Quote == b.Quote }); block != nil {
 		return block, false
 	}
 	// The same words with more after them, such as a link to the source. A short quote could be
@@ -293,7 +329,7 @@ func (f *passageFinder) locate(b moderation_model.FlaggedBlock, sha string, was 
 	if utf8.RuneCountInString(words) < minContainedQuote {
 		return nil, false
 	}
-	return f.only(b.SectionAnchor, func(n *markdown.SourceBlock) bool { return strings.Contains(n.Quote, words) }), false
+	return find(func(_ *articleRevision, n *markdown.SourceBlock) bool { return strings.Contains(n.Quote, words) }), false
 }
 
 // minContainedQuote is the shortest quote, in characters, looked for inside a longer block.
@@ -306,7 +342,7 @@ func (f *passageFinder) shifted(sha string, was *articleRevision, start, end int
 		moved = map[int]int{}
 		before, _ := was.lines.part(moderation_model.SectionWholeArticle)
 		after, _ := f.now.lines.part(moderation_model.SectionWholeArticle)
-		for _, l := range diffLines(before, after) {
+		for _, l := range alignLines(before, after) {
 			if l.Op == DiffEqual {
 				moved[l.Old] = l.New
 			}
