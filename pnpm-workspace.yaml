@@ -15,6 +15,9 @@ overrides:
   # 9.0.0 races when transpiling stylelint.config.ts: concurrent lints share one
   # temp file and delete each other's. 9.0.1 makes the temp filename unique.
   cosmiconfig: ^9.0.1
+  # Toast UI asks for dompurify 2.x, which no longer gets all security fixes. Its patch (see
+  # patchedDependencies) makes it use this package, and mermaid shares the same version.
+  dompurify: ^3.5.1
   es-aggregate-error: npm:@nolyfill/es-aggregate-error@^1
   hasown: npm:@nolyfill/hasown@^1
   is-core-module: npm:@nolyfill/is-core-module@^1
@@ -30,3 +33,6 @@ overrides:
   seroval-plugins: ^1.5.3
   string.prototype.includes: npm:@nolyfill/string.prototype.includes@^1
   string.prototype.trimend: npm:@nolyfill/string.prototype.trimend@^1
+
+patchedDependencies:
+  '@toast-ui/editor@3.2.2': patches/@toast-ui__editor@3.2.2.patch
