@@ -2,8 +2,7 @@
 // editor (issue #446): such an article must open in the Visual editor, keep its bytes, and
 // text typed in the Visual editor must not be saved as HTML the editor cannot read back.
 
-// @ts-expect-error - @toast-ui/editor has type definition issues with package.json exports
-import Editor from '@toast-ui/editor';
+import Editor from './toastEditorTestUtils.ts';
 import {installLosslessMarkdownTracker} from './losslessMarkdown.ts';
 import {createBase64WidgetRule, installBase64WidgetPatch} from './base64ImageWidget.ts';
 import {articleEditorMarkdownOptions} from './toastEditorOptions.ts';

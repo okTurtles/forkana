@@ -5,8 +5,7 @@
 // so without the editor's frontMatter option a Visual edit rewrote it as `***` + a run-together heading, which then renders
 // as an <hr> and a big heading (seen on /subject/Prodromus/pierre).
 
-// @ts-expect-error - @toast-ui/editor has type definition issues with package.json exports
-import Editor from '@toast-ui/editor';
+import Editor from './toastEditorTestUtils.ts';
 import {installLosslessMarkdownTracker} from './losslessMarkdown.ts';
 import {installBase64WidgetPatch} from './base64ImageWidget.ts';
 import {articleEditorMarkdownOptions} from './toastEditorOptions.ts';

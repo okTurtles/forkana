@@ -1,8 +1,7 @@
 // The link and cite tools' dialogs (issue #399) against the real Toast UI Editor, with the
 // server's answers mocked.
 
-// @ts-expect-error - @toast-ui/editor has type definition issues with package.json exports
-import Editor from '@toast-ui/editor';
+import Editor from '../comp/toastEditorTestUtils.ts';
 import {installLosslessMarkdownTracker} from '../comp/losslessMarkdown.ts';
 import {installInternalLinkView} from './internal-link-view.ts';
 import {currentView, findText} from './editor-ops.ts';

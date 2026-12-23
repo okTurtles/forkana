@@ -19,6 +19,7 @@ import (
 	repo_model "code.gitea.io/gitea/models/repo"
 	"code.gitea.io/gitea/models/unittest"
 	user_model "code.gitea.io/gitea/models/user"
+	"code.gitea.io/gitea/modules/cache"
 	"code.gitea.io/gitea/modules/gitrepo"
 	"code.gitea.io/gitea/modules/setting"
 	repo_service "code.gitea.io/gitea/services/repository"
@@ -322,6 +323,12 @@ func TestSubjectPageBrandNewSubject(t *testing.T) {
 // fork point), a fork with contributors of its own showed 0 in every bubble and row.
 func TestSubjectPageCountsFromTheBranchNotAStaleHead(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
+
+	// The count is cached by repository ID, branch head and creation second, and the cache
+	// outlives the database reset between tests. PostgreSQL's reset reuses the IDs too: a fork
+	// the previous test made in the same second has the same key, and its count (0) would be
+	// served here.
+	require.NoError(t, cache.GetCache().ChiCache().Flush())
 
 	_, repo, subjectName := loadArticleRepo(t, 1)
 	fork := forkArticle(t, repo)
