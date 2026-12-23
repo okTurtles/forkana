@@ -124,6 +124,7 @@ type CaseView struct {
 	Parts           []ArticlePart // Change part's choices: the article's parts now
 	CanChangePart   bool
 	Decision        CaseDecision
+	Sources         *CaseSources // nil unless sources are requested on the open case
 }
 
 // CaseDecision is the decision box: whether the doer can decide the case, the decisions
@@ -220,6 +221,9 @@ func BuildCaseView(ctx context.Context, doer *user_model.User, issue *issues_mod
 	}
 	view.CanChangePart = !issue.IsClosed && view.Row.CanAct && view.Row.Article != nil && len(view.Parts) > 0
 	if view.Decision, err = caseDecision(ctx, doer, issue, c, view.Row, audit); err != nil {
+		return nil, err
+	}
+	if view.Sources, err = caseSources(issue, c, audit, view.Decision.CanDecide, view.Parts); err != nil {
 		return nil, err
 	}
 	if view.Decision.CanDecide {

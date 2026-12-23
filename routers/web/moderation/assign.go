@@ -49,6 +49,9 @@ const (
 	codeSectionGone      = "section_gone"
 	codeStale            = "stale"
 	codeTooLarge         = "too_large"
+	// the requested sources'
+	codeNotRequested   = "not_requested"
+	codeDeadlinePassed = "deadline_passed"
 	// Reopen's
 	codeNotClosed = "not_closed"
 	codeMerged    = "merged"
@@ -80,6 +83,8 @@ var refusals = []struct {
 	{moderation_service.ErrSectionGone, codeSectionGone},
 	{moderation_service.ErrStale, codeStale},
 	{moderation_service.ErrArticleTooLarge, codeTooLarge},
+	{moderation_service.ErrSourcesNotRequested, codeNotRequested},
+	{moderation_service.ErrDeadlinePassed, codeDeadlinePassed},
 	{moderation_service.ErrNotClosed, codeNotClosed},
 	{moderation_service.ErrMerged, codeMerged},
 	{moderation_service.ErrOpenCaseExists, codeOpenCase},

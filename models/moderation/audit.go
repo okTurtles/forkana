@@ -58,6 +58,12 @@ const (
 	// case's active sanctions were overturned, and a moderation tombstone lifted. Summary:
 	// to:<the new decision>.
 	AuditOverturned AuditAction = "overturned"
+	// AuditClaimSourced: the moderator marked a flagged passage as sourced, or took the mark
+	// back. Summary: sourced:<submission id> or unsourced:<submission id> (0: the case's part).
+	AuditClaimSourced AuditAction = "claim_sourced"
+	// AuditKeptWaiting: the moderator put a case whose sources were requested back to waiting
+	// for its owner, until the same deadline.
+	AuditKeptWaiting AuditAction = "kept_waiting"
 )
 
 // Summaries of AuditReturnedToQueue.
