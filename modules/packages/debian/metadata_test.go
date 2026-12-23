@@ -7,7 +7,9 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"fmt"
 	"io"
+	"strings"
 	"testing"
 
 	"code.gitea.io/gitea/modules/util"
@@ -62,6 +64,16 @@ func TestParsePackage(t *testing.T) {
 
 			// A seekable reader, as for uploads: the ar reader skips entries with Seek
 			p, err := ParsePackage(bytes.NewReader(buf.Bytes()))
+			assert.Nil(t, p)
+			assert.ErrorIs(t, err, ErrInvalidArchive)
+		}
+	})
+
+	t.Run("InvalidMode", func(t *testing.T) {
+		for _, mode := range []string{"", "0"} {
+			header := fmt.Sprintf("%-16s%-12d%-6d%-6d%-8s%-10d`\n", "dummy.txt", 0, 0, 0, mode, 0)
+
+			p, err := ParsePackage(strings.NewReader("!<arch>\n" + header))
 			assert.Nil(t, p)
 			assert.ErrorIs(t, err, ErrInvalidArchive)
 		}

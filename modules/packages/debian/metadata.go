@@ -65,24 +65,35 @@ type Metadata struct {
 	Dependencies []string `json:"dependencies,omitempty"`
 }
 
+// nextArEntry returns the next entry of the archive. The ar reader doesn't validate headers: it
+// panics on a mode shorter than two characters, and accepts negative sizes, with which its next
+// call to Next would seek backwards (on a seekable input) and read the same header forever.
+func nextArEntry(arr *ar.Reader) (hd *ar.Header, err error) {
+	defer func() {
+		if recover() != nil {
+			hd, err = nil, ErrInvalidArchive
+		}
+	}()
+
+	hd, err = arr.Next()
+	if err == nil && hd.Size < 0 {
+		return nil, ErrInvalidArchive
+	}
+	return hd, err
+}
+
 // ParsePackage parses the Debian package file
 // https://manpages.debian.org/bullseye/dpkg-dev/deb.5.en.html
 func ParsePackage(r io.Reader) (*Package, error) {
 	arr := ar.NewReader(r)
 
 	for {
-		hd, err := arr.Next()
+		hd, err := nextArEntry(arr)
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
 			return nil, err
-		}
-
-		// The ar reader doesn't reject negative sizes: on a seekable input, its next call to Next
-		// would seek backwards and read the same header forever.
-		if hd.Size < 0 {
-			return nil, ErrInvalidArchive
 		}
 
 		if strings.HasPrefix(hd.Name, controlTar) {
