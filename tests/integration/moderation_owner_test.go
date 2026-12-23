@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +24,8 @@ import (
 	user_model "code.gitea.io/gitea/models/user"
 	"code.gitea.io/gitea/modules/git"
 	"code.gitea.io/gitea/modules/gitrepo"
+	"code.gitea.io/gitea/modules/json"
+	"code.gitea.io/gitea/modules/markup/markdown"
 	"code.gitea.io/gitea/modules/setting"
 	api "code.gitea.io/gitea/modules/structs"
 	"code.gitea.io/gitea/modules/test"
@@ -56,7 +59,8 @@ func testModerationOwnerSources(t *testing.T, u *url.URL) {
 	adminSession := loginUser(t, admin.Name)
 	testEditFile(t, ownerSession, "user2", "repo1", "master", "README.md", content)
 
-	report := func(t *testing.T, section string, reason moderation_model.Reason) *issues_model.Issue {
+	// report files a report on the whole article, on a section, or on the block of it with the quote
+	report := func(t *testing.T, section, quote string, reason moderation_model.Reason) *issues_model.Issue {
 		t.Helper()
 		sha, _, err := moderation_service.ArticleFormParts(ctx, article, "")
 		require.NoError(t, err)
@@ -67,6 +71,11 @@ func testModerationOwnerSources(t *testing.T, u *url.URL) {
 		if section != "" {
 			in.Anchor, in.CommitSHA, in.Section = moderation_model.AnchorSection, sha, section
 		}
+		for _, b := range markdown.SourceBlocks(ctx, []byte(content)) {
+			if quote != "" && b.Quote == quote {
+				in.Anchor, in.SourceStart, in.SourceEnd = moderation_model.AnchorExact, b.Start, b.End
+			}
+		}
 		_, err = moderation_service.SubmitReport(ctx, in)
 		require.NoError(t, err)
 		c, err := moderation_model.FindOpenCase(ctx, article.ID, section, reason)
@@ -76,9 +85,9 @@ func testModerationOwnerSources(t *testing.T, u *url.URL) {
 		require.NoError(t, err)
 		return unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: c.IssueID})
 	}
-	requestSources := func(t *testing.T, issue *issues_model.Issue) {
+	requestSources := func(t *testing.T, issue *issues_model.Issue, passages ...int64) {
 		t.Helper()
-		_, err := moderation_service.ApplyDecision(ctx, admin, issue.ID, moderation_service.DecisionInput{Decision: moderation_model.DecisionSourcesRequested, OwnerNote: "When was it?"})
+		_, err := moderation_service.ApplyDecision(ctx, admin, issue.ID, moderation_service.DecisionInput{Decision: moderation_model.DecisionSourcesRequested, OwnerNote: "When was it?", Passages: passages})
 		require.NoError(t, err)
 	}
 	attention := func(t *testing.T, issue *issues_model.Issue) string {
@@ -99,7 +108,11 @@ func testModerationOwnerSources(t *testing.T, u *url.URL) {
 		return answer.Code
 	}
 
-	issue := report(t, early, moderation_model.ReasonNoSource)
+	issue := report(t, early, "Born in 1900.", moderation_model.ReasonNoSource)
+	subs, err := moderation_model.FindSubmissionsByCase(ctx, issue.ID)
+	require.NoError(t, err)
+	require.Len(t, subs, 1)
+	require.Equal(t, moderation_model.AnchorExact, subs[0].AnchorStatus)
 	assert.Equal(t, "not_requested", post(t, adminSession, issue, "keep-waiting", nil, http.StatusConflict))
 	articleURL := fmt.Sprintf("/subject/%s/%s", article.SubjectRelation.Slug, article.Owner.Name)
 	page := func(t *testing.T, s *TestSession, query string) string {
@@ -112,11 +125,26 @@ func testModerationOwnerSources(t *testing.T, u *url.URL) {
 	}
 	const mark = "data-source-range"
 	assert.NotContains(t, page(t, ownerSession, ""), mark, "nothing is requested yet")
-	requestSources(t, issue)
+	requestSources(t, issue, subs[0].ID)
 
 	t.Run("WhoIsTold", func(t *testing.T) {
 		body := page(t, ownerSession, "")
 		assert.Contains(t, body, mark)
+		gitRepo, err := gitrepo.OpenRepository(ctx, article)
+		require.NoError(t, err)
+		defer gitRepo.Close()
+		requests, err := moderation_service.FindOwnerSourceRequests(ctx, article, gitRepo, []byte(content))
+		require.NoError(t, err)
+		passage := requests.Requests[0].Passages[0]
+		assert.Equal(t, "Born in 1900.", passage.Quote)
+		require.NotEmpty(t, passage.Range)
+		assert.Contains(t, body, `data-source-range="`+passage.Range+`"`, "the page has the block the data names")
+		encoded, err := json.Marshal(requests)
+		require.NoError(t, err)
+		for _, secret := range []string{reader.Name, admin.Name, "Explained.", moderation_service.CaseLink(issue.Index)} {
+			assert.NotContains(t, string(encoded), secret)
+		}
+		// for when the page's markup shows the requests
 		assert.NotContains(t, body, moderation_service.CaseLink(issue.Index))
 		assert.NotContains(t, body, "Explained.")
 		page(t, ownerSession, "?mode=edit")
@@ -210,9 +238,9 @@ func testModerationOwnerSources(t *testing.T, u *url.URL) {
 	t.Run("RemoveSection", func(t *testing.T) {
 		// The removal pushes while the decision holds the article's lock: with another request
 		// open on the article, the push must neither wait for it nor count as a source.
-		whole := report(t, "", moderation_model.ReasonNoSource)
+		whole := report(t, "", "", moderation_model.ReasonNoSource)
 		requestSources(t, whole)
-		spam := report(t, career, moderation_model.ReasonOffTopicOrSpam)
+		spam := report(t, career, "", moderation_model.ReasonOffTopicOrSpam)
 		_, err := moderation_service.ApplyDecision(ctx, admin, spam.ID, moderation_service.DecisionInput{Decision: moderation_model.DecisionRemoved, OwnerNote: "Off topic.", RemoveScope: moderation_model.RemoveSection})
 		require.NoError(t, err)
 		assert.Empty(t, attention(t, whole))
@@ -233,7 +261,7 @@ func testModerationOwnerSources(t *testing.T, u *url.URL) {
 	})
 
 	t.Run("Resolved", func(t *testing.T) {
-		post(t, adminSession, issue, "sourced", map[string]string{"passage": "0", "sourced": "true"}, http.StatusOK)
+		post(t, adminSession, issue, "sourced", map[string]string{"passage": strconv.FormatInt(subs[0].ID, 10), "sourced": "true"}, http.StatusOK)
 		_, err := moderation_service.ApplyDecision(ctx, admin, issue.ID, moderation_service.DecisionInput{Decision: moderation_model.DecisionResolved, OwnerNote: "Thanks."})
 		require.NoError(t, err)
 		c, err := moderation_model.GetCase(ctx, issue.ID)
