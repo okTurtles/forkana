@@ -652,7 +652,8 @@ func fillCaseSection(ctx context.Context, c *moderation_model.Case, repo *repo_m
 	}
 	after, inHead := headLines.part(c.SectionAnchor)
 	section.SectionGone = !inHead
-	section.Changes = lineDiff(before, after, diffContext)
+	// before was marked above, for section.Lines
+	section.Changes = lineDiff(before, headLines.markHeadings(after), diffContext)
 	section.Unchanged = inReported && inHead && len(section.Changes) == 0
 	return nil
 }
