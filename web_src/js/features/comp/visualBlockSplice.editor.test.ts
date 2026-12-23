@@ -2,8 +2,7 @@
 // Editor installed like the article editor (toast-editor.ts). Visual edits are ProseMirror
 // transactions dispatched at the WYSIWYG view, which is what a keystroke ends up doing.
 
-// @ts-expect-error - @toast-ui/editor has type definition issues with package.json exports
-import Editor from '@toast-ui/editor';
+import Editor from './toastEditorTestUtils.ts';
 import {readFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -574,7 +573,7 @@ test('a citation in a Visual document already edited adds only its reference and
   await flush();
   typeAfter(editor, 'Last paragraph', ' indeed');
   const at = findText(view(editor), 'natural sciences.') + 'natural sciences.'.length;
-  insertFootnote(editor as any, at, at, '1', 'A source.');
+  insertFootnote(editor, at, at, '1', 'A source.');
   const expected = `${IMPORTED.replace('natural sciences.', 'natural sciences.[^1]').replace('Last paragraph.', 'Last paragraph indeed.')}\n[^1]: A source.\n`;
   expect(editor.getMarkdown()).toBe(expected);
 });
