@@ -203,6 +203,7 @@ func TestLineDiffHeadings(t *testing.T) {
 	}{
 		{"Unchanged", "## C#\nOld.\n", "## C#\nNew.\n", []string{" ## C# => C#", "-Old.", "+New."}},
 		{"UnchangedWithLink", "## [Moon](/m)\nOld.\n", "## [Moon](/m)\nNew.\n", []string{" ## [Moon](/m) => Moon", "-Old.", "+New."}},
+		{"UnchangedAutoLink", "## See <https://example.com>\nOld.\n", "## See <https://example.com>\nNew.\n", []string{" ## See <https://example.com> => See https://example.com", "-Old.", "+New."}},
 		{"Changed", "## C\n", "### C# ##\n", []string{"-## C => C", "+### C# ## => C#"}},
 		{"CodeComment", "```\n# old\n```\n", "```\n# new\n```\n", []string{" ```", "-# old", "+# new", " ```"}},
 		{"Removed", "Intro.\n\n## Career\n\nWorked.\n", "Intro.\n", []string{" Intro.", "-", "-## Career => Career", "-", "-Worked."}},
