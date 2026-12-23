@@ -39,6 +39,7 @@ import (
 	"code.gitea.io/gitea/modules/util"
 	"code.gitea.io/gitea/services/context"
 	"code.gitea.io/gitea/services/forms"
+	moderation_service "code.gitea.io/gitea/services/moderation"
 	repo_service "code.gitea.io/gitea/services/repository"
 	"code.gitea.io/gitea/services/sharemeta"
 )
@@ -990,6 +991,7 @@ func prepareArticleView(ctx *context.Context, gitRepo *git.Repository, entries [
 		fileSize := blob.Size()
 		if fileSize >= setting.UI.MaxDisplayFileSize {
 			ctx.Data["IsFileTooLarge"] = true
+			prepareSourceRequests(ctx, gitRepo, nil)
 			return
 		}
 
@@ -999,6 +1001,8 @@ func prepareArticleView(ctx *context.Context, gitRepo *git.Repository, entries [
 			ctx.ServerError("ReadAll", err)
 			return
 		}
+
+		hasSourceRequests := prepareSourceRequests(ctx, gitRepo, raw)
 
 		// Detect if this is markup
 		if markupType := markup.DetectMarkupTypeByFileName(readmeFile.Name()); markupType != "" {
@@ -1019,7 +1023,9 @@ func prepareArticleView(ctx *context.Context, gitRepo *git.Repository, entries [
 				metas = map[string]string{}
 			}
 			metas["markdownRenderMetaAs"] = string(markup.RenderMetaAsNone)
-			rctx = rctx.WithMetas(metas)
+			// The flagged passages are found by their block's source range. Only then: the
+			// attribute is on nobody else's page.
+			rctx = rctx.WithMetas(metas).WithSourceRanges(hasSourceRequests)
 
 			var escapeStatus *charset.EscapeStatus
 			escapeStatus, ctx.Data["FileContent"], err = markupRender(ctx, rctx, bytes.NewReader(raw))
@@ -1050,6 +1056,7 @@ func prepareArticleView(ctx *context.Context, gitRepo *git.Repository, entries [
 		fileSize := blob.Size()
 		if fileSize >= setting.UI.MaxDisplayFileSize {
 			ctx.Data["NotEditableReason"] = ctx.Tr("repo.editor.cannot_edit_too_large_file")
+			prepareSourceRequests(ctx, gitRepo, nil)
 		} else {
 			allContent, err := io.ReadAll(io.MultiReader(bytes.NewReader(buf), dataRc))
 			if err != nil {
@@ -1061,6 +1068,7 @@ func prepareArticleView(ctx *context.Context, gitRepo *git.Repository, entries [
 			} else {
 				ctx.Data["FileContent"] = content
 			}
+			prepareSourceRequests(ctx, gitRepo, allContent)
 		}
 		ctx.Data["FileSize"] = fileSize
 		ctx.Data["IsAttachmentEnabled"] = setting.Attachment.Enabled
@@ -1315,6 +1323,28 @@ func articleCollaboratorsSummary(ctx *context.Context, isRepoOwner bool, collabo
 	return summary
 }
 
+// prepareSourceRequests sets ctx.Data["SourceRequests"], a *moderation_service.OwnerSourceRequests,
+// when moderators asked for sources on the article and the viewer is its owner or an
+// accepted maintainer; its markup is the frontend's. Nobody else learns of the request, and an
+// older version of the article doesn't show it. raw is the README as it is shown, nil when it
+// can't be. It returns whether there is a request. A failure is only logged: the article is
+// still shown.
+func prepareSourceRequests(ctx *context.Context, gitRepo *git.Repository, raw []byte) bool {
+	if !setting.Moderation.Enabled || ctx.Data["IsArticleEditor"] != true || ctx.Repo.BranchName != ctx.Repo.Repository.DefaultBranch {
+		return false
+	}
+	requests, err := moderation_service.FindOwnerSourceRequests(ctx, ctx.Repo.Repository, gitRepo, raw)
+	if err != nil {
+		log.Error("FindOwnerSourceRequests of %s: %v", ctx.Repo.Repository.FullName(), err)
+		return false
+	}
+	if requests == nil {
+		return false
+	}
+	ctx.Data["SourceRequests"] = requests
+	return true
+}
+
 // prepareArticleCollaboratorsData sets up what the doer may do with the article
 // collaborators, the Accept/Decline banner of a pending invitation and, in the settings
 // mode, the collaborator list. It returns whether the doer may manage the collaborators,
@@ -1344,6 +1374,8 @@ func prepareArticleCollaboratorsData(ctx *context.Context, isRepoOwner bool, mod
 		}
 		ctx.Data["PendingArticleCollaboratorInvite"] = doerCollaborator
 	}
+	// the people who edit the article directly (repo_service.CheckForkOnEditPermissions)
+	ctx.Data["IsArticleEditor"] = isRepoOwner || (doerCollaborator != nil && doerCollaborator.IsAccepted())
 
 	if mode != "settings" || !collaboratorPerm.CanManage {
 		return collaboratorPerm.CanManage, true

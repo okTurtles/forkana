@@ -15,7 +15,6 @@ import (
 	moderation_model "code.gitea.io/gitea/models/moderation"
 	repo_model "code.gitea.io/gitea/models/repo"
 	user_model "code.gitea.io/gitea/models/user"
-	"code.gitea.io/gitea/modules/globallock"
 	issue_indexer "code.gitea.io/gitea/modules/indexer/issues"
 	"code.gitea.io/gitea/modules/timeutil"
 	"code.gitea.io/gitea/modules/util"
@@ -88,18 +87,11 @@ func ReopenCase(ctx context.Context, doer *user_model.User, caseIssueID int64, r
 	if c == nil {
 		return nil, util.NewNotExistErrorf("issue %d isn't a case", caseIssueID)
 	}
-	// The article's lock, as the decision takes it: a reopen can't race a decision that closes
-	// the article's other cases.
-	if c.TargetRepoID != 0 {
-		release, err := globallock.Lock(ctx, articleLockKey(c.TargetRepoID))
-		if err != nil {
-			return nil, fmt.Errorf("lock the article's cases: %w", err)
-		}
-		defer release()
-	}
 
+	// The article's lock too, as the decision takes it: a reopen can't race a decision that
+	// closes the article's other cases.
 	var issue *issues_model.Issue
-	err = inCaseLock(ctx, caseIssueID, func(ctx context.Context) error {
+	err = inArticleAndCaseLocks(ctx, c.TargetRepoID, caseIssueID, func(ctx context.Context) error {
 		var c *moderation_model.Case
 		var err error
 		issue, c, err = getCaseIssue(ctx, caseIssueID) // again, under the locks

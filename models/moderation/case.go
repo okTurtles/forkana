@@ -323,6 +323,12 @@ func ReturnToModerator(ctx context.Context, caseIssueID int64, attention string,
 	return err
 }
 
+// KeepsAttentionAtDeadline reports whether the case came back because the owner did something:
+// that tells its moderator more than the passed deadline, which the priority shows anyway.
+func (c *Case) KeepsAttentionAtDeadline() bool {
+	return c.Attention == AttentionSourceAdded || c.Attention == AttentionNeedsReply
+}
+
 // StopWaiting clears who the case waits for and its attention: a decision closed it.
 func StopWaiting(ctx context.Context, caseIssueID int64) error {
 	_, err := db.GetEngine(ctx).ID(caseIssueID).Cols("waiting_on", "attention").Update(&Case{})

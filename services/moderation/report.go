@@ -369,6 +369,9 @@ func resolveAnchor(ctx context.Context, in ReportInput) (*resolvedAnchor, error)
 	if err != nil {
 		return nil, err
 	}
+	if err := checkArticleRevision(ctx, in.Repo, in.CommitSHA); err != nil {
+		return nil, err
+	}
 	blocks := markdown.SourceBlocks(ctx, raw)
 	if in.Anchor == moderation_model.AnchorSection {
 		// one of the parts the report form offers for this revision, other than the whole article
@@ -468,6 +471,36 @@ func isFullCommitID(sha string) bool {
 		}
 	}
 	return true
+}
+
+// checkArticleRevision refuses a commit that isn't in the article's history. The repository has
+// others, such as the heads of change requests: a reporter could have their own text there shown
+// to the owner as a passage or a heading of the article.
+func checkArticleRevision(ctx context.Context, repo *repo_model.Repository, sha string) error {
+	gitRepo, err := gitrepo.OpenRepository(ctx, repo)
+	if err != nil {
+		return fmt.Errorf("open repository: %w", err)
+	}
+	defer gitRepo.Close()
+	head, err := gitRepo.GetBranchCommit(repo.DefaultBranch)
+	if err != nil {
+		return fmt.Errorf("get the article's %s: %w", repo.DefaultBranch, err)
+	}
+	if head.ID.String() == sha {
+		return nil
+	}
+	commit, err := gitRepo.GetCommit(sha)
+	if err != nil {
+		return fmt.Errorf("get commit %s: %w", sha, err)
+	}
+	inArticle, err := head.HasPreviousCommit(commit.ID)
+	if err != nil {
+		return fmt.Errorf("look for commit %s in the article's history: %w", sha, err)
+	}
+	if !inArticle {
+		return invalid("commit %s isn't a revision of the article", sha)
+	}
+	return nil
 }
 
 // readArticleAt reads the article's README at a commit of its repository, and returns its
