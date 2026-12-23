@@ -4,7 +4,6 @@
 package moderation
 
 import (
-	"errors"
 	"net/http"
 	"strconv"
 
@@ -52,11 +51,7 @@ func onSources(ctx *context.Context, name string, action func(caseIssueID int64)
 		return
 	}
 	if err := action(issue.ID); err != nil {
-		if errors.Is(err, moderation_service.ErrBadPassages) {
-			refuse(ctx, http.StatusUnprocessableEntity, codeBadPassages)
-			return
-		}
-		answerError(ctx, name, err, "")
+		answerError(ctx, name, err, codeBadPassages)
 		return
 	}
 	ctx.JSON(http.StatusOK, SourcesResponse{
