@@ -166,3 +166,56 @@ func TestLineDiff(t *testing.T) {
 		assert.Equal(t, 2, h[0].OldLines)
 	})
 }
+
+// TestLineDiffHeadings: the diff's lines carry the parser's headings (#574), and a change is
+// never hidden behind a heading's text.
+func TestLineDiffHeadings(t *testing.T) {
+	marked := func(raw string) []CaseLine {
+		a := newArticleLines([]byte(raw), markdown.SourceBlocks(t.Context(), []byte(raw)))
+		lines, _ := a.part(moderation_model.SectionWholeArticle)
+		return a.markHeadings(lines)
+	}
+	// each line as op and source, then "=> text" for a heading's text, "=> source" for a
+	// heading that shows its source, "(hidden)" for a line left out
+	diff := func(before, after string) []string {
+		var out []string
+		for _, h := range lineDiff(marked(before), marked(after), diffContext) {
+			for _, l := range h.Lines {
+				s := l.Op + l.Text
+				switch {
+				case l.HeadingText != "":
+					assert.True(t, l.Heading)
+					s += " => " + l.HeadingText
+				case l.Heading:
+					s += " => source"
+				case l.InHeading:
+					s += " (hidden)"
+				}
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+
+	for _, tt := range []struct {
+		name, before, after string
+		want                []string
+	}{
+		{"Unchanged", "## C#\nOld.\n", "## C#\nNew.\n", []string{" ## C# => C#", "-Old.", "+New."}},
+		{"UnchangedWithLink", "## [Moon](/m)\nOld.\n", "## [Moon](/m)\nNew.\n", []string{" ## [Moon](/m) => Moon", "-Old.", "+New."}},
+		{"Changed", "## C\n", "### C# ##\n", []string{"-## C => C", "+### C# ## => C#"}},
+		{"CodeComment", "```\n# old\n```\n", "```\n# new\n```\n", []string{" ```", "-# old", "+# new", " ```"}},
+		{"Removed", "Intro.\n\n## Career\n\nWorked.\n", "Intro.\n", []string{" Intro.", "-", "-## Career => Career", "-", "-Worked."}},
+		{"LinkAdded", "## Moon\n", "## [Moon](https://example.com)\n", []string{"-## Moon => Moon", "+## [Moon](https://example.com) => source"}},
+		{"SetextAdded", "Intro.\n", "Intro.\n\nMoon\n===\n", []string{" Intro.", "+", "+Moon => Moon", "+=== (hidden)"}},
+		{"SetextLinkAdded", "Moon\n===\n", "[Moon](/m)\n---\n", []string{"-Moon => Moon", "-=== (hidden)", "+[Moon](/m) => source", "+---"}},
+		{"UnderlineChanged", "Moon\n===\n", "Moon\n---\n", []string{" Moon => Moon", "-===", "+---"}},
+		{"UnderlineKept", "Moon\n===\n", "Sun\n===\n", []string{"-Moon => Moon", "+Sun => Sun", " === (hidden)"}},
+		{"MultiLineEdited", "Early\nlife\n===\n", "Early\nyears\n===\n", []string{" Early => source", "-life", "+years", " ==="}},
+		{"MultiLineUnchanged", "Early\nlife\n===\nOld.\n", "Early\nlife\n===\nNew.\n", []string{" Early => Early life", " life (hidden)", " === (hidden)", "-Old.", "+New."}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, diff(tt.before, tt.after))
+		})
+	}
+}

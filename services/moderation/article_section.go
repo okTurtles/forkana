@@ -23,7 +23,7 @@ type CaseLine struct {
 	Text   string `json:"text"`
 	// Heading is set on the line a Markdown heading starts on, as the parser reads it (not a
 	// "#" inside a code block or a "#hashtag"), with the heading's text: the case page shows it
-	// in bold without its marks (#543). Only the reported part's lines carry it.
+	// in bold without its marks (#543). Set by markHeadings; lineDiff carries it to DiffLine.
 	Heading     bool   `json:"heading,omitempty"`
 	HeadingText string `json:"heading_text,omitempty"`
 	// InHeading is set on a heading's other lines: a setext heading's further text lines and
@@ -41,8 +41,8 @@ type articleLines struct {
 }
 
 // newArticleLines splits a README, normalised as the report offsets are, and keeps its blocks.
-// With no blocks it can only give the whole article (the full compare), so the front matter
-// isn't looked for.
+// With no blocks it can only give the whole article, with no headings to mark, so the front
+// matter isn't looked for.
 func newArticleLines(raw []byte, blocks []markdown.SourceBlock) *articleLines {
 	full := util.NormalizeEOL(raw)
 	text := strings.TrimSuffix(string(full), "\n")
@@ -212,6 +212,16 @@ type DiffLine struct {
 	Old  int    `json:"old"`
 	New  int    `json:"new"`
 	Text string `json:"text"`
+	// Heading is set on the line a Markdown heading starts on (as CaseLine.Heading): in the
+	// README before for a removed line, in the README after for an added or unchanged one.
+	Heading bool `json:"heading,omitempty"`
+	// HeadingText is the text to show for a heading. It is empty when the page must show Text
+	// instead: the heading's text would hide part of a change (a link's address, formatting).
+	HeadingText string `json:"heading_text,omitempty"`
+	// InHeading is set on a heading's other lines (as CaseLine.InHeading) that the page leaves
+	// out, because the HeadingText above them has their text. It is never set on a changed line
+	// unless its heading line changed with it, so a change always shows.
+	InHeading bool `json:"in_heading,omitempty"`
 }
 
 // DiffHunk is one change with the unchanged lines around it: "Change 1 of 3" is a hunk.
@@ -224,12 +234,41 @@ type DiffHunk struct {
 	Lines    []DiffLine `json:"lines"`
 }
 
+// diffHeading is the last heading lineDiff met on one side: its first line's op, and whether
+// its HeadingText was sent, so that its other lines needn't show.
+type diffHeading struct {
+	op       string
+	textSent bool
+}
+
+// markChanged sets the heading fields of a removed or added line from its README line. last is
+// the last heading on the line's side; it returns the one for the next line.
+func (l *DiffLine) markChanged(line CaseLine, last diffHeading) diffHeading {
+	if line.Heading {
+		l.Heading = true
+		if onlyMarksLost(line.Text, line.HeadingText) {
+			l.HeadingText = line.HeadingText
+		}
+		return diffHeading{op: l.Op, textSent: l.HeadingText != ""}
+	}
+	l.InHeading = line.InHeading && last.textSent && last.op == l.Op
+	return last
+}
+
+// onlyMarksLost reports whether showing a heading's text in place of its line loses nothing but
+// the "#" marks and the spaces around them.
+func onlyMarksLost(line, headingText string) bool {
+	left, right, found := strings.Cut(line, headingText)
+	return headingText != "" && found && strings.Trim(left+right, "# \t") == ""
+}
+
 // diffContext is how many unchanged lines a hunk keeps on each side of its changes.
 const diffContext = 3
 
 // lineDiff compares two runs of README lines, line by line, and returns the changes in hunks
 // with context unchanged lines around each. Changes at most twice the context apart share a
-// hunk. No hunks means no change.
+// hunk. No hunks means no change. Only the lines' text is compared; their heading marks, when
+// markHeadings has set them, are carried to the DiffLines.
 func lineDiff(before, after []CaseLine, context int) []DiffHunk {
 	join := func(lines []CaseLine) string {
 		var b strings.Builder
@@ -245,6 +284,7 @@ func lineDiff(before, after []CaseLine, context int) []DiffHunk {
 	diffs := dmp.DiffCharsToLines(dmp.DiffMain(a, b, false), lineArray)
 
 	all := make([]DiffLine, 0, max(len(before), len(after)))
+	var oldHeading, newHeading diffHeading // the last heading on each side
 	oi, ni := 0, 0
 	for _, d := range diffs {
 		for _, text := range strings.SplitAfter(d.Text, "\n") {
@@ -254,14 +294,31 @@ func lineDiff(before, after []CaseLine, context int) []DiffHunk {
 			text = strings.TrimSuffix(text, "\n")
 			switch d.Type {
 			case diffmatchpatch.DiffEqual:
-				all = append(all, DiffLine{Op: DiffEqual, Old: before[oi].Number, New: after[ni].Number, Text: text})
+				l := DiffLine{Op: DiffEqual, Old: before[oi].Number, New: after[ni].Number, Text: text, Heading: after[ni].Heading}
+				// one line faces both versions: with two different heading texts (another line
+				// of a setext heading changed), neither is right for both
+				if l.Heading && (!before[oi].Heading || before[oi].HeadingText == after[ni].HeadingText) {
+					l.HeadingText = after[ni].HeadingText
+				}
+				l.InHeading = after[ni].InHeading && newHeading.textSent
+				if before[oi].Heading {
+					oldHeading = diffHeading{op: DiffEqual, textSent: l.HeadingText != ""}
+				}
+				if l.Heading {
+					newHeading = diffHeading{op: DiffEqual, textSent: l.HeadingText != ""}
+				}
+				all = append(all, l)
 				oi++
 				ni++
 			case diffmatchpatch.DiffDelete:
-				all = append(all, DiffLine{Op: DiffDelete, Old: before[oi].Number, Text: text})
+				l := DiffLine{Op: DiffDelete, Old: before[oi].Number, Text: text}
+				oldHeading = l.markChanged(before[oi], oldHeading)
+				all = append(all, l)
 				oi++
 			case diffmatchpatch.DiffInsert:
-				all = append(all, DiffLine{Op: DiffInsert, New: after[ni].Number, Text: text})
+				l := DiffLine{Op: DiffInsert, New: after[ni].Number, Text: text}
+				newHeading = l.markChanged(after[ni], newHeading)
+				all = append(all, l)
 				ni++
 			}
 		}
