@@ -1,4 +1,4 @@
-import {hasVisibleChange, headingText, hunkInRange, padLine, renderSideBySide, renderUnified, sideBySideRows, unifiedLines} from './moderation-diff.ts';
+import {hasVisibleChange, hunkInRange, padLine, renderSideBySide, renderUnified, sideBySideRows, unifiedLines} from './moderation-diff.ts';
 import type {DiffHunk, DiffLine} from './moderation-diff.ts';
 
 const same = (old: number, now: number, text: string): DiffLine => ({op: ' ', old, new: now, text});
@@ -8,21 +8,28 @@ const added = (now: number, text: string): DiffLine => ({op: '+', old: 0, new: n
 // the integration test's Career section: line 9 edited
 const career: DiffHunk = {
   old_start: 6, old_lines: 6, new_start: 6, new_lines: 6,
-  lines: [same(7, 7, '## Career'), same(8, 8, ''), removed(9, 'Worked at NASA.'), added(9, 'Worked at NASA from 1950.'), same(10, 10, ''), same(11, 11, 'Retired.')],
+  lines: [{...same(7, 7, '## Career'), heading: true, heading_text: 'Career'}, same(8, 8, ''), removed(9, 'Worked at NASA.'), added(9, 'Worked at NASA from 1950.'), same(10, 10, ''), same(11, 11, 'Retired.')],
 };
 
-test('headingText strips the marks of an ATX heading only', () => {
-  expect(headingText('## Career')).toBe('Career');
-  expect(headingText('### Early life ##')).toBe('Early life');
-  expect(headingText('#hashtag')).toBeNull();
-  expect(headingText('Worked at NASA.')).toBeNull();
-});
+// a "# comment" in a code block, "Title" underlined, and a link added to a heading
+const headings: DiffHunk = {
+  old_start: 1, old_lines: 4, new_start: 1, new_lines: 5,
+  lines: [
+    same(1, 1, '# comment'),
+    {...same(2, 2, 'Title'), heading: true, heading_text: 'Title'},
+    {...same(3, 3, '====='), in_heading: true},
+    {...removed(4, '## Moon'), heading: true, heading_text: 'Moon'},
+    {...added(4, '## [Moon](https://example.com)'), heading: true},
+    {...added(5, 'New'), heading: true, heading_text: 'New'},
+    {...added(6, '---'), in_heading: true},
+  ],
+};
 
 test('sideBySideRows pairs a removed run with the added run, and leaves blank lines out', () => {
   expect(sideBySideRows(career.lines)).toEqual([
-    {old: {number: 7, text: '## Career'}, now: {number: 7, text: '## Career'}, changed: false},
-    {old: {number: 9, text: 'Worked at NASA.'}, now: {number: 9, text: 'Worked at NASA from 1950.'}, changed: true},
-    {old: {number: 11, text: 'Retired.'}, now: {number: 11, text: 'Retired.'}, changed: false},
+    {old: {number: 7, text: 'Career', heading: true}, now: {number: 7, text: 'Career', heading: true}, changed: false},
+    {old: {number: 9, text: 'Worked at NASA.', heading: false}, now: {number: 9, text: 'Worked at NASA from 1950.', heading: false}, changed: true},
+    {old: {number: 11, text: 'Retired.', heading: false}, now: {number: 11, text: 'Retired.', heading: false}, changed: false},
   ]);
 });
 
@@ -75,6 +82,19 @@ test('renderUnified: − / + marks and the line numbers of each side', () => {
   expect(rows.map((r) => [r.querySelector('.moderation-diff-number').textContent, r.querySelector('.moderation-diff-sign').textContent])).toEqual([['7', ''], ['9', '−'], ['9', '+'], ['11', '']]);
   expect(rows[1].classList.contains('removed')).toBe(true);
   expect(rows[2].classList.contains('added')).toBe(true);
+});
+
+test('headings: the server marks them, in both layouts', () => {
+  // the text shown, "*" before a bold one
+  const shown = (cell: Element) => cell.textContent && (cell.classList.contains('heading') ? '*' : '') + cell.textContent;
+  const table = renderSideBySide([headings]);
+  const column = (side: string) => Array.from(table.querySelectorAll(`.${side} .moderation-diff-line`), shown);
+  expect(column('old')).toEqual(['# comment', '*Title', '*Moon']);
+  expect(column('now')).toEqual(['# comment', '*Title', '*## [Moon](https://example.com)', '*New']);
+  expect(table.querySelector('a')).toBeNull();
+
+  const list = renderUnified([headings]);
+  expect(Array.from(list.querySelectorAll('.moderation-diff-text'), shown)).toEqual(['# comment', '*Title', '*Moon', '*## [Moon](https://example.com)', '*New']);
 });
 
 test('hasVisibleChange: a hunk that only adds or removes blank lines has nothing to show', () => {

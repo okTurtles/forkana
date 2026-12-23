@@ -154,6 +154,8 @@ func blockQuote(n ast.Node, source []byte) string {
 			}
 		case *ast.String:
 			b.Write(t.Value)
+		case *ast.AutoLink: // <https://…>: its address is its text, with no Text node
+			b.Write(t.Label(source))
 		case *ast.FencedCodeBlock:
 			lines := t.Lines()
 			for i := 0; i < lines.Len(); i++ {

@@ -19,7 +19,6 @@ import (
 	user_model "code.gitea.io/gitea/models/user"
 	"code.gitea.io/gitea/modules/git"
 	"code.gitea.io/gitea/modules/git/gitcmd"
-	"code.gitea.io/gitea/modules/markup/markdown"
 	"code.gitea.io/gitea/modules/timeutil"
 	"code.gitea.io/gitea/modules/util"
 )
@@ -623,9 +622,8 @@ func fillCaseSection(ctx context.Context, c *moderation_model.Case, repo *repo_m
 	}
 	var headLines, reportedLines *articleLines
 	if headOK {
-		headBlocks := markdown.SourceBlocks(ctx, headRaw)
-		headLines = newArticleLines(headRaw, headBlocks)
-		view.Parts = ArticleParts(headBlocks)
+		headLines = newArticleLines(ctx, headRaw)
+		view.Parts = ArticleParts(headLines.blocks)
 		if sha == head.ID.String() {
 			reportedLines = headLines
 		}
@@ -637,7 +635,7 @@ func fillCaseSection(ctx context.Context, c *moderation_model.Case, repo *repo_m
 
 	section := &CaseSection{Part: view.Row.Part, CommitSHA: sha, HeadSHA: head.ID.String()}
 	if reportedLines == nil {
-		reportedLines = newArticleLines(reportedRaw, markdown.SourceBlocks(ctx, reportedRaw))
+		reportedLines = newArticleLines(ctx, reportedRaw)
 	}
 	before, inReported := reportedLines.part(c.SectionAnchor)
 	section.NotInReported = !inReported
@@ -652,7 +650,8 @@ func fillCaseSection(ctx context.Context, c *moderation_model.Case, repo *repo_m
 	}
 	after, inHead := headLines.part(c.SectionAnchor)
 	section.SectionGone = !inHead
-	section.Changes = lineDiff(before, after, diffContext)
+	// before was marked above, for section.Lines
+	section.Changes = lineDiff(before, headLines.markHeadings(after), diffContext)
 	section.Unchanged = inReported && inHead && len(section.Changes) == 0
 	return nil
 }
