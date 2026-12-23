@@ -371,6 +371,39 @@ func IsStaleCase(ctx context.Context, caseIssueID int64, before timeutil.TimeSta
 	return queueSession(ctx).Where(staleCond(before).And(builder.Eq{"issue.id": caseIssueID})).Exist()
 }
 
+// FindDeadlinePassedCaseIDs returns up to limit open Request sources cases whose deadline is
+// past and that the deadline check still has to handle, oldest deadline first: those not yet
+// returned to their moderator for it, and those whose priority is still below minPriority.
+//
+// The returned_to_moderator audit entry since the decision is what marks a case as returned: its
+// priority can already be as high for another reason (child safety, or a report filed after the
+// deadline), and its attention is cleared by the moderator's next action. A case that came back
+// because the owner did something keeps that attention (KeepsAttentionAtDeadline).
+func FindDeadlinePassedCaseIDs(ctx context.Context, now timeutil.TimeStamp, minPriority, limit int) ([]int64, error) {
+	notReturned := builder.NotIn("moderation_case.attention", AttentionSourceAdded, AttentionNeedsReply).
+		And(builder.Expr("NOT EXISTS (SELECT 1 FROM moderation_audit WHERE moderation_audit.case_issue_id = issue.id"+
+			" AND moderation_audit.action = ? AND moderation_audit.summary = ? AND moderation_audit.created_unix >= moderation_case.decided_unix)",
+			AuditReturnedToModerator, AttentionDeadlinePassed))
+	ids := make([]int64, 0, limit)
+	err := queueSession(ctx).Select("issue.id").
+		Where(queueBaseCond().And(
+			builder.Eq{
+				"issue.is_closed":             false,
+				"moderation_case.decision":    DecisionSourcesRequested,
+				"moderation_case.needs_admin": false,
+			},
+			builder.Gt{"issue.deadline_unix": 0},
+			builder.Lte{"issue.deadline_unix": now},
+			builder.Or(notReturned, builder.Lt{"issue.priority": minPriority}),
+		)).
+		OrderBy("issue.deadline_unix ASC").OrderBy("issue.id ASC").
+		Limit(limit).Find(&ids)
+	if err != nil {
+		return nil, fmt.Errorf("find cases past their deadline: %w", err)
+	}
+	return ids, nil
+}
+
 // sqlFalse is the database's literal for a false boolean column.
 func sqlFalse() string {
 	if setting.Database.Type.IsPostgreSQL() {

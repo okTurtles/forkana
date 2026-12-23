@@ -295,6 +295,20 @@ func inCaseLock(ctx context.Context, caseIssueID int64, fn func(ctx context.Cont
 	return db.WithTx(ctx, fn)
 }
 
+// inArticleAndCaseLocks is inCaseLock under the article's lock too, taken first, as
+// ApplyDecision does: no report files into the case and no Change part merges it meanwhile.
+// repoID is 0 for a case that isn't about an article.
+func inArticleAndCaseLocks(ctx context.Context, repoID, caseIssueID int64, fn func(ctx context.Context) error) error {
+	if repoID != 0 {
+		release, err := globallock.Lock(ctx, articleLockKey(repoID))
+		if err != nil {
+			return fmt.Errorf("lock the article's cases: %w", err)
+		}
+		defer release()
+	}
+	return inCaseLock(ctx, caseIssueID, fn)
+}
+
 // getCaseIssue returns a case issue and its case. An issue that isn't a case is NotExist.
 func getCaseIssue(ctx context.Context, caseIssueID int64) (*issues_model.Issue, *moderation_model.Case, error) {
 	c, err := moderation_model.GetCase(ctx, caseIssueID)

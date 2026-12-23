@@ -101,3 +101,12 @@ func FindAuditByCase(ctx context.Context, caseIssueID int64) ([]*Audit, error) {
 	entries := make([]*Audit, 0, 4)
 	return entries, db.GetEngine(ctx).Where(builder.Eq{"case_issue_id": caseIssueID}).Asc("id").Find(&entries)
 }
+
+// HasAuditSince reports whether the case has an entry with the action and the summary, written
+// at or after since.
+func HasAuditSince(ctx context.Context, caseIssueID int64, action AuditAction, summary string, since timeutil.TimeStamp) (bool, error) {
+	return db.GetEngine(ctx).
+		Where(builder.Eq{"case_issue_id": caseIssueID, "action": action, "summary": summary}.
+			And(builder.Gte{"created_unix": since})).
+		Exist(new(Audit))
+}
