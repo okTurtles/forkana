@@ -71,13 +71,13 @@ func articlePushed(ctx context.Context, pusher *user_model.User, repo *repo_mode
 		old := before
 		if old == nil {
 			if old, err = reportedArticleLines(ctx, gitRepo, opts.NewCommitID, c); err != nil {
-				errs = append(errs, err)
+				errs = append(errs, fmt.Errorf("case %d: %w", c.IssueID, err))
 				continue
 			}
 		}
 		changed, err := flaggedSectionChanged(c, old, after)
 		if err == nil && changed {
-			err = returnAsSourceAdded(ctx, pusher, c)
+			err = returnAsSourceAdded(ctx, pusher, c, old, after)
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("case %d: %w", c.IssueID, err))
@@ -118,8 +118,8 @@ func reportedArticleLines(ctx context.Context, gitRepo *git.Repository, headSHA 
 // passages is in, differs between two revisions of the README. A README that can't be read
 // counts as changed when the other can: the moderator looks.
 //
-// A block's empty section anchor is left out: it is the introduction on a passage but the whole
-// article on a part. The case's own part has the one meaning.
+// A block's empty section anchor is the introduction on a passage. On a block that flags a part,
+// which has neither a quote nor a range, it means that part: the case's own, compared already.
 func flaggedSectionChanged(c *moderation_model.Case, before, after *articleLines) (bool, error) {
 	if before == nil || after == nil {
 		return before != after, nil
@@ -130,8 +130,15 @@ func flaggedSectionChanged(c *moderation_model.Case, before, after *articleLines
 	}
 	sections := []string{c.SectionAnchor}
 	for _, b := range blocks {
-		if b.SectionAnchor != "" && !slices.Contains(sections, b.SectionAnchor) {
-			sections = append(sections, b.SectionAnchor)
+		section := b.SectionAnchor
+		if section == "" {
+			if b.Quote == "" && b.SourceEnd == 0 {
+				continue
+			}
+			section = moderation_model.SectionIntro
+		}
+		if !slices.Contains(sections, section) {
+			sections = append(sections, section)
 		}
 	}
 	for _, s := range sections {
@@ -145,8 +152,8 @@ func flaggedSectionChanged(c *moderation_model.Case, before, after *articleLines
 }
 
 // returnAsSourceAdded gives the case back to its moderator as Source added, unless it was
-// decided or came back since it was read.
-func returnAsSourceAdded(ctx context.Context, pusher *user_model.User, c *moderation_model.Case) error {
+// decided, came back or was moved to a part the push didn't change since it was read.
+func returnAsSourceAdded(ctx context.Context, pusher *user_model.User, c *moderation_model.Case, before, after *articleLines) error {
 	returned := false
 	err := inArticleAndCaseLocks(ctx, c.TargetRepoID, c.IssueID, func(ctx context.Context) error {
 		returned = false
@@ -156,6 +163,9 @@ func returnAsSourceAdded(ctx context.Context, pusher *user_model.User, c *modera
 		}
 		if issue.IsClosed || !awaitsSource(c) {
 			return nil
+		}
+		if changed, err := flaggedSectionChanged(c, before, after); err != nil || !changed {
+			return err
 		}
 		if err := moderation_model.ReturnToModerator(ctx, c.IssueID, moderation_model.AttentionSourceAdded, timeutil.TimeStampNow()); err != nil {
 			return fmt.Errorf("return to moderator: %w", err)

@@ -143,7 +143,7 @@ func TestArticlePushed(t *testing.T) {
 	}
 
 	t.Run("AFlaggedPassagesSection", func(t *testing.T) {
-		// A case on the introduction can flag a passage that was moved to another part.
+		// A case can flag passages of other sections, after Change part or a merge.
 		f.reset(t)
 		article.write(t, removeReadme+"\n")
 		article.write(t, removeReadme)
@@ -154,6 +154,49 @@ func TestArticlePushed(t *testing.T) {
 		require.NoError(t, articlePushed(ctx, owner, article.repo, article.write(t, edit("Intro text.", "Other intro."))))
 		assert.Empty(t, getCase(t, issue.ID).Attention, "a block's empty section is not the whole article")
 		require.NoError(t, articlePushed(ctx, owner, article.repo, article.write(t, edit("NASA", "ESA"))))
+		assert.Equal(t, moderation_model.AttentionSourceAdded, getCase(t, issue.ID).Attention)
+	})
+
+	t.Run("AnIntroductionPassage", func(t *testing.T) {
+		// Moved from the introduction to another part, with its passage.
+		f.reset(t)
+		article.write(t, removeReadme+"\n")
+		article.write(t, removeReadme)
+		issue := createQueueCases(t, f.casesRepo, []queueCase{{name: "c", repo: 1, section: career, reason: moderation_model.ReasonNoSource, created: 3, decision: moderation_model.DecisionSourcesRequested}})["c"]
+		encoded, err := moderation_model.MarshalFlaggedBlocks([]moderation_model.FlaggedBlock{{SubmissionID: 1, SourceStart: 20, SourceEnd: 31, Quote: "Intro text."}})
+		require.NoError(t, err)
+		require.NoError(t, moderation_model.SetFlaggedBlocks(ctx, issue.ID, encoded))
+		require.NoError(t, articlePushed(ctx, owner, article.repo, article.write(t, edit("Intro text.", "Intro text.[^1]"))))
+		assert.Equal(t, moderation_model.AttentionSourceAdded, getCase(t, issue.ID).Attention)
+	})
+
+	t.Run("SeveralCases", func(t *testing.T) {
+		f.reset(t)
+		article.write(t, removeReadme+"\n")
+		article.write(t, removeReadme)
+		requested := queueCase{repo: 1, reason: moderation_model.ReasonNoSource, created: 3, decision: moderation_model.DecisionSourcesRequested}
+		a, b := requested, requested
+		a.name, a.section, b.name, b.section = "a", early, "b", career
+		c := createQueueCases(t, f.casesRepo, []queueCase{a, b})
+		require.NoError(t, articlePushed(ctx, owner, article.repo, article.write(t, edit("NASA", "ESA"))))
+		assert.Empty(t, getCase(t, c["a"].ID).Attention)
+		assert.Equal(t, moderation_model.AttentionSourceAdded, getCase(t, c["b"].ID).Attention)
+	})
+
+	t.Run("OldRevisionUnreadable", func(t *testing.T) {
+		// Compared with the README the case was reported on.
+		f.reset(t)
+		article.write(t, removeReadme+"\n")
+		reported := article.write(t, removeReadme).NewCommitID
+		issue := createQueueCases(t, f.casesRepo, []queueCase{{name: "c", repo: 1, section: early, reason: moderation_model.ReasonNoSource, created: 3, decision: moderation_model.DecisionSourcesRequested}})["c"]
+		addReport(t, f.casesRepo, issue, moderation_model.ReasonNoSource, 8, &moderation_model.Submission{AnchorStatus: moderation_model.AnchorSection, CommitSHA: reported, SectionAnchor: early}, false)
+		push := article.write(t, edit("NASA", "ESA"))
+		push.OldCommitID = git.Sha1ObjectFormat.EmptyObjectID().String()
+		require.NoError(t, articlePushed(ctx, owner, article.repo, push))
+		assert.Empty(t, getCase(t, issue.ID).Attention)
+		push = article.write(t, edit("1900", "1901"))
+		push.OldCommitID = git.Sha1ObjectFormat.EmptyObjectID().String()
+		require.NoError(t, articlePushed(ctx, owner, article.repo, push))
 		assert.Equal(t, moderation_model.AttentionSourceAdded, getCase(t, issue.ID).Attention)
 	})
 

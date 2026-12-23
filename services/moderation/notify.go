@@ -25,8 +25,8 @@ type moderationNotifier struct {
 
 var _ notify_service.Notifier = &moderationNotifier{}
 
-// PushCommits runs for every way a commit reaches an article: the web editor, a git push, a
-// merged change request. A failure is only logged: a push never fails because of moderation.
+// PushCommits runs when commits reach an article by the web editor, a git push or a merged change
+// request. A commit that skips the push hooks, as a change request's Edit page makes, isn't seen. A failure is only logged: a push never fails because of moderation.
 func (*moderationNotifier) PushCommits(ctx context.Context, pusher *user_model.User, repo *repo_model.Repository, opts *repository.PushUpdateOptions, _ *repository.PushCommits) {
 	if err := articlePushed(ctx, pusher, repo, opts); err != nil {
 		log.Error("moderation: push to %s: %v", repo.FullName(), err)
