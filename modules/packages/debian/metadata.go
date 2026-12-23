@@ -42,6 +42,7 @@ var (
 	ErrInvalidName            = util.NewInvalidArgumentErrorf("package name is invalid")
 	ErrInvalidVersion         = util.NewInvalidArgumentErrorf("package version is invalid")
 	ErrInvalidArchitecture    = util.NewInvalidArgumentErrorf("package architecture is invalid")
+	ErrInvalidArchive         = util.NewInvalidArgumentErrorf("package archive is invalid")
 
 	// https://www.debian.org/doc/debian-policy/ch-controlfields.html#source
 	namePattern = regexp.MustCompile(`\A[a-z0-9][a-z0-9+-.]+\z`)
@@ -76,6 +77,12 @@ func ParsePackage(r io.Reader) (*Package, error) {
 		}
 		if err != nil {
 			return nil, err
+		}
+
+		// The ar reader doesn't reject negative sizes: on a seekable input, its next call to Next
+		// would seek backwards and read the same header forever.
+		if hd.Size < 0 {
+			return nil, ErrInvalidArchive
 		}
 
 		if strings.HasPrefix(hd.Name, controlTar) {

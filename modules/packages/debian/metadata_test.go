@@ -52,6 +52,21 @@ func TestParsePackage(t *testing.T) {
 		assert.ErrorIs(t, err, ErrMissingControlFile)
 	})
 
+	t.Run("NegativeSize", func(t *testing.T) {
+		for _, name := range []string{"dummy.txt", "control.tar"} {
+			var buf bytes.Buffer
+			aw := ar.NewWriter(&buf)
+			assert.NoError(t, aw.WriteGlobalHeader())
+			// -60 is the size of an entry header: skipping the entry would lead back to its header
+			assert.NoError(t, aw.WriteHeader(&ar.Header{Name: name, Mode: 0o600, Size: -60}))
+
+			// A seekable reader, as for uploads: the ar reader skips entries with Seek
+			p, err := ParsePackage(bytes.NewReader(buf.Bytes()))
+			assert.Nil(t, p)
+			assert.ErrorIs(t, err, ErrInvalidArchive)
+		}
+	})
+
 	t.Run("Compression", func(t *testing.T) {
 		t.Run("Unsupported", func(t *testing.T) {
 			data := createArchive(map[string][]byte{"control.tar.foo": {}})
