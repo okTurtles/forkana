@@ -45,8 +45,9 @@ import {initArticleSettings} from './features/article-settings.ts';
 import {initArticleWatchMenu} from './features/article-watch-menu.ts';
 import {initArticleReport} from './features/article-report.ts';
 import {initHelpPage} from './features/help-page.ts';
-import {initModerationPassage} from './features/moderation-passage.ts';
 import {initModerationQueue} from './features/moderation-queue.ts';
+import {initModerationCase} from './features/moderation-case.ts';
+import {initModerationAssign} from './features/moderation-assign.ts';
 import {initUserSettingsMenu} from './features/user-settings-menu.ts';
 import {initCompSearchUserBox} from './features/comp/SearchUserBox.ts';
 import {initInstall} from './features/install.ts';
@@ -156,8 +157,9 @@ const initPerformanceTracer = callInitFunctions([
   initArticleWatchMenu,
   initArticleReport,
   initHelpPage,
-  initModerationPassage,
   initModerationQueue,
+  initModerationCase,
+  initModerationAssign,
   initUserSettingsMenu,
   initRepoGraphGit,
   initRepoIssueContentHistory,

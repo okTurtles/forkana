@@ -130,7 +130,6 @@ func Case(ctx *context.Context) {
 		return
 	}
 	ctx.Data["Title"] = ctx.Tr("moderation.case.title", issue.Index)
-	ctx.Data["CaseIndex"] = issue.Index
 	ctx.Data["ModerationSection"] = "queue"
 
 	view, err := moderation_service.BuildCaseView(ctx, ctx.Doer, issue, c)
@@ -139,14 +138,12 @@ func Case(ctx *context.Context) {
 		return
 	}
 	ctx.Data["Case"] = view
-
-	// Until the case page's markup lands: the reported passage, highlighted.
-	passage, err := moderation_service.RenderCasePassage(ctx, c)
-	if err != nil {
-		ctx.ServerError("RenderCasePassage", err)
-		return
-	}
-	ctx.Data["Passage"] = passage
+	// for "Returned to the queue after 48 hours"
+	ctx.Data["ReturnAfterHours"] = moderation_service.ReturnAfterHours()
+	// Request sources' deadline: the default and the most days away (the deadline hint and
+	// the decision's check)
+	ctx.Data["DeadlineDefaultDays"] = moderation_service.DefaultDeadlineDays
+	ctx.Data["DeadlineMaxDays"] = moderation_service.MaxDeadlineDays
 	ctx.HTML(http.StatusOK, tplCase)
 }
 

@@ -1,4 +1,5 @@
-import {actionOutcome, addRecentSearch, assignedText, formatDuration, greetingKey, isOutside, recentKey, recentSearchLink, returnText, waitedOver24h} from './moderation-queue.ts';
+import {actionOutcome, addRecentSearch, assignedText, formatDuration, greetingKey, recentKey, recentSearchLink, returnText, waitedOver24h} from './moderation-queue.ts';
+import {isOutside} from './moderation-ui.ts';
 
 const now = 1_765_400_000;
 

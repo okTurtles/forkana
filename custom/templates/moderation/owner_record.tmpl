@@ -1,0 +1,6 @@
+{{/* The owner's record in short (#543), in the case's header and in Remove's action on the
+     owner: upheld violations, active warnings, and View record (coming soon). Takes a
+     moderation_service.CaseOwner. */}}
+{{ctx.Locale.TrN .UpheldViolations "moderation.case.owner_violations_1" "moderation.case.owner_violations_n" .UpheldViolations}}
+· {{ctx.Locale.TrN .ActiveWarnings "moderation.case.owner_warnings_1" "moderation.case.owner_warnings_n" .ActiveWarnings}}
+· {{template "moderation/soon_link" (dict "Text" (ctx.Locale.Tr "moderation.case.view_record"))}}

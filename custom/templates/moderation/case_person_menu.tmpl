@@ -1,0 +1,27 @@
+{{/* The ⋯ next to the owner (1.6x 8778:132104) or a reporter (1.6y 8778:132845): who it is,
+     then what can be done about them. Their record, messages, warnings and suspensions come
+     with later stories: the items are drawn, unavailable ("Coming soon"). The owner is only
+     ever penalised through the decision (Remove → Action on the owner), so her menu has no
+     Warn. The IP address of the design isn't served yet. Takes .Class, .Label, .Name,
+     .Role and .Owner. */}}
+{{$soon := ctx.Locale.Tr "moderation.case.coming_soon"}}
+<details class="moderation-menu moderation-person-menu {{.Class}}">
+	<summary class="moderation-icon-button plain" aria-label="{{.Label}}">{{svg "octicon-kebab-horizontal"}}</summary>
+	<div class="moderation-menu-options">
+		<div class="moderation-person-header">
+			<span class="moderation-person-name">{{.Name}}</span>
+			<span class="moderation-person-role">{{.Role}}</span>
+		</div>
+		<hr class="moderation-menu-divider flush">
+		{{if .Owner}}
+			<span class="moderation-menu-option disabled" aria-disabled="true" title="{{$soon}}"><span class="moderation-menu-icon">{{svg "octicon-history" 20}}</span><span class="moderation-menu-option-text"><span>{{ctx.Locale.Tr "moderation.case.view_owner_record"}}</span></span></span>
+			<span class="moderation-menu-option disabled" aria-disabled="true" title="{{$soon}}"><span class="moderation-menu-icon">{{svg "octicon-comment" 20}}</span><span class="moderation-menu-option-text"><span>{{ctx.Locale.Tr "moderation.case.message_owner"}}</span></span></span>
+		{{else}}
+			<span class="moderation-menu-option disabled" aria-disabled="true" title="{{$soon}}"><span class="moderation-menu-icon">{{svg "octicon-history" 20}}</span><span class="moderation-menu-option-text"><span>{{ctx.Locale.Tr "moderation.case.view_reporter_record"}}</span></span></span>
+			<span class="moderation-menu-option disabled" aria-disabled="true" title="{{$soon}}"><span class="moderation-menu-icon">{{svg "octicon-comment" 20}}</span><span class="moderation-menu-option-text"><span>{{ctx.Locale.Tr "moderation.case.message_reporter"}}</span></span></span>
+			<span class="moderation-menu-option disabled" aria-disabled="true" title="{{$soon}}"><span class="moderation-menu-icon">{{svg "octicon-alert" 20}}</span><span class="moderation-menu-option-text"><span>{{ctx.Locale.Tr "moderation.case.warn_reporter"}}</span></span></span>
+			<hr class="moderation-menu-divider">
+			<span class="moderation-menu-option danger disabled" aria-disabled="true" title="{{$soon}}"><span class="moderation-menu-icon">{{svg "octicon-circle-slash" 20}}</span><span class="moderation-menu-option-text"><span>{{ctx.Locale.Tr "moderation.case.suspend_reporter"}}</span></span></span>
+		{{end}}
+	</div>
+</details>

@@ -4,10 +4,12 @@
 package moderation
 
 import (
+	"regexp"
 	"sort"
 	"strings"
 
 	moderation_model "code.gitea.io/gitea/models/moderation"
+	"code.gitea.io/gitea/modules/container"
 	"code.gitea.io/gitea/modules/markup/markdown"
 	"code.gitea.io/gitea/modules/util"
 
@@ -19,6 +21,14 @@ import (
 type CaseLine struct {
 	Number int    `json:"number"`
 	Text   string `json:"text"`
+	// Heading is set on the line a Markdown heading starts on, as the parser reads it (not a
+	// "#" inside a code block or a "#hashtag"), with the heading's text: the case page shows it
+	// in bold without its marks (#543). Only the reported part's lines carry it.
+	Heading     bool   `json:"heading,omitempty"`
+	HeadingText string `json:"heading_text,omitempty"`
+	// InHeading is set on a heading's other lines: a setext heading's further text lines and
+	// its "===" or "---" underline. HeadingText already has their text: the page skips them.
+	InHeading bool `json:"in_heading,omitempty"`
 }
 
 // articleLines is a README split into lines, with what the case page needs to find a part of
@@ -142,6 +152,38 @@ func (a *articleLines) without(first, last int) string {
 		return ""
 	}
 	return strings.Join(kept, "\n") + "\n"
+}
+
+// setextUnderline is the line under a setext heading's text.
+var setextUnderline = regexp.MustCompile(`^ {0,3}(=+|-+)[ \t]*$`)
+
+// markHeadings marks the lines that start a heading block, with the heading's text, and the
+// heading's other lines (a setext heading's: the parser's block ends before its underline).
+func (a *articleLines) markHeadings(lines []CaseLine) []CaseLine {
+	headings := map[int]string{}
+	rest := container.Set[int]{}
+	for _, b := range a.blocks {
+		if b.Kind != "heading" {
+			continue
+		}
+		first, last := a.lineOf(b.Start), a.lineOf(max(b.End-1, b.Start))
+		headings[first] = b.Quote
+		for n := first + 1; n <= last; n++ {
+			rest.Add(n)
+		}
+		atx := strings.HasPrefix(strings.TrimLeft(a.lines[first-1], " "), "#")
+		if !atx && last < len(a.lines) && setextUnderline.MatchString(a.lines[last]) {
+			rest.Add(last + 1)
+		}
+	}
+	for i, l := range lines {
+		if text, ok := headings[l.Number]; ok {
+			lines[i].Heading, lines[i].HeadingText = true, text
+		} else if rest.Contains(l.Number) {
+			lines[i].InHeading = true
+		}
+	}
+	return lines
 }
 
 // slice returns the lines first to last, numbered.

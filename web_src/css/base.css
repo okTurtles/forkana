@@ -81,6 +81,10 @@
      values of colors.custom.css */
   --color-danger-fg: #d1242f;
   --color-danger-bg: #ffebe9;
+  --color-danger-emphasis-bg: #a40e26; /* the danger button's fill (Button 8627:3140, #543) */
+  /* an overlay's shadow, for menus and pickers (Overlay: 0 6 18 #25292e 12%, 0 6 12 -3 #25292e
+     4%, a 1px #d1d9e0 50% ring), light value of colors.custom.css */
+  --color-overlay-shadow: 0 6px 18px #25292e1f, 0 6px 12px -3px #25292e0a, 0 0 0 1px #d1d9e080;
   --color-danger-border: #ff818266;
   --color-attention-fg: #9a6700;
   --color-input-readonly-bg: #eff2f5;

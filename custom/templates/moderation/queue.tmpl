@@ -19,8 +19,6 @@
 {{$assignee := print $o.Assignee}}
 {{$queueLink := print AppSubUrl "/-/moderation"}}
 {{$base := QueryBuild $queueLink "tab" $tab "state" $stateParam "sort" $sortParam "group" $group "assignee" $assignee "q" $o.Keywords}}
-{{/* a reason's name is the report form's: help.report.<key>.name */}}
-{{$reasonKeys := dict "child-safety" "child_safety" "hate-or-harassment" "hate_or_harassment" "doxxing" "doxxing" "graphic-violence" "graphic_violence" "adult-sexual-content" "adult_sexual_content" "illegal-in-region" "illegal_in_region" "no-source" "no_reliable_source" "plagiarism-or-copyright" "plagiarism_or_copyright" "off-topic-or-spam" "off_topic_or_spam" "something-else" "something_else"}}
 {{$doerName := .SignedUser.DisplayName}}
 <div class="moderation-queue-page" data-user-id="{{.SignedUser.ID}}"
 	data-i18n="{{JsonUtils.EncodeToString (dict
@@ -95,6 +93,10 @@
 			{{end}}
 		</div>
 	</div>
+
+	{{/* the green message after Assign to… or Unassign me, with Undo (1.5e 8958:111160, 1.5h
+	     8958:113231), drawn by moderation-assign.ts after the reload */}}
+	<div class="moderation-banner-slot" data-assign-banner-slot></div>
 
 	{{/* Summary cards (8703:28245). "Assigned to me" is selected with ?assignee=me (8798:41692). */}}
 	<div class="moderation-cards">
@@ -257,10 +259,10 @@
 			{{if $o.Group}}
 				{{range $q.Groups}}
 					{{if .Article}}<div class="moderation-table-group" role="row"><span role="cell">{{if .Article.Subject}}{{.Article.Subject}}{{else}}{{.Article.Repo.Name}}{{end}} · {{.Article.Owner.Name}}</span></div>{{end}}
-					{{range .Rows}}{{template "moderation/queue_row" (dict "Row" . "Summary" $s "ReasonKeys" $reasonKeys)}}{{end}}
+					{{range .Rows}}{{template "moderation/queue_row" (dict "Row" . "Summary" $s)}}{{end}}
 				{{end}}
 			{{else}}
-				{{range $q.Rows}}{{template "moderation/queue_row" (dict "Row" . "Summary" $s "ReasonKeys" $reasonKeys)}}{{end}}
+				{{range $q.Rows}}{{template "moderation/queue_row" (dict "Row" . "Summary" $s)}}{{end}}
 			{{end}}
 		</div>
 	{{else if $q.Total}}
@@ -281,5 +283,6 @@
 		{{template "moderation/queue_pager" .}}
 	</div>
 	{{end}}
+	{{template "moderation/assign_picker" .}}
 </div>
 {{template "moderation/layout_footer" .}}

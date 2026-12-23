@@ -6,13 +6,8 @@
    --color-nav-hover-bg, the #d4a72c 40% border --color-warning-border. */
 
 /* Main (8703:28236) stacks its parts 20px apart (16px on a phone) */
+/* (its rules, tints and shadows are the workspace's: moderation.css) */
 .moderation-queue-page {
-  /* the 70% #d1d9e0 rules, the 12% #818b98 tint and the overlay shadows (Overlay, 12px
-     corners: 0 6 18 #25292e 12%, 0 6 12 -3 #25292e 4%, a 1px #d1d9e0 50% ring), through the
-     theme's variables so the dark theme gets its own */
-  --moderation-rule: color-mix(in srgb, var(--color-border-light) 70%, transparent);
-  --moderation-tint: color-mix(in srgb, var(--color-button-text-disabled) 12%, transparent);
-  --moderation-overlay-shadow: 0 6px 18px var(--color-shadow), 0 6px 12px -3px color-mix(in srgb, var(--color-shadow) 30%, transparent), 0 0 0 1px color-mix(in srgb, var(--color-border-light) 50%, transparent);
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -20,10 +15,6 @@
 
 .moderation-queue-page p {
   margin: 0;
-}
-
-.moderation-queue-page .moderation-phone-only {
-  display: none;
 }
 
 /* Title row (8703:28237): the greeting (12px gap: the 58.58px wave, then the Inter 700 20/32
@@ -109,7 +100,7 @@
   border-radius: 12px;
   background: var(--color-surface);
   color: var(--color-text-primary);
-  box-shadow: var(--moderation-overlay-shadow);
+  box-shadow: var(--color-overlay-shadow);
 }
 
 .moderation-take-menu:not([open]) {
@@ -453,7 +444,7 @@ a.moderation-card:hover {
   padding: 8px;
   border-radius: 12px;
   background: var(--color-surface);
-  box-shadow: var(--moderation-overlay-shadow);
+  box-shadow: var(--color-overlay-shadow);
 }
 
 .moderation-recent-options {
@@ -655,14 +646,6 @@ a.moderation-card:hover {
   color: var(--color-attention-fg);
 }
 
-.moderation-row-status:is(.status-waiting_admin, .status-waiting_owner, .closed) {
-  color: var(--color-muted-text);
-}
-
-.moderation-row-status.status-deadline_passed {
-  color: var(--color-danger-fg);
-}
-
 /* IssueLabel (8703:28307): 20px, 1px 7px, round, Inter 600 12/18 #1f2328 on #e0dcff (the
    brand at 18% on white); child safety's (9386:2232) on #ffebe9 */
 .moderation-reason-label {
@@ -672,7 +655,7 @@ a.moderation-card:hover {
   padding: 1px 7px;
   overflow: hidden;
   border-radius: 100px;
-  background: color-mix(in srgb, var(--color-primary) 18%, var(--color-surface));
+  background: var(--moderation-brand-tint);
   font-size: 12px;
   line-height: 18px;
   font-weight: var(--font-weight-semibold);
@@ -758,15 +741,6 @@ summary.moderation-assignee {
 
 summary.moderation-assignee > .svg {
   color: var(--color-text-primary);
-}
-
-.moderation-assignee img {
-  flex-shrink: 0;
-  width: 20px;
-  height: 20px;
-  margin: 0;
-  border-radius: 9999px;
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-text-primary) 15%, transparent);
 }
 
 .moderation-assignee-name {
@@ -1007,14 +981,6 @@ a.moderation-pager-direction:hover {
 @media (max-width: 767.98px) {
   .moderation-queue-page {
     gap: 16px;
-  }
-
-  .moderation-queue-page .moderation-wide-only {
-    display: none;
-  }
-
-  .moderation-queue-page .moderation-phone-only {
-    display: flex;
   }
 
   /* the greeting, the banner, the full-width button, then the rest (8703:31197), in the

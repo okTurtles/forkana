@@ -1,0 +1,46 @@
+{{/* Assign to… (#543): the list of the case page's Actions ▾ and of the queue's "You ▾"
+     (ActionMenu / Assign to 8958:112807; a bottom sheet on a phone, 8958:112837): a filter,
+     the moderators from GET /-/moderation/moderators, then Unassigned; a check marks who holds
+     the case. Then the green message that confirms Assign to… and Unassign me, with Undo
+     (Banner / Assigned 8958:113231, 1.5e 8958:111160). web_src/js/features/moderation-assign.ts
+     fills and drives both. */}}
+<dialog class="moderation-assign-picker" id="moderation-assign-picker" aria-labelledby="moderation-assign-picker-title"
+	data-i18n="{{JsonUtils.EncodeToString (dict
+		"moderation.assign.you" (ctx.Locale.Tr "moderation.assign.you")
+		"moderation.assign.at_limit" (ctx.Locale.Tr "moderation.assign.at_limit")
+		"moderation.assign.not_admin" (ctx.Locale.Tr "moderation.assign.not_admin")
+		"moderation.assign.owner" (ctx.Locale.Tr "moderation.assign.owner")
+		"moderation.assign.no_match" (ctx.Locale.Tr "moderation.assign.no_match")
+		"moderation.assign.loading" (ctx.Locale.Tr "moderation.assign.loading")
+		"moderation.assign.load_failed" (ctx.Locale.Tr "moderation.assign.load_failed")
+		"moderation.assign.now_yours" (ctx.Locale.Tr "moderation.assign.now_yours")
+		"moderation.assign.now_theirs" (ctx.Locale.Tr "moderation.assign.now_theirs")
+		"moderation.assign.unassigned_done" (ctx.Locale.Tr "moderation.assign.unassigned_done")
+		"moderation.assign.unassigned_theirs" (ctx.Locale.Tr "moderation.assign.unassigned_theirs")
+		"moderation.assign.failed" (ctx.Locale.Tr "moderation.assign.failed")
+	)}}">
+	<div class="moderation-assign-header">
+		<span id="moderation-assign-picker-title">{{ctx.Locale.Tr "moderation.assign.title"}}</span>
+		<button type="button" class="moderation-icon-button plain moderation-phone-only" data-assign-close aria-label="{{ctx.Locale.Tr "moderation.case.close"}}">{{svg "octicon-x"}}</button>
+	</div>
+	<div class="moderation-assign-search">
+		{{svg "octicon-search"}}
+		<input class="moderation-assign-filter" type="text" autocomplete="off" placeholder="{{ctx.Locale.Tr "moderation.assign.filter"}}" aria-label="{{ctx.Locale.Tr "moderation.assign.filter"}}">
+	</div>
+	<span class="moderation-assign-group">{{ctx.Locale.Tr "moderation.assign.moderators"}}</span>
+	{{/* plain buttons in a dialog, not a listbox: aria-current marks who holds the case */}}
+	<div class="moderation-assign-list"></div>
+	<hr class="moderation-menu-divider">
+	<button type="button" class="moderation-assign-option" data-assignee="0">
+		<span class="moderation-assign-check">{{svg "octicon-check"}}</span>
+		<span class="moderation-avatar-empty"></span>
+		<span class="moderation-assign-name">{{ctx.Locale.Tr "moderation.assign.unassigned"}}</span>
+	</button>
+</dialog>
+<template id="moderation-assign-banner-template">
+	<div class="forkana-banner moderation-case-banner moderation-assign-banner" role="status">
+		{{svg "octicon-check-circle" 16 "forkana-banner-icon"}}
+		<p class="forkana-banner-text"><span data-banner-text></span> <button type="button" class="moderation-banner-undo forkana-link" data-banner-undo hidden>{{ctx.Locale.Tr "moderation.assign.undo"}}</button></p>
+		<button type="button" class="forkana-banner-dismiss" data-banner-dismiss aria-label="{{ctx.Locale.Tr "moderation.case.dismiss"}}">{{svg "octicon-x"}}</button>
+	</div>
+</template>

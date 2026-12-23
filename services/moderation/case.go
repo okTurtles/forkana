@@ -641,7 +641,7 @@ func fillCaseSection(ctx context.Context, c *moderation_model.Case, repo *repo_m
 	}
 	before, inReported := reportedLines.part(c.SectionAnchor)
 	section.NotInReported = !inReported
-	section.Lines = before
+	section.Lines = reportedLines.markHeadings(before)
 	if section.Lines == nil {
 		section.Lines = []CaseLine{}
 	}

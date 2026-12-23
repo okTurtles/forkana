@@ -5,6 +5,8 @@ import {formatMessage, isSingular} from './page-i18n.ts';
 import {bubbleMessages} from '../components/graph/bubble-i18n.ts';
 import {conflictMessages} from '../features/repo-conflict-i18n.ts';
 import {queueMessages} from '../features/moderation-queue-i18n.ts';
+import {caseMessages} from '../features/moderation-case-i18n.ts';
+import {assignMessages} from '../features/moderation-assign-i18n.ts';
 import {reportMessages} from '../features/article-report-i18n.ts';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -35,6 +37,8 @@ const lists: Array<[string, Record<string, string>, string]> = [
   ['Bubble view', bubbleMessages, 'custom/templates/shared/repo/bubble.tmpl'],
   ['conflict resolution', conflictMessages, 'custom/templates/repo/diff/conflicts_box.tmpl'],
   ['moderation queue', queueMessages, 'custom/templates/moderation/queue.tmpl'],
+  ['moderation case', caseMessages, 'custom/templates/moderation/case.tmpl'],
+  ['Assign to…', assignMessages, 'custom/templates/moderation/assign_picker.tmpl'],
   ['report form', reportMessages, 'custom/templates/shared/repo/report_dialog.tmpl'],
 ];
 
@@ -46,7 +50,10 @@ test.each(lists)('%s: every string has its custom en-US text as fallback', (_nam
 });
 
 test.each(lists)('%s: the template sends every string, and only those', (_name, messages, template) => {
-  const sent = Array.from(repoFile(template).matchAll(/"([\w.]+)" \(ctx\.Locale\.Tr "([\w.]+)"\)/g));
+  // only the data-i18n dict: a template's other dicts (a partial's arguments) aren't strings for its script
+  const source = repoFile(template);
+  const dict = /data-i18n="\{\{JsonUtils\.EncodeToString \(dict([\s\S]*?)\)\}\}"/.exec(source)?.[1] ?? source;
+  const sent = Array.from(dict.matchAll(/"([\w.]+)" \(ctx\.Locale\.Tr "([\w.]+)"\)/g));
   for (const [, name, key] of sent) expect(name).toBe(key);
   expect(sent.map(([, name]) => name).sort()).toEqual(Object.keys(messages).sort());
 });

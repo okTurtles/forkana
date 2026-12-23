@@ -117,14 +117,27 @@ func ReportReasons() []ReasonInfo {
 // IsValid reports whether r is one of the report reasons: every reason has a group.
 func (r Reason) IsValid() bool { return r.Group() != "" }
 
-// Group returns the reason's form group, or "" for a value that isn't a report reason.
-func (r Reason) Group() ReasonGroup {
+// info returns the reason's entry of the reason table, or the zero entry for a value that isn't
+// a report reason.
+func (r Reason) info() ReasonInfo {
 	for _, d := range reasonDescriptions {
 		if d.Reason == r {
-			return d.Group
+			return d.ReasonInfo
 		}
 	}
-	return ""
+	return ReasonInfo{}
+}
+
+// Group returns the reason's form group, or "" for a value that isn't a report reason.
+func (r Reason) Group() ReasonGroup {
+	return r.info().Group
+}
+
+// LocaleKey returns the key of the reason's name and description in the locale
+// (help.report.<key>.name), or "" for a value that isn't a report reason. The queue and the case
+// page name a reason with it (#543).
+func (r Reason) LocaleKey() string {
+	return r.info().LocaleKey
 }
 
 // LabelName returns the name of the reason's label.

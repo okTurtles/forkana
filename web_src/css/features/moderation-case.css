@@ -1,0 +1,1639 @@
+/* #543: the case page (custom/templates/moderation/case.tmpl). Values from Figma 1.6 Case
+   8703:31685 and its mobile 8703:32175, 1.6 Actions 8705:29675, 1.6a 8291:35693, 1.6a2
+   8543:113698, 1.6c 8291:37111, 1.6o–p 8705:31127 / 8705:31331, 1.6r 8705:32787, 1.6w
+   8778:131361, 1.6x 8778:132104, 1.6y 8778:132845, 1.9d 8426:50886, Remove · details
+   8625:2106, the whole-article Dialog 8627:3107, Assign to 8958:112807 and the earlier-cases
+   banners 9176:156122 / 9176:156566 (cached copy of 2026-12-15). Colours are the design
+   system's tokens: #e0dcff the brand at 18% on white, #dafbe1 --color-success-bg and its
+   #4ac26b 40% --color-success-border, #fff8c5 --color-warning-bg and its #d4a72c 40%
+   --color-warning-border, #9a6700 --color-attention-fg, #f6f8fa --color-surface-muted. */
+
+/* Case (8703:31723): 24px 32px 40px inside, its parts 20px apart. The sticky bar, on a page
+   one can decide on, pulls itself down over the 40px (.moderation-sticky-bar). */
+.page-content.moderation-case .moderation-main {
+  padding: 24px 32px 40px;
+}
+
+.moderation-case-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.moderation-case-page p {
+  margin: 0;
+}
+
+.moderation-banner-slot:empty {
+  display: none;
+}
+
+.moderation-banner-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Top row (8703:31724): the 16px chevron 4px before "Queue", Inter 400 14/20 in the brand */
+.moderation-case-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-primary);
+}
+
+/* Banner (8703:31730, 8426:50886, 8705:32787): the design system's Banner in a box, a 1px
+   40% border of its colour, 6px corners */
+.moderation-case-banner {
+  border: 1px solid var(--color-success-border);
+  border-radius: 6px;
+}
+
+.moderation-case-banner .forkana-banner-text {
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+
+.moderation-case-banner-warning {
+  border-color: var(--color-warning-border);
+  background: var(--color-warning-bg);
+}
+
+.moderation-case-banner-warning .forkana-banner-icon {
+  color: var(--color-attention-fg);
+}
+
+.moderation-case-banner-closed,
+.moderation-case-banner-info {
+  border-color: color-mix(in srgb, var(--color-primary) 40%, transparent);
+}
+
+.moderation-case-banner-closed {
+  background: var(--moderation-brand-tint);
+}
+
+.moderation-case-banner-info {
+  background: var(--color-banner-bg);
+}
+
+.moderation-case-banner-closed .forkana-banner-icon,
+.moderation-case-banner-info .forkana-banner-icon {
+  color: var(--color-primary);
+}
+
+.moderation-case-banner strong {
+  font-weight: var(--font-weight-semibold);
+}
+
+.moderation-banner-undo {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* a link whose page comes with a later story: drawn as a link, unavailable */
+.moderation-soon-link {
+  color: var(--color-primary);
+  text-decoration: underline;
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* ── Case header (8703:31731): the hero row, then the reason, the status line and the owner,
+   8px apart ─────────────────────────────────────────────────────────────────────────── */
+.moderation-case-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.moderation-case-header > :not(.moderation-case-hero, .moderation-case-controls) {
+  flex-basis: 100%;
+}
+
+/* Hero (8703:31732): the 48px #e0dcff badge with the 16px bubble, 16px before the text:
+   the Inter 400 12/14.52 #59636e kicker with the article in #4f45e5, the Inter 700 20/32
+   title, 2px apart */
+.moderation-case-hero {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.moderation-case-badge {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 24px;
+  background: var(--moderation-brand-tint);
+  color: var(--color-text-primary);
+}
+
+.moderation-case-hero-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.moderation-case-kicker {
+  font-size: 12px;
+  line-height: 14.52px;
+  color: var(--color-muted-text);
+}
+
+.moderation-case-kicker a {
+  color: var(--color-primary);
+}
+
+.moderation-case-page .moderation-case-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 20px;
+  line-height: 32px;
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text-primary);
+}
+
+/* the switcher (8703:31739: ‹ 28px, the 32px button, › 28px, 4px apart), then Actions ▾
+   (8703:31744), 16px apart */
+.moderation-case-controls {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 16px;
+}
+
+.moderation-case-switcher {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* IconButton (Previous / Next case 8703:31740, 28px: 6px inside, #f6f8fa, a 1px #d1d9e0
+   border, 6px corners); "plain" ones (⋯, close) have no fill nor border */
+.moderation-icon-button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--color-border-light);
+  border-radius: 6px;
+  background: var(--color-button-secondary-bg);
+  color: var(--color-text-primary);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--color-text-primary) 4%, transparent);
+  cursor: pointer;
+  list-style: none;
+}
+
+.moderation-icon-button::-webkit-details-marker {
+  display: none;
+}
+
+.moderation-icon-button:hover {
+  background: var(--color-button-secondary-hover-bg);
+  color: var(--color-text-primary);
+}
+
+.moderation-icon-button:focus-visible {
+  outline: 2px solid var(--color-button-focus-ring);
+  outline-offset: -2px;
+}
+
+.moderation-icon-button.disabled,
+.moderation-icon-button:disabled,
+.moderation-icon-button.disabled:hover,
+.moderation-icon-button:disabled:hover {
+  background: var(--color-button-secondary-bg);
+  color: var(--color-button-text-disabled);
+  box-shadow: none;
+  cursor: default;
+}
+
+.moderation-icon-button.plain {
+  width: 32px;
+  height: 32px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+.moderation-icon-button.plain:hover {
+  background: var(--color-nav-hover-bg);
+}
+
+.moderation-case-controls .moderation-menu > summary.forkana-btn.forkana-btn,
+.moderation-part-menu > summary.forkana-btn.forkana-btn {
+  color: var(--color-button-text);
+}
+
+.moderation-case-controls .moderation-menu > summary > .svg.octicon-triangle-down {
+  color: var(--color-muted-text);
+}
+
+/* the menus: Actions 240px (8705:29675), the switcher 400px (8778:131361), Change part 300px
+   (8705:31331; a small secondary button, 8705:31132), a person's the menus' 232px
+   (8778:132104); items with a 20px icon 8px before the label */
+.moderation-actions-menu .moderation-menu-options {
+  width: 240px;
+}
+
+.moderation-switcher-menu .moderation-menu-options {
+  right: auto;
+  left: 0;
+  width: 400px;
+}
+
+.moderation-part-menu .moderation-menu-options {
+  width: 300px;
+}
+
+.moderation-menu-icon {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--color-muted-text);
+}
+
+.moderation-menu-option.active {
+  background: transparent;
+}
+
+.moderation-menu-option:disabled.active {
+  cursor: default;
+}
+
+/* Unassign me, last in Actions ▾ (8705:29678): 10px 8px */
+.moderation-menu-option-last {
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+/* the items whose backend comes later: greyed, "Coming soon" */
+.moderation-menu-option.disabled {
+  color: var(--color-button-text-disabled);
+  cursor: not-allowed;
+}
+
+.moderation-menu-option.disabled:hover {
+  background: transparent;
+  color: var(--color-button-text-disabled);
+}
+
+.moderation-menu-option.disabled .moderation-menu-icon {
+  color: inherit;
+}
+
+.moderation-menu-option.danger:not(.disabled) {
+  color: var(--color-danger-fg);
+}
+
+.moderation-menu-option.danger.disabled {
+  color: color-mix(in srgb, var(--color-danger-fg) 50%, transparent);
+}
+
+.moderation-menu-divider.flush {
+  margin: 0;
+}
+
+/* the person at the top of a ⋯ menu (Person header 8786:40058): 8px inside, 2px apart, the
+   Inter 600 14/20 name, the Inter 400 12/18 #59636e role */
+.moderation-person-header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+}
+
+.moderation-person-name {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.moderation-person-role {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--color-muted-text);
+}
+
+/* a sheet's title, shown on a phone only */
+.moderation-sheet-title {
+  display: none;
+}
+
+/* Reason (8703:31745) and the status line (8703:31748: 8px above, 12px apart: the Label,
+   the 20px avatar 8px before Inter 400 14/20 #59636e, the case's facts) */
+.moderation-case-reason {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.moderation-case-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding-top: 8px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-muted-text);
+}
+
+/* Label (8703:31749): 20px, a 1px #d1d9e0 outline, round, 1px 7px, Inter 600 12/18 */
+.moderation-status-label {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--color-border-light);
+  border-radius: 100px;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+  color: var(--color-text-primary);
+}
+
+/* the statuses' colours are the queue's (moderation.css); the outline follows them. Label
+   Warned (8703:31758, .attention) has the #9a6700 outline and text. */
+.moderation-status-label:is(.status-needs_reply, .status-source_added, .attention) {
+  border-color: var(--color-attention-fg);
+}
+
+.moderation-status-label.attention {
+  color: var(--color-attention-fg);
+}
+
+.moderation-status-label.status-deadline_passed {
+  border-color: var(--color-danger-fg);
+}
+
+.moderation-case-meta {
+  min-width: 0;
+}
+
+/* Owner (8703:31754): #f6f8fa, 6px corners, 10px 12px inside, 8px apart: "Owner" Inter 400
+   12/14.52 #59636e, the 20px avatar, the Inter 600 14/16.94 name, Warned, the Inter 400
+   12/14.52 #59636e record, the ⋯ at the end */
+.moderation-case-owner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--color-surface-muted);
+}
+
+.moderation-case-owner-label,
+.moderation-case-owner-record {
+  font-size: 12px;
+  line-height: 14.52px;
+  color: var(--color-muted-text);
+}
+
+.moderation-case-owner-name {
+  font-size: 14px;
+  line-height: 16.94px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.moderation-case-owner-record {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Article actions (8703:31762): Show current article, right-aligned */
+.moderation-case-article-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* ── Box (Box/Reports 8703:31764, Box/Decision 8703:31919): white, a 70% #d1d9e0 border,
+   12px corners; the header 18px 20px 2px (Inter 600 16/20, the 18px report icon 8px before,
+   an Inter 400 12/14.52 #59636e subtitle), the body 0 20px 8px ───────────────────────── */
+.moderation-box {
+  margin: 0;
+  border: 1px solid var(--moderation-rule);
+  border-radius: 12px;
+  background: var(--color-surface);
+}
+
+.moderation-box-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 18px 20px 2px;
+}
+
+.moderation-box-header h2 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 20px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.moderation-box-subtitle {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 14.52px;
+  color: var(--color-muted-text);
+}
+
+/* Moderator guidelines (8703:31923): Inter 400 12/20, underlined, in the brand */
+.moderation-box-link {
+  margin-left: auto;
+  font-size: 12px;
+  line-height: 20px;
+  text-decoration: underline;
+  color: var(--color-primary);
+}
+
+.moderation-box-body {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 12px 20px 20px;
+}
+
+.moderation-case-note {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--color-muted-text);
+}
+
+.moderation-case-caption {
+  font-size: 12px;
+  line-height: 14.52px;
+  color: var(--color-muted-text);
+}
+
+/* Quote · frozen (8703:31778): #f6f8fa, a 3px #d1d9e0 rule on the left, 6px corners, 12px
+   16px inside, lines 8px apart, Inter 400 13/20 (headings 600); the caption 8px under it */
+.moderation-case-frozen {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.moderation-case-quote {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px 12px 13px;
+  border-left: 3px solid var(--color-border-light);
+  border-radius: 6px;
+  background: var(--color-surface-muted);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.moderation-case-quote.whole {
+  max-height: 480px;
+  overflow-y: auto;
+}
+
+.moderation-case-quote .heading {
+  font-weight: var(--font-weight-semibold);
+}
+
+/* Changes since the report (8703:31784): the Inter 600 12/14.52 #59636e title and Compare full
+   article on one 32px line, 8px above the table */
+.moderation-case-changes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.moderation-case-changes-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 14.52px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-muted-text);
+}
+
+/* Compare table (8703:31790): a 1px #d1d9e0 box, 6px corners; rows under a 1px rule, two
+   columns split by one; the header #f6f8fa (Inter 600 13 title, Inter 400 12/14.52 #59636e
+   description, 10px 12px); each cell's 32px number column (Inter 400 11/13.31 #59636e, 12px
+   0 12px 8px) then the Inter 400 13/20 text (12px 12px 12px 8px). A changed row: the old
+   cell #f6f8fa, the new one's number on #e0dcff and its text in a #e0dcff highlight (3px
+   corners, 2px 4px). */
+.moderation-diff-table {
+  overflow: hidden;
+  border: 1px solid var(--color-border-light);
+  border-radius: 6px;
+}
+
+.moderation-diff-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-bottom: 1px solid var(--color-border-light);
+}
+
+.moderation-diff-row:last-child {
+  border-bottom: 0;
+}
+
+.moderation-diff-cell {
+  display: flex;
+  min-width: 0;
+}
+
+.moderation-diff-cell:first-child {
+  border-right: 1px solid var(--color-border-light);
+}
+
+.moderation-diff-head .moderation-diff-cell {
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  background: var(--color-surface-muted);
+}
+
+.moderation-diff-head-title {
+  font-size: 13px;
+  line-height: 15.73px;
+  color: var(--color-muted-text);
+}
+
+.moderation-diff-head-title strong {
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.moderation-diff-head-desc {
+  font-size: 12px;
+  line-height: 14.52px;
+  color: var(--color-muted-text);
+}
+
+.moderation-diff-number {
+  flex-shrink: 0;
+  width: 32px;
+  padding: 12px 0 12px 8px;
+  font-size: 11px;
+  line-height: 13.31px;
+  color: var(--color-muted-text);
+}
+
+.moderation-diff-text {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 12px 12px 8px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.moderation-diff-line.heading,
+.moderation-diff-text.heading {
+  font-weight: var(--font-weight-semibold);
+}
+
+.moderation-diff-cell.old.changed {
+  background: var(--color-surface-muted);
+}
+
+.moderation-diff-cell.now.changed:not(.empty) .moderation-diff-number {
+  background: var(--moderation-brand-tint);
+}
+
+.moderation-diff-mark {
+  display: block;
+  padding: 2px 4px;
+  border-radius: 3px;
+  background: var(--moderation-brand-tint);
+}
+
+.moderation-diff-gap {
+  padding: 2px 12px;
+  border-bottom: 1px solid var(--color-border-light);
+  background: var(--color-surface-muted);
+  font-size: 12px;
+  line-height: 16px;
+  text-align: center;
+  color: var(--color-muted-text);
+}
+
+/* band (8543:113736): #f6f8fa, 8px 12px, Inter 600 12/14.52 in the brand */
+.moderation-diff-band {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--color-border-light);
+  background: var(--color-surface-muted);
+  font-size: 12px;
+  line-height: 14.52px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-primary);
+}
+
+.moderation-diff-current .moderation-diff-number {
+  box-shadow: inset 3px 0 0 var(--color-primary);
+}
+
+/* − / + list (8703:32236): rows of a 36px number column (8px 6px, right-aligned), an 18px mark
+   column, the Inter 400 13/20 text (8px 12px 8px 0); removed rows #f6f8fa, added #e0dcff */
+.moderation-diff-unified {
+  overflow: hidden;
+  border: 1px solid var(--color-border-light);
+  border-radius: 6px;
+}
+
+.moderation-diff-urow {
+  display: flex;
+}
+
+.moderation-diff-urow .moderation-diff-number {
+  width: 36px;
+  padding: 8px 6px;
+  text-align: right;
+}
+
+.moderation-diff-sign {
+  flex-shrink: 0;
+  width: 18px;
+  padding-top: 8px;
+  font-size: 13px;
+  line-height: 15.73px;
+  color: var(--color-muted-text);
+}
+
+.moderation-diff-urow .moderation-diff-text {
+  padding: 8px 12px 8px 0;
+}
+
+.moderation-diff-urow.removed {
+  background: var(--color-surface-muted);
+}
+
+.moderation-diff-urow.added {
+  background: var(--moderation-brand-tint);
+}
+
+/* Reported by (8703:31880; open, 8291:37111): the 16px chevron 8px before the Inter 600
+   13/15.73 count, the avatars overlapping by 6px, "Show who and why" Inter 400 12/14.52 in
+   the brand; each report 8px 0 12px, 24px in: the 20px avatar, the Inter 500 14/16.94 name,
+   the time Inter 400 12/14.52 #59636e and the 28px ⋯ at the end, then the explanation in
+   quotes, Inter 400 13/20 #59636e, 28px in */
+.moderation-disclosure {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+
+.moderation-disclosure.static {
+  cursor: default;
+}
+
+.moderation-disclosure > .svg {
+  flex-shrink: 0;
+  transition: transform 0.15s;
+}
+
+.moderation-disclosure[aria-expanded="true"] > .svg {
+  transform: rotate(90deg);
+}
+
+.moderation-disclosure-label {
+  font-size: 13px;
+  line-height: 15.73px;
+  font-weight: var(--font-weight-semibold);
+}
+
+.moderation-avatar-stack {
+  display: flex;
+}
+
+.moderation-avatar-stack img + img {
+  margin-left: -6px;
+}
+
+.moderation-disclosure-toggle {
+  font-size: 12px;
+  line-height: 14.52px;
+  color: var(--color-primary);
+}
+
+.moderation-disclosure:hover .moderation-disclosure-toggle {
+  text-decoration: underline;
+}
+
+.moderation-case-reporters {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.moderation-case-reports-list {
+  margin: 0;
+  padding: 0 0 0 24px;
+  list-style: none;
+}
+
+.moderation-case-report {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 0 12px;
+}
+
+.moderation-case-report-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.moderation-case-report-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  line-height: 16.94px;
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-primary);
+}
+
+.moderation-case-report-time {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 14.52px;
+  color: var(--color-muted-text);
+}
+
+.moderation-case-report-line .moderation-icon-button.plain {
+  width: 28px;
+  height: 28px;
+}
+
+.moderation-case-report-explanation {
+  padding-left: 28px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--color-muted-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ── Your decision (8703:31924): the options 16px apart, 16px 20px 20px inside ─────────── */
+.moderation-decision .moderation-box-body {
+  gap: 16px;
+  padding: 16px 20px 20px;
+}
+
+.moderation-options {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* Radio (8703:31925): a 70% #d1d9e0 border, 10px corners, 12px inside; the 16px radio 8px
+   before the Inter 600 14/20 label and the Inter 400 12/18 #59636e caption, 4px apart.
+   Chosen (8625:2106): a 2px brand border. */
+.moderation-option {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--moderation-rule);
+  border-radius: 10px;
+}
+
+.moderation-option.selected {
+  padding: 11px;
+  border: 2px solid var(--color-primary);
+}
+
+.moderation-option-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.moderation-option-label > input:is([type="radio"], [type="checkbox"]) {
+  flex-shrink: 0;
+  margin: 2px 0 0;
+}
+
+.moderation-option-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.moderation-option-title {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.moderation-option-desc {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--color-muted-text);
+}
+
+/* Remove · details (8625:2143): 4px 0 0 24px, 12px apart: Inter 600 12/14.52 titles, the
+   sub-options 8px apart, a 70% rule */
+.moderation-option-details {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 4px 0 0 24px;
+}
+
+.moderation-option-details[hidden] {
+  display: none;
+}
+
+.moderation-details-title {
+  font-size: 12px;
+  line-height: 14.52px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.moderation-sub-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.moderation-details-divider {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--moderation-rule);
+}
+
+.moderation-action-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+.moderation-action-header .moderation-option-desc {
+  line-height: 14.52px;
+}
+
+/* Note to JaneZ (8625:1818: Inter 600 14/20) and its Textarea (8625:1820: 88px, a 1px #d1d9e0
+   border, 6px corners, 5px 8px inside, Inter 400 14/20); the date input in the same box */
+.moderation-field {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.moderation-field[hidden] {
+  display: none;
+}
+
+.moderation-field-label {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.moderation-input.moderation-input {
+  padding: 5px 8px;
+  border: 1px solid var(--color-border-light);
+  border-radius: 6px;
+  background: var(--color-surface);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-text-primary) 4%, transparent);
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-text-primary);
+}
+
+.moderation-input:focus {
+  outline: 2px solid var(--color-button-focus-ring);
+  outline-offset: -2px;
+}
+
+.moderation-textarea {
+  width: 100%;
+  min-height: 88px;
+  resize: vertical;
+}
+
+.moderation-date {
+  height: 32px;
+}
+
+.moderation-form-error {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--color-danger-fg);
+}
+
+/* Sticky action bar (8703:31965): 64px, white, a 70% rule above, 0 -4 12 #1f2429 8%, Apply
+   decision at the end, 32px from the edge. Unavailable: #dad5ff, a white 80% label. */
+.moderation-sticky-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: 64px;
+  /* it ends the page flush with the window: it pulls itself over the page's 40px bottom
+     padding (on a phone, the :has() rule drops that padding instead) */
+  margin: 0 -32px -40px;
+  padding: 0 32px;
+  border-top: 1px solid var(--moderation-rule);
+  background: var(--color-surface);
+  /* #1f2429 8% (8703:31965): --color-shadow, dark in the dark theme too, at about that */
+  box-shadow: 0 -4px 12px color-mix(in srgb, var(--color-shadow) 53%, transparent);
+}
+
+/* ── Not in Figma yet (#543, Pierre's decision): built from the page's own parts ──────── */
+
+/* Forkana's suggestion under Warn, after its description */
+.moderation-suggestion {
+  color: var(--color-primary);
+}
+
+/* a report's verdict: the status Label, green when upheld, muted when dismissed or closed */
+.moderation-verdict.verdict-upheld {
+  border-color: var(--color-green-dark-1);
+  color: var(--color-green-dark-1);
+}
+
+.moderation-verdict.verdict-dismissed,
+.moderation-verdict.verdict-closed {
+  color: var(--color-muted-text);
+}
+
+/* Request sources' passages: the quote (Inter 400 13/20, as the frozen copy), then its section
+   and report count as a caption */
+.moderation-passages .moderation-passage-quote {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+/* the latest decision: a box like Reported section's, the decision line in Inter 400 14/20,
+   each note under its Inter 600 12 title */
+.moderation-latest-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-muted-text);
+}
+
+.moderation-latest-line strong {
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.moderation-latest-note {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.moderation-latest-note p {
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--color-text-primary);
+}
+
+/* Reopen case: the whole-article confirmation's dialog, with a form */
+.moderation-reopen-form {
+  display: contents;
+}
+
+.moderation-reopen-dialog .moderation-confirm-body {
+  gap: 8px;
+}
+
+.moderation-case-cannot-decide {
+  padding: 12px 16px;
+  border: 1px solid var(--moderation-rule);
+  border-radius: 12px;
+}
+
+/* ── Dialogs: Current article (8291:35693, 960px) and Compare full article (8543:113698,
+   1200px): 12px corners, 0 40 80 #25292e 24% and a 1px #d1d9e0 50% ring, over the #c8d1da
+   40% overlay; the header #f6f8fa under a 70% rule, 12px 12px 12px 16px, the Inter 600 14/20
+   title and Inter 400 12/16 #59636e description 2px apart ──────────────────────────────── */
+.moderation-dialog {
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 64px);
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  box-shadow: 0 40px 80px var(--color-dialog-shadow), 0 0 0 1px color-mix(in srgb, var(--color-border-light) 50%, transparent);
+}
+
+.moderation-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.moderation-dialog::backdrop {
+  background: var(--color-dialog-backdrop);
+}
+
+.moderation-article-dialog {
+  width: 960px;
+}
+
+.moderation-compare-dialog {
+  width: 1200px;
+}
+
+.moderation-dialog-header {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 12px 12px 16px;
+  border-bottom: 1px solid var(--moderation-rule);
+  background: var(--color-surface-muted);
+}
+
+.moderation-dialog-heading {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.moderation-dialog-heading h2 {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: var(--font-weight-semibold);
+}
+
+.moderation-dialog-heading p {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted-text);
+}
+
+.moderation-dialog-body {
+  overflow-y: auto;
+}
+
+/* the reader (8291:35701): 24px 40px 32px, centred, 800px */
+.moderation-article-dialog .moderation-dialog-body {
+  padding: 24px 40px 32px;
+}
+
+.moderation-article-reader {
+  max-width: 800px;
+  margin: 0 auto;
+}
+
+/* This case · section (8291:35715): a 3px brand rule on the left, 16px in, the Inter 600 12/18
+   "This case · No source" label in the brand */
+.moderation-article-case {
+  margin: 8px 0 16px;
+  padding-left: 13px;
+  border-left: 3px solid var(--color-primary);
+}
+
+.moderation-article-reader .moderation-article-case-label {
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-primary);
+}
+
+/* Compare (8543:113709): 16px 20px inside, the summary 16px above the table */
+.moderation-compare-dialog .moderation-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px 20px;
+}
+
+.moderation-compare-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 15.73px;
+  color: var(--color-muted-text);
+}
+
+/* Change navigation (8543:113704): ‹ "Change 1 of 3" › 4px apart */
+.moderation-change-nav {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+}
+
+.moderation-change-nav[hidden] {
+  display: none;
+}
+
+.moderation-change-count {
+  cursor: default;
+}
+
+/* Remove the whole article? (8627:3107): 480px; the header 14px 16px under a rule (Inter 600
+   16/19.36, Inter 400 12/14.52 #59636e, 4px apart), the body 16px, Inter 400 14/16.94
+   paragraphs 10px apart, the footer 12px 16px over a rule: Cancel, then the #a40e26
+   danger button (a 15% border, white label) */
+.moderation-confirm-dialog {
+  width: 480px;
+}
+
+.moderation-confirm-header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--color-border-light);
+}
+
+.moderation-confirm-header h2 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 19.36px;
+  font-weight: var(--font-weight-semibold);
+}
+
+.moderation-confirm-header p {
+  font-size: 12px;
+  line-height: 14.52px;
+  color: var(--color-muted-text);
+}
+
+.moderation-confirm-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  font-size: 14px;
+  line-height: 16.94px;
+}
+
+.moderation-confirm-body p[hidden] {
+  display: none;
+}
+
+.moderation-confirm-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--color-border-light);
+}
+
+.forkana-btn.moderation-danger-button {
+  border-color: color-mix(in srgb, var(--color-text-primary) 15%, transparent);
+  background: var(--color-danger-emphasis-bg);
+  color: var(--color-white);
+  /* #1f2328 8% and 6% (8627:3140), from --color-shadow as the sticky bar's */
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--color-shadow) 53%, transparent), 0 1px 0 color-mix(in srgb, var(--color-shadow) 40%, transparent);
+}
+
+.forkana-btn.moderation-danger-button:hover {
+  background: color-mix(in srgb, var(--color-danger-emphasis-bg) 88%, var(--color-black));
+  color: var(--color-white);
+}
+
+/* ── Assign to (8958:112807): 360px, 8px 0 inside, 12px corners and the overlay shadows; the
+   Inter 600 12/16 #59636e title (4px 16px 8px), the 32px filter (4px 16px 8px), the group
+   (4px 16px, Inter 400 12/16 #59636e), rows 6px 16px of the 16px check, the 20px avatar and
+   the name (Inter 600 14/20, the login Inter 400 #59636e), 8px apart; a rule 6px above and
+   below Unassigned, whose avatar is a dashed #59636e circle ──────────────────────────── */
+.moderation-assign-picker {
+  position: fixed;
+  inset: auto;
+  z-index: 30;
+  width: 360px;
+  max-height: min(480px, calc(100vh - 16px));
+  margin: 0;
+  padding: 8px 0;
+  overflow-y: auto;
+  border: 0;
+  border-radius: 12px;
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  box-shadow: var(--color-overlay-shadow);
+}
+
+.moderation-assign-picker::backdrop {
+  background: var(--color-dialog-backdrop);
+}
+
+.moderation-assign-header {
+  display: flex;
+  align-items: center;
+  padding: 4px 16px 8px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-muted-text);
+}
+
+.moderation-assign-header > span {
+  flex: 1;
+}
+
+.moderation-assign-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  margin: 4px 16px 8px;
+  padding: 0 8px;
+  border: 1px solid var(--color-border-light);
+  border-radius: 6px;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-text-primary) 4%, transparent);
+  color: var(--color-muted-text);
+}
+
+.moderation-assign-search:focus-within {
+  outline: 2px solid var(--color-button-focus-ring);
+  outline-offset: -2px;
+}
+
+.moderation-assign-filter.moderation-assign-filter {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-text-primary);
+}
+
+.moderation-assign-group {
+  display: block;
+  padding: 4px 16px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted-text);
+}
+
+.moderation-assign-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 16px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: left;
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+
+.moderation-assign-option:hover:not(:disabled),
+.moderation-assign-option:focus-visible {
+  background: var(--color-nav-hover-bg);
+}
+
+.moderation-assign-option:focus-visible {
+  outline: 2px solid var(--color-button-focus-ring);
+  outline-offset: -2px;
+}
+
+.moderation-assign-option:disabled {
+  color: var(--color-button-text-disabled);
+  cursor: not-allowed;
+}
+
+.moderation-assign-check {
+  display: flex;
+  flex-shrink: 0;
+  width: 16px;
+  visibility: hidden;
+}
+
+.moderation-assign-option[aria-current="true"] .moderation-assign-check {
+  visibility: visible;
+}
+
+.moderation-assign-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--font-weight-semibold);
+}
+
+.moderation-assign-name strong {
+  font-weight: var(--font-weight-semibold);
+}
+
+.moderation-assign-login {
+  font-weight: var(--font-weight-normal);
+  color: var(--color-muted-text);
+}
+
+.moderation-assign-empty {
+  margin: 0;
+  padding: 6px 16px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted-text);
+}
+
+/* ── Between a phone and a wide screen: the header's controls go under the hero ───────── */
+@media (max-width: 1099.98px) {
+  .moderation-case-controls {
+    flex-basis: 100%;
+  }
+}
+
+/* ── On a phone (1.6 mobile 8703:32175): one column 16px from the edges, 16px apart; the
+   40px badge, the switcher and Actions ▾ each on their own full-width line, the facts on
+   one Inter 400 12/16 line, the owner's record under her name, the − / + list instead of
+   the table, the decision without its box, menus and dialogs as bottom sheets ──────────── */
+@media (max-width: 767.98px) {
+  .page-content.moderation-case .moderation-main {
+    padding: 16px;
+  }
+
+  .page-content.moderation-case .moderation-main:has(.moderation-case-page.has-decision) {
+    padding-bottom: 0;
+  }
+
+  .moderation-case-page {
+    gap: 16px;
+  }
+
+  .moderation-case-header {
+    gap: 16px;
+  }
+
+  .moderation-case-hero {
+    flex-basis: 100%;
+    order: 0;
+    gap: 12px;
+  }
+
+  .moderation-case-badge {
+    width: 40px;
+    height: 40px;
+    border-radius: 20px;
+  }
+
+  .moderation-case-badge > .svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .moderation-case-kicker {
+    line-height: 16px;
+  }
+
+  .moderation-case-reason {
+    order: 1;
+  }
+
+  .moderation-case-controls {
+    order: 2;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 16px;
+  }
+
+  .moderation-case-status {
+    order: 3;
+    align-items: flex-start;
+    gap: 8px;
+    padding-top: 0;
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .moderation-case-header > .moderation-case-owner,
+  .moderation-case-header > .moderation-case-banner {
+    order: 4;
+  }
+
+  .moderation-case-switcher > .moderation-menu {
+    flex: 1;
+  }
+
+  .moderation-case-switcher > .moderation-menu > summary {
+    width: 100%;
+  }
+
+  /* Actions (8703:32200): a full-width small button */
+  .moderation-actions-menu > summary.forkana-btn {
+    --btn-height: 26px;
+    --btn-pad-x: 7px;
+    --btn-font: 12px;
+    --btn-line: 18px;
+    --btn-gap: 4px;
+    width: 100%;
+  }
+
+  .moderation-case-status .moderation-assignee {
+    display: none;
+  }
+
+  /* Owner (8703:32204): two lines, 4px apart */
+  .moderation-case-owner {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .moderation-case-owner-record {
+    order: 10;
+    flex-basis: 100%;
+  }
+
+  .moderation-person-menu {
+    margin-left: auto;
+  }
+
+  .moderation-case-article-actions .forkana-btn {
+    width: 100%;
+  }
+
+  .moderation-box-header {
+    flex-wrap: wrap;
+    padding: 18px 12px 2px;
+  }
+
+  /* the subtitle keeps a readable width; Change part wraps under it when there's no room */
+  .moderation-box-subtitle {
+    flex: 1 1 140px;
+  }
+
+  .moderation-part-menu {
+    margin-left: auto;
+  }
+
+  .moderation-box-body {
+    padding: 12px 12px 8px;
+  }
+
+  .moderation-case-changes-title .forkana-btn {
+    display: none;
+  }
+
+  /* the decision without its box (8703:32310): its title, then the options */
+  .moderation-decision.moderation-box {
+    border: 0;
+    border-radius: 0;
+  }
+
+  .moderation-decision .moderation-box-header,
+  .moderation-decision .moderation-box-body {
+    padding-right: 0;
+    padding-left: 0;
+  }
+
+  .moderation-decision .moderation-box-header {
+    padding-top: 0;
+  }
+
+  .moderation-sticky-bar {
+    margin: 0 -16px;
+    padding: 0 16px;
+  }
+
+  .moderation-sticky-bar .forkana-btn {
+    width: 100%;
+  }
+
+  /* menus as bottom sheets: the window's width, 16px top corners */
+  .moderation-case-page .moderation-menu[open] > .moderation-menu-options {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 1000;
+    width: 100%;
+    max-height: 70vh;
+    overflow-y: auto;
+    padding: 12px 16px calc(24px + env(safe-area-inset-bottom));
+    border-radius: 16px 16px 0 0;
+  }
+
+  .moderation-case-page .moderation-menu[open]::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 999;
+    background: var(--color-dialog-backdrop);
+  }
+
+  .moderation-sheet-title {
+    display: block;
+    padding: 0 0 12px;
+    font-size: 16px;
+    line-height: 19.36px;
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-text-primary);
+  }
+
+  .moderation-dialog {
+    width: 100%;
+    max-width: 100%;
+    height: 100%;
+    max-height: 100%;
+    margin: 0;
+    border-radius: 0;
+  }
+
+  .moderation-confirm-dialog {
+    inset: auto 0 0;
+    height: auto;
+    border-radius: 16px 16px 0 0;
+  }
+
+  .moderation-confirm-dialog .moderation-confirm-footer {
+    padding-bottom: calc(12px + env(safe-area-inset-bottom));
+  }
+
+  .moderation-dialog-header {
+    flex-wrap: wrap;
+  }
+
+  .moderation-article-dialog .moderation-dialog-body,
+  .moderation-compare-dialog .moderation-dialog-body {
+    padding: 16px;
+  }
+
+  .moderation-assign-picker:modal {
+    inset: auto 0 0;
+    width: 100%;
+    max-width: none;
+    max-height: 80vh;
+    padding: 12px 0 calc(24px + env(safe-area-inset-bottom));
+    border-radius: 16px 16px 0 0;
+  }
+
+  .moderation-assign-header {
+    font-size: 16px;
+    line-height: 19.36px;
+    color: var(--color-text-primary);
+  }
+}
