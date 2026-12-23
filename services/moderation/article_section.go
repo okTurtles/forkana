@@ -4,6 +4,7 @@
 package moderation
 
 import (
+	"context"
 	"regexp"
 	"sort"
 	"strings"
@@ -40,13 +41,11 @@ type articleLines struct {
 	lineStart []int
 }
 
-// newArticleLines splits a README, normalised as the report offsets are, and keeps its blocks.
-// With no blocks it can only give the whole article, with no headings to mark, so the front
-// matter isn't looked for.
-func newArticleLines(raw []byte, blocks []markdown.SourceBlock) *articleLines {
+// newArticleLines splits a README, normalised as the report offsets are, and parses its blocks.
+func newArticleLines(ctx context.Context, raw []byte) *articleLines {
 	full := util.NormalizeEOL(raw)
 	text := strings.TrimSuffix(string(full), "\n")
-	a := &articleLines{blocks: blocks, bodyStart: 1}
+	a := &articleLines{blocks: markdown.SourceBlocks(ctx, raw), bodyStart: 1}
 	if len(full) > 0 {
 		a.lines = strings.Split(text, "\n")
 	}
@@ -55,9 +54,6 @@ func newArticleLines(raw []byte, blocks []markdown.SourceBlock) *articleLines {
 	for i, l := range a.lines {
 		a.lineStart[i] = offset
 		offset += len(l) + 1
-	}
-	if blocks == nil {
-		return a
 	}
 	// a front matter that doesn't parse is left in the body, as the renderer leaves it
 	if body, err := markdown.ExtractMetadataBytes(full, &markdown.RenderConfig{}); err == nil {

@@ -14,7 +14,6 @@ import (
 	user_model "code.gitea.io/gitea/models/user"
 	"code.gitea.io/gitea/modules/git"
 	"code.gitea.io/gitea/modules/gitrepo"
-	"code.gitea.io/gitea/modules/markup/markdown"
 	"code.gitea.io/gitea/modules/util"
 )
 
@@ -174,9 +173,9 @@ func CompareCaseArticle(ctx context.Context, c *moderation_model.Case) (*CaseCom
 	}
 	// parsed only for the headings: the whole README is every line
 	marked := func(raw []byte) []CaseLine {
-		a := newArticleLines(raw, markdown.SourceBlocks(ctx, raw))
-		lines, _ := a.part(moderation_model.SectionWholeArticle)
-		return a.markHeadings(lines)
+		readme := newArticleLines(ctx, raw)
+		lines, _ := readme.part(moderation_model.SectionWholeArticle)
+		return readme.markHeadings(lines)
 	}
 	if hunks := lineDiff(marked(before), marked(after), diffContext); hunks != nil {
 		out.Hunks = hunks

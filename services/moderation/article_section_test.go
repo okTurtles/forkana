@@ -19,7 +19,7 @@ const sectionArticle = "---\ntitle: Moon\n---\nIntro line.\n\n## Early life\n\nB
 
 func partOf(t *testing.T, raw, section string) ([]CaseLine, bool) {
 	t.Helper()
-	a := newArticleLines([]byte(raw), markdown.SourceBlocks(t.Context(), []byte(raw)))
+	a := newArticleLines(t.Context(), []byte(raw))
 	return a.part(section)
 }
 
@@ -37,7 +37,7 @@ func texts(lines []CaseLine) []string {
 // an ATX heading isn't.
 func TestMarkHeadings(t *testing.T) {
 	raw := "## Career\n\n#1 single in 1969\n\n#hashtag\n\n```\n# comment\n```\n\n### C# and more ##\n\nLater\nlife\n=====\n\n## Rule\n---\n"
-	a := newArticleLines([]byte(raw), markdown.SourceBlocks(t.Context(), []byte(raw)))
+	a := newArticleLines(t.Context(), []byte(raw))
 	lines, ok := a.part(moderation_model.SectionWholeArticle)
 	require.True(t, ok)
 	var headings, rest []string
@@ -124,7 +124,7 @@ func numbered(first int, lines ...string) []CaseLine {
 
 func TestArticleWithout(t *testing.T) {
 	without := func(text string, first, last int) string {
-		return newArticleLines([]byte(text), nil).without(first, last)
+		return newArticleLines(t.Context(), []byte(text)).without(first, last)
 	}
 	assert.Equal(t, "A\n\nC\n", without("A\n\n## B\nb\n\nC\n", 3, 4), "two blank lines become one")
 	assert.Equal(t, "Text\n\nNext\n----\n", without("Text\n## B\nb\nNext\n----\n", 2, 3), "joined lines are kept apart")
@@ -171,7 +171,7 @@ func TestLineDiff(t *testing.T) {
 // never hidden behind a heading's text.
 func TestLineDiffHeadings(t *testing.T) {
 	marked := func(raw string) []CaseLine {
-		a := newArticleLines([]byte(raw), markdown.SourceBlocks(t.Context(), []byte(raw)))
+		a := newArticleLines(t.Context(), []byte(raw))
 		lines, _ := a.part(moderation_model.SectionWholeArticle)
 		return a.markHeadings(lines)
 	}
