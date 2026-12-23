@@ -167,8 +167,8 @@ func TestLineDiff(t *testing.T) {
 	})
 }
 
-// TestLineDiffHeadings: the diff's lines carry the parser's headings (#574), and a change is
-// never hidden behind a heading's text.
+// TestLineDiffHeadings: the diff's lines carry the parser's headings (#574), and a heading's
+// text never hides a change of its link or formatting. A change of only its level is not shown.
 func TestLineDiffHeadings(t *testing.T) {
 	marked := func(raw string) []CaseLine {
 		a := newArticleLines(t.Context(), []byte(raw))
@@ -205,6 +205,7 @@ func TestLineDiffHeadings(t *testing.T) {
 		{"UnchangedWithLink", "## [Moon](/m)\nOld.\n", "## [Moon](/m)\nNew.\n", []string{" ## [Moon](/m) => Moon", "-Old.", "+New."}},
 		{"UnchangedAutoLink", "## See <https://example.com>\nOld.\n", "## See <https://example.com>\nNew.\n", []string{" ## See <https://example.com> => See https://example.com", "-Old.", "+New."}},
 		{"Changed", "## C\n", "### C# ##\n", []string{"-## C => C", "+### C# ## => C#"}},
+		{"LevelChanged", "## Career\n", "### Career\n", []string{"-## Career => Career", "+### Career => Career"}},
 		{"CodeComment", "```\n# old\n```\n", "```\n# new\n```\n", []string{" ```", "-# old", "+# new", " ```"}},
 		{"Removed", "Intro.\n\n## Career\n\nWorked.\n", "Intro.\n", []string{" Intro.", "-", "-## Career => Career", "-", "-Worked."}},
 		{"LinkAdded", "## Moon\n", "## [Moon](https://example.com)\n", []string{"-## Moon => Moon", "+## [Moon](https://example.com) => source"}},

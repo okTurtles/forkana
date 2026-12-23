@@ -213,10 +213,12 @@ type DiffLine struct {
 	Heading bool `json:"heading,omitempty"`
 	// HeadingText is the text to show for a heading. It is empty when the page must show Text
 	// instead: the heading's text would hide part of a change (a link's address, formatting).
+	// A change of only a heading's marks (its level) isn't covered: both sides show the same text.
 	HeadingText string `json:"heading_text,omitempty"`
 	// InHeading is set on a heading's other lines (as CaseLine.InHeading) that the page leaves
 	// out, because the HeadingText above them has their text. It is never set on a changed line
-	// unless its heading line changed with it, so a change always shows.
+	// unless its heading line changed with it, so it is never
+	// left out on its own.
 	InHeading bool `json:"in_heading,omitempty"`
 }
 
