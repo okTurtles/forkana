@@ -23,3 +23,18 @@ window.config = {
   mermaidMaxSourceCharacters: 5000,
   i18n: {},
 };
+
+// In browsers, nodeName is a getter of Node.prototype that works for every node. DOMPurify reads it
+// from there, so that page content can't override it. happy-dom's always returns '' there (its
+// subclasses override it), and DOMPurify then removes allowed elements: use the subclass's getter.
+Object.defineProperty(Node.prototype, 'nodeName', {
+  configurable: true,
+  enumerable: true,
+  get(this: Node): string {
+    for (let proto = Object.getPrototypeOf(this); proto && proto !== Node.prototype; proto = Object.getPrototypeOf(proto)) {
+      const getter = Object.getOwnPropertyDescriptor(proto, 'nodeName')?.get;
+      if (getter) return getter.call(this);
+    }
+    return '';
+  },
+});

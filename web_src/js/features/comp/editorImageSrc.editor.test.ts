@@ -1,8 +1,7 @@
 // Relative images in the REAL Toast UI Editor built like the article editor (issue #167): the
 // Visual editor shows them from the repository, and the markdown keeps the path as written.
 
-// @ts-expect-error - @toast-ui/editor has type definition issues with package.json exports
-import Editor from '@toast-ui/editor';
+import Editor from './toastEditorTestUtils.ts';
 import {installLosslessMarkdownTracker} from './losslessMarkdown.ts';
 import {createBase64WidgetRule, installBase64WidgetPatch} from './base64ImageWidget.ts';
 import {articleEditorMarkdownOptions} from './toastEditorOptions.ts';

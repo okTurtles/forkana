@@ -1,8 +1,7 @@
 // The link and cite tools (issue #399) against the REAL Toast UI Editor, installed the way
 // toast-editor.ts installs them: the internal link view before the lossless tracker.
 
-// @ts-expect-error - @toast-ui/editor has type definition issues with package.json exports
-import Editor from '@toast-ui/editor';
+import Editor from '../comp/toastEditorTestUtils.ts';
 import {readFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';

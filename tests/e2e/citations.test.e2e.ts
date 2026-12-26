@@ -333,6 +333,9 @@ test.describe('Citations and internal links', () => {
     await dialog.locator('[data-action="insert"]').click();
     await expect.poll(() => markdownOf(page)).toContain('[^1]: ["Luna 2 (E-1A No. 1)"](https://nssdc.gsfc.nasa.gov/luna2). *NASA–NSSDC*. Retrieved 6 February 2008.');
 
+    // A second click on the same spot within 500 ms is a double click to ProseMirror, which selects
+    // the word instead of placing the caret: click elsewhere in between.
+    await page.locator('.toastui-editor-md-container .ProseMirror').getByText('Luna 2 came first.').click({position: {x: 2, y: 8}});
     await clickInsideMarker(page, '[^1]');
     await dialog.locator('[data-action="remove"]').click();
     await expect.poll(() => markdownOf(page)).toBe('Luna 2 came first.\n');

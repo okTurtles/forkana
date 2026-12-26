@@ -7,8 +7,7 @@
 // view, which is what a real keystroke ends up doing — it goes through the same change
 // events and the same serializer as a user typing.
 
-// @ts-expect-error - @toast-ui/editor has type definition issues with package.json exports
-import Editor from '@toast-ui/editor';
+import Editor from './toastEditorTestUtils.ts';
 import {installLosslessMarkdownTracker} from './losslessMarkdown.ts';
 import {defaultToolbarItems} from './toastEditorToolbar.ts';
 import {articleEditorMarkdownOptions} from './toastEditorOptions.ts';
@@ -192,7 +191,7 @@ describe('documents nobody edited in Visual mode', () => {
     ].join('\n');
     const {editor, textarea} = createEditor(article);
     // A user reading the article leaves the caret at the end of the document.
-    (editor as any).wwEditor.moveCursorToEnd(true);
+    editor.wwEditor.moveCursorToEnd(true);
     await flush();
     editor.changeMode('markdown');
     await flush();
@@ -223,7 +222,7 @@ describe('documents nobody edited in Visual mode', () => {
       '',
     ].join('\n');
     const {editor} = createEditor(article);
-    (editor as any).wwEditor.moveCursorToEnd(true);
+    editor.wwEditor.moveCursorToEnd(true);
     await flush();
     editor.changeMode('markdown');
     await flush();
@@ -232,7 +231,7 @@ describe('documents nobody edited in Visual mode', () => {
     // it bypasses the tracker's setMarkdown override (the already-clamped programmatic path)
     // and — unlike mdEditor.setMarkdown, which refreshes the stored position itself — leaves
     // the convertor's stored mode-switch position stale, like a select-all + delete.
-    const view = (editor as any).mdEditor.view;
+    const view = editor.mdEditor.view;
     view.dispatch(view.state.tr.delete(1, view.state.doc.content.size - 1));
     await flush();
     expect(() => editor.changeMode('wysiwyg')).not.toThrow();

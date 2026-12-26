@@ -1,8 +1,7 @@
 // Pasting into the REAL Toast UI Editor (issue #373): a code block copied as HTML keeps its
 // language. The transform itself is tested in pastedCodeLanguage.test.ts.
 
-// @ts-expect-error - @toast-ui/editor has type definition issues with package.json exports
-import Editor from '@toast-ui/editor';
+import Editor from './toastEditorTestUtils.ts';
 import {pastedCodeLanguagePlugin} from './pastedCodeLanguage.ts';
 
 // `>` escaped, as a clipboard holds it: happy-dom's parser garbles a raw `-->` in text.

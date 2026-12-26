@@ -1,0 +1,23 @@
+diff --git a/dist/esm/index.js b/dist/esm/index.js
+index 4cf0107ae92bd1d3ea6808a02f9f1221b89a823c..0791169e596b92145f5afcab08cb43aa863a1815 100644
+--- a/dist/esm/index.js
++++ b/dist/esm/index.js
+@@ -13,6 +13,7 @@ import { keymap } from 'prosemirror-keymap';
+ import { deleteSelection, selectAll, baseKeymap, chainCommands, joinForward, newlineInCode, setBlockType, wrapIn, toggleMark as toggleMark$1, exitCode } from 'prosemirror-commands';
+ import { InputRule, inputRules, undoInputRule } from 'prosemirror-inputrules';
+ import { undo, redo, history, undoDepth } from 'prosemirror-history';
++import createDOMPurifyFromPackage from 'dompurify';
+ 
+ /*! *****************************************************************************
+ Copyright (c) Microsoft Corporation.
+@@ -15105,7 +15106,9 @@ function createDOMPurify() {
+   return DOMPurify;
+ }
+ 
+-var purify = createDOMPurify();
++// Forkana: use the dompurify package, not the outdated 2.3.3 copy bundled above. An own instance,
++// so that hooks others add to the shared one (mermaid does) don't apply here.
++var purify = createDOMPurifyFromPackage(window);
+ 
+ var CAN_BE_WHITE_TAG_LIST = ['iframe', 'embed'];
+ var whiteTagList = [];
