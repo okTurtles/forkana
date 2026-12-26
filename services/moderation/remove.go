@@ -15,7 +15,6 @@ import (
 	"code.gitea.io/gitea/modules/git"
 	"code.gitea.io/gitea/modules/gitrepo"
 	"code.gitea.io/gitea/modules/log"
-	"code.gitea.io/gitea/modules/markup/markdown"
 	repo_module "code.gitea.io/gitea/modules/repository"
 	"code.gitea.io/gitea/modules/setting"
 	pull_service "code.gitea.io/gitea/services/pull"
@@ -80,7 +79,7 @@ func removeSection(ctx context.Context, c *moderation_model.Case) (string, error
 	if err != nil {
 		return "", fmt.Errorf("get %s: %w", name, err)
 	}
-	lines := newArticleLines(raw, markdown.SourceBlocks(ctx, raw))
+	lines := newArticleLines(ctx, raw)
 	part, ok := lines.part(c.SectionAnchor)
 	if !ok || len(part) == 0 {
 		return "", ErrSectionGone

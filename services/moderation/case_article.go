@@ -171,10 +171,13 @@ func CompareCaseArticle(ctx context.Context, c *moderation_model.Case) (*CaseCom
 		out.Unavailable = true
 		return out, nil
 	}
-	// the whole README needs no parse: only a heading or the introduction does
-	beforeLines, _ := newArticleLines(before, nil).part(moderation_model.SectionWholeArticle)
-	afterLines, _ := newArticleLines(after, nil).part(moderation_model.SectionWholeArticle)
-	if hunks := lineDiff(beforeLines, afterLines, diffContext); hunks != nil {
+	// parsed only for the headings: the whole README is every line
+	marked := func(raw []byte) []CaseLine {
+		readme := newArticleLines(ctx, raw)
+		lines, _ := readme.part(moderation_model.SectionWholeArticle)
+		return readme.markHeadings(lines)
+	}
+	if hunks := lineDiff(marked(before), marked(after), diffContext); hunks != nil {
 		out.Hunks = hunks
 	}
 	return out, nil

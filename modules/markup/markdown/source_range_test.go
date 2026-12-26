@@ -74,6 +74,14 @@ func TestSourceRangesRendered(t *testing.T) {
 	assert.Zero(t, blocks[1].Level, "only headings have a level")
 }
 
+// The address of an autolink is text the reader sees, so it is in the quote.
+func TestSourceBlocksAutoLink(t *testing.T) {
+	blocks := markdown.SourceBlocks(t.Context(), []byte("## See <https://example.com>\n\nWrite to <moon@example.com> now.\n"))
+	require.Len(t, blocks, 2)
+	assert.Equal(t, "See https://example.com", blocks[0].Quote)
+	assert.Equal(t, "Write to moon@example.com now.", blocks[1].Quote)
+}
+
 func TestSourceRangesCRLF(t *testing.T) {
 	crlf := strings.ReplaceAll(sourceRangeArticle, "\n", "\r\n")
 	blocks := markdown.SourceBlocks(t.Context(), []byte(crlf))

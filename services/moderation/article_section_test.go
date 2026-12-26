@@ -19,7 +19,7 @@ const sectionArticle = "---\ntitle: Moon\n---\nIntro line.\n\n## Early life\n\nB
 
 func partOf(t *testing.T, raw, section string) ([]CaseLine, bool) {
 	t.Helper()
-	a := newArticleLines([]byte(raw), markdown.SourceBlocks(t.Context(), []byte(raw)))
+	a := newArticleLines(t.Context(), []byte(raw))
 	return a.part(section)
 }
 
@@ -37,7 +37,7 @@ func texts(lines []CaseLine) []string {
 // an ATX heading isn't.
 func TestMarkHeadings(t *testing.T) {
 	raw := "## Career\n\n#1 single in 1969\n\n#hashtag\n\n```\n# comment\n```\n\n### C# and more ##\n\nLater\nlife\n=====\n\n## Rule\n---\n"
-	a := newArticleLines([]byte(raw), markdown.SourceBlocks(t.Context(), []byte(raw)))
+	a := newArticleLines(t.Context(), []byte(raw))
 	lines, ok := a.part(moderation_model.SectionWholeArticle)
 	require.True(t, ok)
 	var headings, rest []string
@@ -124,7 +124,7 @@ func numbered(first int, lines ...string) []CaseLine {
 
 func TestArticleWithout(t *testing.T) {
 	without := func(text string, first, last int) string {
-		return newArticleLines([]byte(text), nil).without(first, last)
+		return newArticleLines(t.Context(), []byte(text)).without(first, last)
 	}
 	assert.Equal(t, "A\n\nC\n", without("A\n\n## B\nb\n\nC\n", 3, 4), "two blank lines become one")
 	assert.Equal(t, "Text\n\nNext\n----\n", without("Text\n## B\nb\nNext\n----\n", 2, 3), "joined lines are kept apart")
@@ -165,4 +165,59 @@ func TestLineDiff(t *testing.T) {
 		assert.Zero(t, h[0].NewStart)
 		assert.Equal(t, 2, h[0].OldLines)
 	})
+}
+
+// TestLineDiffHeadings: the diff's lines carry the parser's headings (#574), and a heading's
+// text never hides a change of its link or formatting. A change of only its level is not shown.
+func TestLineDiffHeadings(t *testing.T) {
+	marked := func(raw string) []CaseLine {
+		a := newArticleLines(t.Context(), []byte(raw))
+		lines, _ := a.part(moderation_model.SectionWholeArticle)
+		return a.markHeadings(lines)
+	}
+	// each line as op and source, then "=> text" for a heading's text, "=> source" for a
+	// heading that shows its source, "(hidden)" for a line left out
+	diff := func(before, after string) []string {
+		var out []string
+		for _, h := range lineDiff(marked(before), marked(after), diffContext) {
+			for _, l := range h.Lines {
+				s := l.Op + l.Text
+				switch {
+				case l.HeadingText != "":
+					assert.True(t, l.Heading)
+					s += " => " + l.HeadingText
+				case l.Heading:
+					s += " => source"
+				case l.InHeading:
+					s += " (hidden)"
+				}
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+
+	for _, tt := range []struct {
+		name, before, after string
+		want                []string
+	}{
+		{"Unchanged", "## C#\nOld.\n", "## C#\nNew.\n", []string{" ## C# => C#", "-Old.", "+New."}},
+		{"UnchangedWithLink", "## [Moon](/m)\nOld.\n", "## [Moon](/m)\nNew.\n", []string{" ## [Moon](/m) => Moon", "-Old.", "+New."}},
+		{"UnchangedAutoLink", "## See <https://example.com>\nOld.\n", "## See <https://example.com>\nNew.\n", []string{" ## See <https://example.com> => See https://example.com", "-Old.", "+New."}},
+		{"Changed", "## C\n", "### C# ##\n", []string{"-## C => C", "+### C# ## => C#"}},
+		{"LevelChanged", "## Career\n", "### Career\n", []string{"-## Career => Career", "+### Career => Career"}},
+		{"CodeComment", "```\n# old\n```\n", "```\n# new\n```\n", []string{" ```", "-# old", "+# new", " ```"}},
+		{"Removed", "Intro.\n\n## Career\n\nWorked.\n", "Intro.\n", []string{" Intro.", "-", "-## Career => Career", "-", "-Worked."}},
+		{"LinkAdded", "## Moon\n", "## [Moon](https://example.com)\n", []string{"-## Moon => Moon", "+## [Moon](https://example.com) => source"}},
+		{"SetextAdded", "Intro.\n", "Intro.\n\nMoon\n===\n", []string{" Intro.", "+", "+Moon => Moon", "+=== (hidden)"}},
+		{"SetextLinkAdded", "Moon\n===\n", "[Moon](/m)\n---\n", []string{"-Moon => Moon", "-=== (hidden)", "+[Moon](/m) => source", "+---"}},
+		{"UnderlineChanged", "Moon\n===\n", "Moon\n---\n", []string{" Moon => Moon", "-===", "+---"}},
+		{"UnderlineKept", "Moon\n===\n", "Sun\n===\n", []string{"-Moon => Moon", "+Sun => Sun", " === (hidden)"}},
+		{"MultiLineEdited", "Early\nlife\n===\n", "Early\nyears\n===\n", []string{" Early => source", "-life", "+years", " ==="}},
+		{"MultiLineUnchanged", "Early\nlife\n===\nOld.\n", "Early\nlife\n===\nNew.\n", []string{" Early => Early life", " life (hidden)", " === (hidden)", "-Old.", "+New."}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, diff(tt.before, tt.after))
+		})
+	}
 }

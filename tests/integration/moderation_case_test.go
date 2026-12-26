@@ -142,6 +142,9 @@ func TestModerationCase(t *testing.T) {
 		assert.NotEmpty(t, doc.Find(".moderation-case-cannot-decide").Text())
 	})
 
+	// the unchanged "## Career" line of a change, marked as the parser reads it
+	careerLine := moderation_service.DiffLine{Op: moderation_service.DiffEqual, Old: 7, New: 7, Text: "## Career", Heading: true, HeadingText: "Career"}
+
 	t.Run("View", func(t *testing.T) {
 		view, err := moderation_service.BuildCaseView(ctx, admin, careerIssue, career)
 		require.NoError(t, err)
@@ -157,6 +160,7 @@ func TestModerationCase(t *testing.T) {
 			}
 		}
 		assert.Equal(t, []string{"-Worked at NASA.", "+Worked at NASA from 1950."}, changed)
+		assert.Contains(t, view.Section.Changes[0].Lines, careerLine)
 		assert.Len(t, view.Switcher.Cases, 2, "the Career and Early life cases")
 		var parts []string
 		for _, p := range view.Parts {
@@ -199,6 +203,7 @@ func TestModerationCase(t *testing.T) {
 		assert.False(t, out.Unavailable)
 		require.Len(t, out.Hunks, 1, "one change")
 		assert.Equal(t, 6, out.Hunks[0].OldStart, "three lines of context before line 9")
+		assert.Contains(t, out.Hunks[0].Lines, careerLine)
 	})
 
 	t.Run("OnlyModerators", func(t *testing.T) {

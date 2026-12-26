@@ -3,10 +3,16 @@
    table 8703:31790, 8543:113713) or as a − / + list on a phone (8703:32236). Lines are the
    README's own, numbered as in the README: plain text, set with textContent, never HTML. */
 
-export type DiffLine = {op: ' ' | '-' | '+', old: number, new: number, text: string};
+/* The server marks the headings, as its Markdown parser reads them (#574): heading_text is
+   missing when the heading must show its source (text), and in_heading marks a heading's other
+   lines, whose text heading_text already has. */
+export type DiffLine = {
+  op: ' ' | '-' | '+', old: number, new: number, text: string,
+  heading?: boolean, heading_text?: string, in_heading?: boolean,
+};
 export type DiffHunk = {old_start: number, old_lines: number, new_start: number, new_lines: number, lines: DiffLine[]};
 
-export type SideCell = {number: number, text: string};
+export type SideCell = {number: number, text: string, heading: boolean};
 /* One row of the side-by-side table: the line as reported, the line now (either can be
    missing: an added or a removed line), and whether it changed. */
 export type SideRow = {old: SideCell | null, now: SideCell | null, changed: boolean};
@@ -22,25 +28,33 @@ export function hasVisibleChange(hunk: DiffHunk): boolean {
   return hunk.lines.some((l) => l.op !== ' ' && !isBlank(l.text));
 }
 
-/* A Markdown ATX heading ("## Career") without its marks, or null for any other line. */
-export function headingText(text: string): string | null {
-  const m = /^#{1,6}\s+(.*?)\s*#*\s*$/.exec(text);
-  return m ? m[1] : null;
+/* Whether the tables draw a line: not a blank one, nor a heading's other lines. */
+function isShown(line: DiffLine): boolean {
+  return !line.in_heading && !isBlank(line.text);
+}
+
+/* The text to show for a line: a heading's without its marks, when the server sent it. */
+function shownText(line: DiffLine): string {
+  return line.heading_text || line.text;
+}
+
+function toCell(line: DiffLine, side: 'old' | 'new'): SideCell {
+  return {number: line[side], text: shownText(line), heading: line.heading ?? false};
 }
 
 /* The rows of one hunk, side by side: unchanged lines face themselves; a run of removed lines
    faces the run of added lines that follows it, row by row, and the longer run's extra lines
-   face nothing. Blank lines are left out. */
+   face nothing. Blank lines and a heading's other lines are left out. */
 export function sideBySideRows(lines: DiffLine[]): SideRow[] {
   const rows: SideRow[] = [];
   let removed: DiffLine[] = [];
   let added: DiffLine[] = [];
   const flush = () => {
-    const removedShown = removed.filter((l) => !isBlank(l.text));
-    const addedShown = added.filter((l) => !isBlank(l.text));
+    const removedShown = removed.filter(isShown);
+    const addedShown = added.filter(isShown);
     for (let i = 0; i < Math.max(removedShown.length, addedShown.length); i++) {
       const o = removedShown[i], n = addedShown[i];
-      rows.push({old: o ? {number: o.old, text: o.text} : null, now: n ? {number: n.new, text: n.text} : null, changed: true});
+      rows.push({old: o ? toCell(o, 'old') : null, now: n ? toCell(n, 'new') : null, changed: true});
     }
     removed = [];
     added = [];
@@ -53,16 +67,16 @@ export function sideBySideRows(lines: DiffLine[]): SideRow[] {
       added.push(line);
     } else {
       flush();
-      if (!isBlank(line.text)) rows.push({old: {number: line.old, text: line.text}, now: {number: line.new, text: line.text}, changed: false});
+      if (isShown(line)) rows.push({old: toCell(line, 'old'), now: toCell(line, 'new'), changed: false});
     }
   }
   flush();
   return rows;
 }
 
-/* The lines of a hunk for the − / + list, blank ones left out. */
+/* The lines of a hunk for the − / + list, blank ones and a heading's other lines left out. */
 export function unifiedLines(lines: DiffLine[]): DiffLine[] {
-  return lines.filter((l) => !isBlank(l.text));
+  return lines.filter(isShown);
 }
 
 /* Whether a hunk changes the README lines first..last as reported (the reported part, in
@@ -93,10 +107,9 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, te
   return e;
 }
 
-// a line's text: a heading without its marks, in bold
-function lineText(text: string, className: string): HTMLElement {
-  const heading = headingText(text);
-  return el('span', className + (heading === null ? '' : ' heading'), heading ?? text);
+// a line's text, a heading's in bold
+function lineText(text: string, heading: boolean, className: string): HTMLElement {
+  return el('span', className + (heading ? ' heading' : ''), text);
 }
 
 function sideCell(cell: SideCell | null, changed: boolean, side: 'old' | 'now'): HTMLElement {
@@ -104,7 +117,7 @@ function sideCell(cell: SideCell | null, changed: boolean, side: 'old' | 'now'):
   div.append(el('span', 'moderation-diff-number', cell ? padLine(cell.number) : ''));
   const text = el('div', 'moderation-diff-text');
   if (cell) {
-    const content = lineText(cell.text, 'moderation-diff-line');
+    const content = lineText(cell.text, cell.heading, 'moderation-diff-line');
     if (changed && side === 'now') content.classList.add('moderation-diff-mark');
     text.append(content);
   }
@@ -149,7 +162,7 @@ export function renderUnified(hunks: DiffHunk[]): HTMLElement {
       row.append(
         el('span', 'moderation-diff-number', String(line.op === '-' ? line.old : line.new)),
         el('span', 'moderation-diff-sign', line.op === '-' ? '−' : line.op === '+' ? '+' : ''),
-        lineText(line.text, 'moderation-diff-text'),
+        lineText(shownText(line), line.heading ?? false, 'moderation-diff-text'),
       );
       list.append(row);
     }
