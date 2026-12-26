@@ -304,6 +304,20 @@ func registerModerationReturnStaleAssignments() {
 	})
 }
 
+func registerModerationDeadlineCheck() {
+	RegisterTaskFatal("moderation_deadline_check", &BaseConfig{
+		// Enabled by default: it is how a case whose owner didn't add the requested sources
+		// comes back to its moderator. It removes nothing, and does nothing while moderation
+		// is off. The hour is how late a passed deadline can be noticed.
+		Enabled:    true,
+		RunAtStart: false,
+		Schedule:   "@every 1h",
+	}, func(ctx context.Context, _ *user_model.User, _ Config) error {
+		_, err := moderation_service.CheckDeadlines(ctx)
+		return err
+	})
+}
+
 func initExtendedTasks() {
 	registerDeleteInactiveUsers()
 	registerDeleteRepositoryArchives()
@@ -322,4 +336,5 @@ func initExtendedTasks() {
 	registerReconcileArticleAttachments()
 	registerRebuildIssueIndexer()
 	registerModerationReturnStaleAssignments()
+	registerModerationDeadlineCheck()
 }

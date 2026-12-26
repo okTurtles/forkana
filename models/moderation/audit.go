@@ -39,7 +39,8 @@ const (
 	// moderator took it off its holder).
 	AuditReturnedToQueue AuditAction = "returned_to_queue"
 	// AuditReturnedToModerator: a waiting case came back to its moderator. Summary is the
-	// attention (needs_reply: actor user; deadline_passed: automatic; admin_decided: admin).
+	// attention (needs_reply and source_added: actor user, for source_added whoever pushed the
+	// change; deadline_passed: automatic; admin_decided: admin).
 	AuditReturnedToModerator AuditAction = "returned_to_moderator"
 	AuditDecided             AuditAction = "decided"
 	AuditWarned              AuditAction = "warned"
@@ -57,6 +58,12 @@ const (
 	// case's active sanctions were overturned, and a moderation tombstone lifted. Summary:
 	// to:<the new decision>.
 	AuditOverturned AuditAction = "overturned"
+	// AuditClaimSourced: the moderator marked a flagged passage as sourced, or took the mark
+	// back. Summary: sourced:<submission id> or unsourced:<submission id> (0: the case's part).
+	AuditClaimSourced AuditAction = "claim_sourced"
+	// AuditKeptWaiting: the moderator put a case whose sources were requested back to waiting
+	// for its owner, until the same deadline.
+	AuditKeptWaiting AuditAction = "kept_waiting"
 )
 
 // Summaries of AuditReturnedToQueue.
@@ -100,4 +107,13 @@ func InsertAudit(ctx context.Context, a *Audit) error {
 func FindAuditByCase(ctx context.Context, caseIssueID int64) ([]*Audit, error) {
 	entries := make([]*Audit, 0, 4)
 	return entries, db.GetEngine(ctx).Where(builder.Eq{"case_issue_id": caseIssueID}).Asc("id").Find(&entries)
+}
+
+// HasAuditSince reports whether the case has an entry with the action and the summary, written
+// at or after since.
+func HasAuditSince(ctx context.Context, caseIssueID int64, action AuditAction, summary string, since timeutil.TimeStamp) (bool, error) {
+	return db.GetEngine(ctx).
+		Where(builder.Eq{"case_issue_id": caseIssueID, "action": action, "summary": summary}.
+			And(builder.Gte{"created_unix": since})).
+		Exist(new(Audit))
 }
