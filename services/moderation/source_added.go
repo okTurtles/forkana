@@ -16,7 +16,6 @@ import (
 	"code.gitea.io/gitea/modules/git"
 	"code.gitea.io/gitea/modules/gitrepo"
 	issue_indexer "code.gitea.io/gitea/modules/indexer/issues"
-	"code.gitea.io/gitea/modules/markup/markdown"
 	"code.gitea.io/gitea/modules/repository"
 	"code.gitea.io/gitea/modules/setting"
 	"code.gitea.io/gitea/modules/timeutil"
@@ -93,7 +92,7 @@ func readArticleLines(ctx context.Context, gitRepo *git.Repository, sha string) 
 	if err != nil || !ok {
 		return nil, err
 	}
-	return newArticleLines(raw, markdown.SourceBlocks(ctx, raw)), nil
+	return newArticleLines(ctx, raw), nil
 }
 
 // reportedArticleLines is the README the case was reported on: what a push is compared with
