@@ -193,8 +193,8 @@ type articleRevision struct {
 
 func newArticleRevision(ctx context.Context, raw []byte) *articleRevision {
 	text := string(util.NormalizeEOL(raw))
-	blocks := markdown.SourceBlocks(ctx, raw)
-	return &articleRevision{text: text, blocks: blocks, lines: newArticleLines(raw, blocks), plain: plainText(text)}
+	lines := newArticleLines(ctx, raw)
+	return &articleRevision{text: text, blocks: lines.blocks, lines: lines, plain: plainText(text)}
 }
 
 // markdownMarks drops the marks that a rendered quote doesn't have: emphasis, code, and the
