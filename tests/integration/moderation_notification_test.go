@@ -146,12 +146,18 @@ func TestModerationNotifications(t *testing.T) {
 		assert.NotContains(t, got, "It is spam.")
 		assert.Equal(t, 2, unittest.GetCount(t, &activities_model.Notification{Source: outcome, UserID: reporter.ID}), "two sends, two rows")
 
-		// what a later decision that removes only a section leaves
+		// the row of a later decision that removes only a section
 		comment := unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: row(t, alert, owner.ID).CommentID})
 		meta := comment.CommentMetaData.ModerationDecision
 		meta.Scope, meta.ReversedScope = moderation_model.RemoveSection, moderation_model.RemoveArticle
 		_, err := db.GetEngine(ctx).ID(comment.ID).Cols("comment_meta_data").Update(comment)
 		require.NoError(t, err)
 		assert.Contains(t, text(t, ownerSession, issue, reporter.Name), "The article is back")
+
+		// and of one that reverses a section's removal
+		meta.Decision, meta.Scope, meta.OwnerAction, meta.ReversedScope = moderation_model.DecisionDismissed, "", "", moderation_model.RemoveSection
+		_, err = db.GetEngine(ctx).ID(comment.ID).Cols("comment_meta_data").Update(comment)
+		require.NoError(t, err)
+		assert.Contains(t, text(t, ownerSession, issue, reporter.Name), "You can restore the section")
 	})
 }

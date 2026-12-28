@@ -276,6 +276,17 @@ func TestModerationNotices(t *testing.T) {
 		assert.Equal(t, 1, unread(t, alert, 2), "only the removal")
 	})
 
+	t.Run("MergedBackIntoReview", func(t *testing.T) {
+		reset(t)
+		c := createQueueCases(t, f.casesRepo, []queueCase{mine("from", "career", noSource), mine("into", moderation_model.SectionWholeArticle, noSource)})
+		addReasonIssues(t, f.casesRepo, c["from"], noSource, []int64{8}, false)
+		decide(t, c["from"], requested)
+		_, err := ChangeCasePart(ctx, m, c["from"].ID, moderation_model.SectionWholeArticle)
+		require.NoError(t, err)
+		assert.Equal(t, OutcomeInReview, notice(t, outcome, 8).Result)
+		assert.Zero(t, unread(t, alert, 2), "the request is over")
+	})
+
 	t.Run("RequestAfterReopenEndsWithTheArticle", func(t *testing.T) {
 		reset(t)
 		c := createQueueCases(t, f.casesRepo, []queueCase{mine("a", "career", noSource), mine("b", "life", spam)})

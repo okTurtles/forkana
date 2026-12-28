@@ -44,7 +44,8 @@ type Notice struct {
 	DeadlineUnix    timeutil.TimeStamp // the end of the last day
 	Note            string             // the moderators' note to the owner
 
-	// The reporter's row. Result is the outcome kind that all the decided reasons share, or "".
+	// The reporter's row. Result is the outcome kind that all the decided reasons share, "" when
+	// they differ, or OutcomeInReview when none is decided.
 	Reasons []*NoticeReason
 	Result  string
 }
@@ -183,8 +184,11 @@ func loadReporterNotices(ctx context.Context, rows []*activities_model.Notificat
 				mixed = true
 			}
 		}
-		if mixed {
+		switch {
+		case mixed:
 			notice.Result = ""
+		case notice.Result == "":
+			notice.Result = OutcomeInReview
 		}
 		if len(notice.Reasons) > 0 {
 			notices[n.ID] = notice

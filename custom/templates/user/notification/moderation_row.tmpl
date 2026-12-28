@@ -15,8 +15,7 @@
 			<span class="notifications-text-detail">
 				{{- template "user/notification/moderation_part" .Part}} · {{ctx.Locale.Tr (print "help.report." .Reason.LocaleKey ".name")}}: {{/* */ -}}
 				{{- if eq .Kind "sources_requested"}}{{ctx.Locale.Tr "notification.moderation.outcome.sources_requested" (DateUtils.AbsoluteShort .DeadlineUnix)}}
-				{{- else if and (eq .Kind "upheld") .Action}}{{ctx.Locale.Tr (print "notification.moderation.outcome.upheld_" .Action)}}
-				{{- else}}{{ctx.Locale.Tr (print "notification.moderation.outcome." .Kind)}}{{end -}}
+				{{- else}}{{ctx.Locale.Tr (print "notification.moderation.outcome." (or .Action .Kind))}}{{end -}}
 			</span>
 			{{if .Note}}<span class="notifications-text-detail notifications-text-note">{{.Note}}</span>{{end}}
 		{{end}}
@@ -30,9 +29,10 @@
 		<span class="notifications-text-detail">
 			{{- if eq $n.Kind "sources_requested"}}{{ctx.Locale.Tr "notification.moderation.source_by" (DateUtils.AbsoluteShort $n.DeadlineUnix)}} · {{end}}
 			{{- if $n.Reason}}{{ctx.Locale.Tr (print "help.report." $n.Reason.LocaleKey ".name")}} · {{end}}
-			{{- if eq $n.Kind "warning"}}{{ctx.Locale.Tr (print "notification.moderation.outcome.upheld_" $n.Scope "_removed")}} · {{end}}
+			{{- if eq $n.Kind "warning"}}{{ctx.Locale.Tr (print "notification.moderation.outcome." $n.Scope "_removed")}} · {{end}}
 			{{- template "user/notification/moderation_part" $n.Part}}
 			{{- if and (eq $n.Scope "section") (eq $n.ReversedScope "article")}} · {{ctx.Locale.Tr "notification.moderation.article_back"}}{{end}}
+			{{- if eq $n.ReversedScope "section"}} · {{ctx.Locale.Tr "notification.moderation.section_restorable"}}{{end}}
 			{{- if $n.ReversedWarning}} · {{ctx.Locale.Tr "notification.moderation.warning_reversed"}}{{end -}}
 		</span>
 		{{if $n.Note}}<span class="notifications-text-detail notifications-text-note">{{$n.Note}}</span>{{end}}
