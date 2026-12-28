@@ -22,16 +22,18 @@ func TestReportOutcome(t *testing.T) {
 	resolved := &meta{Decision: moderation_model.DecisionResolved}
 	requested := &meta{Decision: moderation_model.DecisionSourcesRequested}
 	for name, tc := range map[string]struct {
-		verdict moderation_model.Verdict
-		held    bool
-		d       *meta
-		want    Outcome
+		verdict    moderation_model.Verdict
+		held       bool
+		resolution string
+		d          *meta
+		want       Outcome
 	}{
 		"Held":              {verdict: moderation_model.VerdictPending, held: true, d: requested, want: Outcome{Kind: OutcomeInReview}},
 		"Undecided":         {verdict: moderation_model.VerdictPending, want: Outcome{Kind: OutcomeInReview}},
 		"FiledAfterReopen":  {verdict: moderation_model.VerdictPending, d: resolved, want: Outcome{Kind: OutcomeInReview}},
 		"Requested":         {verdict: moderation_model.VerdictPending, d: requested, want: Outcome{Kind: OutcomeSourcesRequested}},
 		"RequestedAgain":    {verdict: moderation_model.VerdictDismissed, d: requested, want: Outcome{Kind: OutcomeSourcesRequested}},
+		"RequestClosed":     {verdict: moderation_model.VerdictUpheld, resolution: moderation_model.ResolutionArticleRemoved, d: requested, want: Outcome{Kind: OutcomeArticleRemoved}},
 		"Dismissed":         {verdict: moderation_model.VerdictDismissed, d: &meta{Decision: moderation_model.DecisionDismissed}, want: Outcome{Kind: OutcomeNoAction}},
 		"Resolved":          {verdict: moderation_model.VerdictUpheld, d: resolved, want: Outcome{OutcomeUpheld, ActionFixed}},
 		"SectionRemoved":    {verdict: moderation_model.VerdictUpheld, d: &meta{Decision: moderation_model.DecisionRemoved, Scope: moderation_model.RemoveSection}, want: Outcome{OutcomeUpheld, ActionSectionRemoved}},
@@ -40,7 +42,7 @@ func TestReportOutcome(t *testing.T) {
 		"ClosedWithArticle": {verdict: moderation_model.VerdictClosed, d: requested, want: Outcome{Kind: OutcomeArticleRemoved}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, tc.want, reportOutcome(&moderation_model.Report{Verdict: tc.verdict, OnHold: tc.held}, tc.d))
+			assert.Equal(t, tc.want, reportOutcome(&moderation_model.Report{Verdict: tc.verdict, OnHold: tc.held}, &moderation_model.Case{Resolution: tc.resolution}, tc.d))
 		})
 	}
 }
@@ -272,6 +274,20 @@ func TestModerationNotices(t *testing.T) {
 		decide(t, c["b"], removeArticle("Removed."))
 		assert.Len(t, rows(t, alert, 2), 2)
 		assert.Equal(t, 1, unread(t, alert, 2), "only the removal")
+	})
+
+	t.Run("RequestAfterReopenEndsWithTheArticle", func(t *testing.T) {
+		reset(t)
+		c := createQueueCases(t, f.casesRepo, []queueCase{mine("a", "career", noSource), mine("b", "life", spam)})
+		addReasonIssues(t, f.casesRepo, c["a"], noSource, []int64{8}, false)
+		decide(t, c["a"], resolved)
+		reopen(t, c["a"])
+		decide(t, c["a"], requested)
+		assert.Equal(t, OutcomeSourcesRequested, notice(t, outcome, 8).Result)
+		markRead(t)
+		decide(t, c["b"], removeArticle("Removed."))
+		assert.Equal(t, 1, unread(t, outcome, 8))
+		assert.Equal(t, OutcomeArticleRemoved, notice(t, outcome, 8).Result, "no deadline for an article that is gone")
 	})
 
 	t.Run("WarnThenReverse", func(t *testing.T) {

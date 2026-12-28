@@ -13,6 +13,7 @@ import (
 	moderation_model "code.gitea.io/gitea/models/moderation"
 	"code.gitea.io/gitea/models/organization"
 	repo_model "code.gitea.io/gitea/models/repo"
+	"code.gitea.io/gitea/modules/util"
 )
 
 // What a reporter is told about one reason they reported (Outcome.Kind).
@@ -38,16 +39,21 @@ type Outcome struct {
 	Action string // for OutcomeUpheld; "" when the decision behind the verdict isn't known
 }
 
-// reportOutcome returns a report's outcome. d is its case's latest decision that isn't an
-// escalation, or nil. The verdict alone can't tell that sources were requested, and the decision
+// reportOutcome returns a report's outcome. c is its case, and d the case's latest decision that
+// isn't an escalation, or nil. The verdict alone can't tell that sources were requested, and the decision
 // alone can't tell a report filed after a reopen, which is still in review.
-func reportOutcome(r *moderation_model.Report, d *issues_model.ModerationDecisionMeta) Outcome {
+func reportOutcome(r *moderation_model.Report, c *moderation_model.Case, d *issues_model.ModerationDecisionMeta) Outcome {
 	switch {
 	case r.OnHold:
 		return Outcome{Kind: OutcomeInReview}
 	case r.Verdict == moderation_model.VerdictClosed:
 		return Outcome{Kind: OutcomeArticleRemoved}
 	case d != nil && d.Decision == moderation_model.DecisionSourcesRequested:
+		// a report decided before a reopen keeps its verdict when the article's removal closes
+		// the case, but the request is over
+		if c.Resolution == moderation_model.ResolutionArticleRemoved {
+			return Outcome{Kind: OutcomeArticleRemoved}
+		}
 		return Outcome{Kind: OutcomeSourcesRequested}
 	case r.Verdict == moderation_model.VerdictDismissed:
 		return Outcome{Kind: OutcomeNoAction}
@@ -78,10 +84,16 @@ func caseOutcomes(ctx context.Context, caseIssueID int64) ([]*moderation_model.R
 	if err != nil {
 		return nil, nil, fmt.Errorf("find the case's decisions: %w", err)
 	}
+	c, err := moderation_model.GetCase(ctx, caseIssueID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("get case %d: %w", caseIssueID, err)
+	} else if c == nil {
+		return nil, nil, util.NewNotExistErrorf("case %d no longer exists", caseIssueID)
+	}
 	d := moderation_model.DecisionOf(decisions[caseIssueID])
 	outcomes := make(map[int64]Outcome, len(reports))
 	for _, r := range reports {
-		outcomes[r.IssueID] = reportOutcome(r, d)
+		outcomes[r.IssueID] = reportOutcome(r, c, d)
 	}
 	return reports, outcomes, nil
 }

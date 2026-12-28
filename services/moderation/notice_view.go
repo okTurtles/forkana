@@ -194,7 +194,7 @@ func loadReporterNotices(ctx context.Context, rows []*activities_model.Notificat
 }
 
 func reporterReason(r *moderation_model.Report, c *moderation_model.Case, d *issues_model.ModerationDecisionMeta) *NoticeReason {
-	out := &NoticeReason{Outcome: reportOutcome(r, d), Reason: r.Reason, Part: reportedPart(c.SectionAnchor, c.SectionTitle)}
+	out := &NoticeReason{Outcome: reportOutcome(r, c, d), Reason: r.Reason, Part: reportedPart(c.SectionAnchor, c.SectionTitle)}
 	switch out.Kind {
 	case OutcomeInReview, OutcomeArticleRemoved:
 		return out // no decision of its own
