@@ -34,6 +34,23 @@ func FindLatestDecisions(ctx context.Context, caseIssueIDs []int64) (map[int64]*
 	return latest, nil
 }
 
+// FindSourceRequests returns the ids of a case's Request sources comments.
+func FindSourceRequests(ctx context.Context, caseIssueID int64) ([]int64, error) {
+	var comments []*issues_model.Comment
+	if err := db.GetEngine(ctx).
+		Where(builder.Eq{"type": issues_model.CommentTypeModerationDecision, "issue_id": caseIssueID}).
+		Find(&comments); err != nil {
+		return nil, err
+	}
+	var ids []int64
+	for _, c := range comments {
+		if d := DecisionOf(c); d != nil && d.Decision == DecisionSourcesRequested {
+			ids = append(ids, c.ID)
+		}
+	}
+	return ids, nil
+}
+
 // DecisionOf returns what a decision comment records, or nil for no comment or another one.
 func DecisionOf(c *issues_model.Comment) *issues_model.ModerationDecisionMeta {
 	if c == nil || c.Type != issues_model.CommentTypeModerationDecision || c.CommentMetaData == nil {

@@ -161,16 +161,23 @@ func (d *decisionRun) notify(ctx context.Context) error {
 		return err
 	}
 	meta := moderation_model.DecisionOf(d.comment)
+	if meta.Decision != moderation_model.DecisionSourcesRequested {
+		if err := endSourceRequest(ctx, d.c.IssueID); err != nil {
+			return err
+		}
+	}
 	owner, warned := d.tellsOwner(meta)
 	if !owner && !warned {
-		if d.requested {
-			return endSourceRequest(ctx, d.c.IssueID)
-		}
 		return nil
 	}
 	userIDs, err := alertedUsers(ctx, repo, d.c, owner, warned)
 	if err != nil {
 		return err
+	}
+	if replacesAlerts(meta) {
+		if err := activities_model.MarkModerationAlertsRead(ctx, d.c.IssueID, userIDs); err != nil {
+			return fmt.Errorf("mark the earlier alerts read: %w", err)
+		}
 	}
 	if err := activities_model.CreateModerationAlerts(ctx, userIDs, repo.ID, d.c.IssueID, d.comment.ID); err != nil {
 		return fmt.Errorf("notify the owner: %w", err)
@@ -178,10 +185,24 @@ func (d *decisionRun) notify(ctx context.Context) error {
 	return nil
 }
 
-// endSourceRequest marks the owner's unread "needs a source" alert of a case read: the request
-// is over.
+// replacesAlerts reports whether the decision's alert says all that is left of the case's earlier
+// ones. A warning still in force isn't said again, a request for sources takes nothing back, and
+// another section's removal is one more.
+func replacesAlerts(meta *issues_model.ModerationDecisionMeta) bool {
+	return !meta.WarningKept && (meta.ReversedScope != "" || meta.ReversedWarning || meta.Scope == moderation_model.RemoveArticle)
+}
+
+// endSourceRequest marks the owner's unread "needs a source" alerts of a case read, if it has
+// any: the request is over. Its other alerts stay as they are.
 func endSourceRequest(ctx context.Context, caseIssueID int64) error {
-	if err := activities_model.MarkModerationAlertsRead(ctx, caseIssueID); err != nil {
+	requests, err := moderation_model.FindSourceRequests(ctx, caseIssueID)
+	if err != nil {
+		return fmt.Errorf("find the source requests: %w", err)
+	}
+	if len(requests) == 0 {
+		return nil
+	}
+	if err := activities_model.MarkDecisionAlertsRead(ctx, caseIssueID, requests); err != nil {
 		return fmt.Errorf("mark the source request read: %w", err)
 	}
 	return nil

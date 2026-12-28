@@ -308,6 +308,30 @@ func TestModerationNotices(t *testing.T) {
 		assert.Equal(t, "No source came.", n.Note)
 	})
 
+	t.Run("WarningOutlivesRequest", func(t *testing.T) {
+		reset(t)
+		c := createQueueCases(t, f.casesRepo, []queueCase{mine("c", "career", noSource)})["c"]
+		target(t, c, 9) // warned, but no longer the owner
+		in := removeArticle("Removed.")
+		in.OwnerAction = OwnerActionWarn
+		decide(t, c, in)
+		reopen(t, c)
+		decide(t, c, requested)
+		assert.Equal(t, 1, unread(t, alert, 9), "the warning is still in force")
+		assert.Equal(t, 2, unread(t, alert, 2), "the removal and the request")
+
+		decide(t, c, in) // the warning is kept
+		assert.Equal(t, 1, unread(t, alert, 9))
+		assert.Len(t, rows(t, alert, 9), 1)
+		assert.Equal(t, activities_model.NotificationStatusRead, rows(t, alert, 2)[1].Status, "the request is over")
+
+		reopen(t, c)
+		decide(t, c, dismissed)
+		assert.Equal(t, 1, unread(t, alert, 9), "the reversal replaces the warning")
+		assert.Equal(t, 1, unread(t, alert, 2), "the reversal replaces the removals")
+		assert.Equal(t, NoticeReversed, notice(t, alert, 9).Kind)
+	})
+
 	t.Run("Transferred", func(t *testing.T) {
 		reset(t)
 		c := createQueueCases(t, f.casesRepo, []queueCase{mine("c", "career", spam)})["c"]

@@ -79,10 +79,20 @@ func TestModerationNotifications(t *testing.T) {
 		}
 	})
 
-	t.Run("NewAlertReplacesTheOlder", func(t *testing.T) {
-		require.NoError(t, activities_model.CreateModerationAlerts(ctx, []int64{2}, repoID, issueID, commentID+1))
-		assert.Equal(t, activities_model.NotificationStatusRead, unittest.AssertExistsAndLoadBean(t, &activities_model.Notification{ID: alert.ID}).Status)
-		assert.Equal(t, activities_model.NotificationStatusUnread, load(t, activities_model.NotificationSourceModeration, 2).Status)
+	t.Run("MarkAlertsRead", func(t *testing.T) {
+		require.NoError(t, activities_model.CreateModerationAlerts(ctx, []int64{2, 4}, repoID, issueID, commentID+1))
+		first := func() activities_model.NotificationStatus {
+			return unittest.AssertExistsAndLoadBean(t, &activities_model.Notification{ID: alert.ID}).Status
+		}
+		second := func(userID int64) activities_model.NotificationStatus {
+			return load(t, activities_model.NotificationSourceModeration, userID).Status
+		}
+		const read, unread = activities_model.NotificationStatusRead, activities_model.NotificationStatusUnread
+		assert.Equal(t, unread, first(), "a new alert leaves the older one")
+		require.NoError(t, activities_model.MarkDecisionAlertsRead(ctx, issueID, []int64{commentID}))
+		assert.Equal(t, []activities_model.NotificationStatus{read, unread, unread}, []activities_model.NotificationStatus{first(), second(2), second(4)})
+		require.NoError(t, activities_model.MarkModerationAlertsRead(ctx, issueID, []int64{2}))
+		assert.Equal(t, []activities_model.NotificationStatus{read, unread}, []activities_model.NotificationStatus{second(2), second(4)})
 	})
 
 	t.Run("Open", func(t *testing.T) {

@@ -25,39 +25,43 @@ func (n *Notification) IsModeration() bool {
 	return slices.Contains(moderationSources, n.Source)
 }
 
-// CreateModerationAlerts tells each user about a decision on a case of an article they own. The
-// case's older unread alerts are marked read: the new one replaces them.
+// CreateModerationAlerts tells each user about a decision on a case of an article they own.
 func CreateModerationAlerts(ctx context.Context, userIDs []int64, repoID, caseIssueID, commentID int64) error {
 	if len(userIDs) == 0 {
 		return nil
 	}
-	return db.WithTx(ctx, func(ctx context.Context) error {
-		if err := MarkModerationAlertsRead(ctx, caseIssueID); err != nil {
-			return err
+	rows := make([]*Notification, len(userIDs))
+	for i, id := range userIDs {
+		rows[i] = &Notification{
+			UserID:    id,
+			RepoID:    repoID,
+			Status:    NotificationStatusUnread,
+			Source:    NotificationSourceModeration,
+			IssueID:   caseIssueID,
+			CommentID: commentID,
 		}
-		rows := make([]*Notification, len(userIDs))
-		for i, id := range userIDs {
-			rows[i] = &Notification{
-				UserID:    id,
-				RepoID:    repoID,
-				Status:    NotificationStatusUnread,
-				Source:    NotificationSourceModeration,
-				IssueID:   caseIssueID,
-				CommentID: commentID,
-			}
-		}
-		return db.Insert(ctx, rows)
-	})
+	}
+	return db.Insert(ctx, rows)
 }
 
-// MarkModerationAlertsRead marks the unread owner alerts of a case read, once what they ask for
-// is over. Read rather than deleted, so a user who pinned the row keeps it.
-func MarkModerationAlertsRead(ctx context.Context, caseIssueID int64) error {
+// MarkModerationAlertsRead marks the users' unread alerts of a case read, once a newer one
+// replaces them. Read rather than deleted, so a user who pinned the row keeps it.
+func MarkModerationAlertsRead(ctx context.Context, caseIssueID int64, userIDs []int64) error {
+	return markAlertsRead(ctx, caseIssueID, builder.In("user_id", userIDs))
+}
+
+// MarkDecisionAlertsRead marks every unread alert about the given decisions of a case read, once
+// what they ask for is over.
+func MarkDecisionAlertsRead(ctx context.Context, caseIssueID int64, commentIDs []int64) error {
+	return markAlertsRead(ctx, caseIssueID, builder.In("comment_id", commentIDs))
+}
+
+func markAlertsRead(ctx context.Context, caseIssueID int64, cond builder.Cond) error {
 	_, err := db.GetEngine(ctx).Where(builder.Eq{
 		"issue_id": caseIssueID,
 		"status":   NotificationStatusUnread,
 		"source":   NotificationSourceModeration,
-	}).Cols("status").Update(&Notification{Status: NotificationStatusRead})
+	}.And(cond)).Cols("status").Update(&Notification{Status: NotificationStatusRead})
 	return err
 }
 

@@ -862,14 +862,8 @@ func (d *decisionRun) closeWithArticle(ctx context.Context, other *moderation_mo
 	if err := d.notices.track(ctx, other.IssueID); err != nil {
 		return CaseRef{}, nil, err
 	}
-	requested, err := loadSourcesRequested(ctx, other)
-	if err != nil {
+	if err := endSourceRequest(ctx, other.IssueID); err != nil {
 		return CaseRef{}, nil, err
-	}
-	if requested {
-		if err := endSourceRequest(ctx, other.IssueID); err != nil {
-			return CaseRef{}, nil, err
-		}
 	}
 	closed := []int64{other.IssueID}
 	if len(reports) > 0 {
