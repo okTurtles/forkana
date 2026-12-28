@@ -191,7 +191,7 @@ func mergeCase(ctx context.Context, doer *user_model.User, role moderation_model
 		if err := detachReport(ctx, doer, issue, reportIssue); err != nil {
 			return fmt.Errorf("unlink report from case: %w", err)
 		}
-		if err := issues_model.CreateIssueDependency(ctx, doer, intoIssue, reportIssue); err != nil && !issues_model.IsErrDependencyExists(err) {
+		if err := issues_model.CreateIssueDependency(ctx, doer, intoIssue, reportIssue); err != nil {
 			return fmt.Errorf("link report to case: %w", err)
 		}
 	}
