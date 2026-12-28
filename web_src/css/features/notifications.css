@@ -239,13 +239,9 @@
   color: var(--color-muted-text);
 }
 
-/* a moderator's note: two lines at most, its own line breaks folded */
+/* a moderator's note, in full with its line breaks: the reader has no other page to read it on */
 .notifications-text-note {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
+  white-space: pre-line;
 }
 
 .notifications-actor {
