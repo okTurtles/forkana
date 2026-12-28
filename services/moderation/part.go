@@ -188,7 +188,7 @@ func mergeCase(ctx context.Context, doer *user_model.User, role moderation_model
 	// The case dependencies follow the reports: the merged case can then close, and the case
 	// it was merged into can't close before they are decided.
 	for _, reportIssue := range reportIssues {
-		if err := issues_model.RemoveIssueDependency(ctx, doer, issue, reportIssue, issues_model.DependencyTypeBlockedBy); err != nil && !issues_model.IsErrDependencyNotExists(err) {
+		if err := detachReport(ctx, doer, issue, reportIssue); err != nil {
 			return fmt.Errorf("unlink report from case: %w", err)
 		}
 		if err := issues_model.CreateIssueDependency(ctx, doer, intoIssue, reportIssue); err != nil && !issues_model.IsErrDependencyExists(err) {

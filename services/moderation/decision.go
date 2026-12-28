@@ -1082,12 +1082,22 @@ func detachHeldReports(ctx context.Context, doer *user_model.User, caseIssue *is
 		if reportIssue.IsClosed {
 			continue
 		}
-		err := issues_model.RemoveIssueDependency(ctx, doer, caseIssue, reportIssue, issues_model.DependencyTypeBlockedBy)
-		if err != nil && !issues_model.IsErrDependencyNotExists(err) {
+		if err := detachReport(ctx, doer, caseIssue, reportIssue); err != nil {
 			return fmt.Errorf("detach held report %d: %w", reportIssue.ID, err)
 		}
 	}
 	return nil
+}
+
+// detachReport removes a case's dependency on a reason issue, if it has one: a held report's is
+// gone once the case was decided, also after a reopen. RemoveIssueDependency can't be left to
+// find out: its error rolls the caller's transaction back, even when the caller ignores it.
+func detachReport(ctx context.Context, doer *user_model.User, caseIssue, reportIssue *issues_model.Issue) error {
+	exists, err := db.GetEngine(ctx).Where("issue_id = ? AND dependency_id = ?", caseIssue.ID, reportIssue.ID).Exist(new(issues_model.IssueDependency))
+	if err != nil || !exists {
+		return err
+	}
+	return issues_model.RemoveIssueDependency(ctx, doer, caseIssue, reportIssue, issues_model.DependencyTypeBlockedBy)
 }
 
 // addComment adds the decision to the case's timeline. Content is the note to the owner.
