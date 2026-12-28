@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 
+	activities_model "code.gitea.io/gitea/models/activities"
 	"code.gitea.io/gitea/models/db"
 	git_model "code.gitea.io/gitea/models/git"
 	issues_model "code.gitea.io/gitea/models/issues"
@@ -444,6 +445,39 @@ func TestRemoveSection(t *testing.T) {
 		assert.NotContains(t, readme(t), "## Career")
 		err = write(t, article.Owner, "Edited.\n")
 		assert.True(t, files_service.IsErrUserCannotCommit(err), "the owner's edit is still checked: %v", err)
+	})
+
+	t.Run("AnotherSectionAfterReopen", func(t *testing.T) {
+		// Each removal deletes text, so the owner is told of each, with its own part.
+		f.reset(t)
+		require.NoError(t, write(t, article.Owner, removeReadme))
+		_, err := db.Exec(ctx, "DELETE FROM notification")
+		require.NoError(t, err)
+		caseIssue := createQueueCases(t, f.casesRepo, []queueCase{{name: "s", repo: 1, section: "user-content-family", title: "Family", reason: spam, created: 3, assignee: m.ID, assigned: 1}})["s"]
+		_, err = db.Exec(ctx, "UPDATE moderation_case SET target_user_id = 2 WHERE issue_id = ?", caseIssue.ID)
+		require.NoError(t, err)
+		in := DecisionInput{Decision: moderation_model.DecisionRemoved, OwnerNote: "Unsourced.", RemoveScope: moderation_model.RemoveSection, OwnerAction: OwnerActionWarn}
+		_, err = ApplyDecision(ctx, m, caseIssue.ID, in)
+		require.NoError(t, err)
+		_, err = ReopenCase(ctx, o, caseIssue.ID, "Another section.")
+		require.NoError(t, err)
+		_, err = AssignToMe(ctx, m, caseIssue.ID)
+		require.NoError(t, err)
+		_, err = ChangeCasePart(ctx, m, caseIssue.ID, "user-content-career")
+		require.NoError(t, err)
+		_, err = ApplyDecision(ctx, m, caseIssue.ID, in)
+		require.NoError(t, err)
+
+		nl := activities_model.NotificationList{}
+		require.NoError(t, db.GetEngine(ctx).Where("source = ? AND user_id = 2", activities_model.NotificationSourceModeration).Asc("id").Find(&nl))
+		require.Len(t, nl, 2)
+		notices, err := LoadNotices(ctx, nl)
+		require.NoError(t, err)
+		first, second := notices[nl[0].ID], notices[nl[1].ID]
+		assert.Equal(t, NoticeWarning, first.Kind)
+		assert.Equal(t, "Family", first.Part.Title, "not where the case is now")
+		assert.Equal(t, NoticeRemoved, second.Kind, "the warning is kept, not given again")
+		assert.Equal(t, "Career", second.Part.Title)
 	})
 
 	t.Run("AuthorTombstone", func(t *testing.T) {

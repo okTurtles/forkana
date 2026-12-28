@@ -271,6 +271,13 @@ type ModerationDecisionMeta struct {
 	// Remove it supersedes: the scope it no longer removes, and its warning.
 	ReversedScope   string `json:"reversed_scope,omitempty"`
 	ReversedWarning bool   `json:"reversed_warning,omitempty"`
+	// WarningKept: OwnerAction is a warning that the superseded Remove already gave.
+	WarningKept bool `json:"warning_kept,omitempty"`
+	// SectionAnchor and SectionTitle are the case's part when it was decided: Change part can move
+	// the case after a reopen. The anchor is nil on decisions older than the fields, as "" is the
+	// whole article.
+	SectionAnchor *string `json:"section_anchor,omitempty"`
+	SectionTitle  string  `json:"section_title,omitempty"`
 }
 
 // Comment represents a comment in commit and issue page.

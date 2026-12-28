@@ -107,8 +107,12 @@ func loadOwnerNotices(ctx context.Context, alerts []*activities_model.Notificati
 }
 
 func ownerNotice(c *moderation_model.Case, d *issues_model.ModerationDecisionMeta, note string, readerID int64) *Notice {
+	section, title := c.SectionAnchor, c.SectionTitle
+	if d.SectionAnchor != nil {
+		section, title = *d.SectionAnchor, d.SectionTitle
+	}
 	n := &Notice{
-		Part:            reportedPart(c.SectionAnchor, c.SectionTitle),
+		Part:            reportedPart(section, title),
 		Scope:           d.Scope,
 		ReversedScope:   d.ReversedScope,
 		ReversedWarning: d.ReversedWarning && readerID == c.TargetUserID,
@@ -119,10 +123,11 @@ func ownerNotice(c *moderation_model.Case, d *issues_model.ModerationDecisionMet
 		n.Kind, n.DeadlineUnix = NoticeSourcesRequested, decisionDeadline(d)
 	case d.Decision != moderation_model.DecisionRemoved:
 		n.Kind = NoticeReversed
-	case d.OwnerAction == OwnerActionWarn && readerID == c.TargetUserID:
+	case d.OwnerAction == OwnerActionWarn && !d.WarningKept && readerID == c.TargetUserID:
 		n.Kind, n.Reason = NoticeWarning, c.Reason
 	default:
-		// who owns the article now isn't told that its earlier owner was warned
+		// who owns the article now isn't told that its earlier owner was warned, nor is a kept
+		// warning given again
 		n.Kind, n.Reason = NoticeRemoved, c.Reason
 	}
 	return n

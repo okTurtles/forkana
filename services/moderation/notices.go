@@ -161,17 +161,18 @@ func (d *decisionRun) notify(ctx context.Context) error {
 		return err
 	}
 	meta := moderation_model.DecisionOf(d.comment)
-	if !d.tellsOwner(meta) {
+	owner, warned := d.tellsOwner(meta)
+	if !owner && !warned {
 		if d.requested {
 			return endSourceRequest(ctx, d.c.IssueID)
 		}
 		return nil
 	}
-	owners, err := alertedOwners(ctx, repo, d.c, meta)
+	userIDs, err := alertedUsers(ctx, repo, d.c, owner, warned)
 	if err != nil {
 		return err
 	}
-	if err := activities_model.CreateModerationAlerts(ctx, owners, repo.ID, d.c.IssueID, d.comment.ID); err != nil {
+	if err := activities_model.CreateModerationAlerts(ctx, userIDs, repo.ID, d.c.IssueID, d.comment.ID); err != nil {
 		return fmt.Errorf("notify the owner: %w", err)
 	}
 	return nil
@@ -186,21 +187,25 @@ func endSourceRequest(ctx context.Context, caseIssueID int64) error {
 	return nil
 }
 
-// tellsOwner reports whether the decision tells the owner something new. No violation and
-// Resolved alone don't: they put nothing on the owner's record. A Remove that repeats the one it
-// supersedes, with the same scope and its warning kept, doesn't either.
-func (d *decisionRun) tellsOwner(meta *issues_model.ModerationDecisionMeta) bool {
-	if meta.Decision == moderation_model.DecisionSourcesRequested || meta.ReversedScope != "" || meta.ReversedWarning {
-		return true
+// tellsOwner reports whether the decision tells the article's owner something new, and whether it
+// tells the person warned something new about the warning. No violation and Resolved alone don't:
+// they put nothing on the owner's record.
+func (d *decisionRun) tellsOwner(meta *issues_model.ModerationDecisionMeta) (owner, warned bool) {
+	warned = meta.ReversedWarning || (meta.OwnerAction == OwnerActionWarn && !meta.WarningKept)
+	switch {
+	case meta.Decision == moderation_model.DecisionSourcesRequested || meta.ReversedScope != "":
+		return true, warned
+	case meta.Decision != moderation_model.DecisionRemoved:
+		return false, warned
+	case meta.Scope == moderation_model.RemoveSection:
+		// always a new commit that deletes text: removeSection refuses a part that is gone
+		return true, warned
 	}
-	if meta.Decision != moderation_model.DecisionRemoved {
-		return false
-	}
+	// Removing an article that the superseded decision already removed isn't news, unless the
+	// owner was asked for sources since.
 	was := moderation_model.DecisionOf(d.prior)
-	if was == nil || was.Decision != moderation_model.DecisionRemoved || was.Scope != meta.Scope {
-		return true
-	}
-	return meta.OwnerAction == OwnerActionWarn && !d.keepWarning
+	repeated := was != nil && was.Decision == moderation_model.DecisionRemoved && was.Scope == meta.Scope
+	return !repeated || d.requested, warned
 }
 
 // setReversed records in meta what the new decision reverses of the Remove it supersedes.
@@ -216,30 +221,32 @@ func setReversed(meta, was *issues_model.ModerationDecisionMeta) {
 	meta.ReversedWarning = was.OwnerAction == OwnerActionWarn && meta.OwnerAction != OwnerActionWarn
 }
 
-// alertedOwners returns who an owner's alert goes to: the article's owner now, or the owners
-// team of an organization, and the person a warning was given to or taken back from, who may
-// have transferred the article since.
-func alertedOwners(ctx context.Context, repo *repo_model.Repository, c *moderation_model.Case, meta *issues_model.ModerationDecisionMeta) ([]int64, error) {
-	if err := repo.LoadOwner(ctx); err != nil {
-		return nil, fmt.Errorf("load the article's owner: %w", err)
-	}
+// alertedUsers returns who a decision's alert goes to. owner: the article's owner now, or the
+// owners team of an organization. warned: the person a warning was given to or taken back from,
+// who may have transferred the article since.
+func alertedUsers(ctx context.Context, repo *repo_model.Repository, c *moderation_model.Case, owner, warned bool) ([]int64, error) {
 	var ids []int64
-	if repo.Owner.IsOrganization() {
-		team, err := organization.OrgFromUser(repo.Owner).GetOwnerTeam(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("get the owners team: %w", err)
+	if owner {
+		if err := repo.LoadOwner(ctx); err != nil {
+			return nil, fmt.Errorf("load the article's owner: %w", err)
 		}
-		members, err := organization.GetTeamMembers(ctx, &organization.SearchMembersOptions{TeamID: team.ID})
-		if err != nil {
-			return nil, fmt.Errorf("get the owners: %w", err)
+		if repo.Owner.IsOrganization() {
+			team, err := organization.OrgFromUser(repo.Owner).GetOwnerTeam(ctx)
+			if err != nil {
+				return nil, fmt.Errorf("get the owners team: %w", err)
+			}
+			members, err := organization.GetTeamMembers(ctx, &organization.SearchMembersOptions{TeamID: team.ID})
+			if err != nil {
+				return nil, fmt.Errorf("get the owners: %w", err)
+			}
+			for _, m := range members {
+				ids = append(ids, m.ID)
+			}
+		} else {
+			ids = append(ids, repo.OwnerID)
 		}
-		for _, m := range members {
-			ids = append(ids, m.ID)
-		}
-	} else {
-		ids = append(ids, repo.OwnerID)
 	}
-	if (meta.OwnerAction == OwnerActionWarn || meta.ReversedWarning) && c.TargetUserID != 0 && !slices.Contains(ids, c.TargetUserID) {
+	if warned && c.TargetUserID != 0 && !slices.Contains(ids, c.TargetUserID) {
 		ids = append(ids, c.TargetUserID)
 	}
 	return ids, nil

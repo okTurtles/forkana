@@ -56,35 +56,42 @@ func TestTellsOwner(t *testing.T) {
 	for name, tc := range map[string]struct {
 		was, now        *issues_model.ModerationDecisionMeta
 		keepWarning     bool
-		want            bool
+		requested       bool // sources were requested since the reopen
+		owner, warned   bool
 		reversedScope   string
 		reversedWarning bool
 	}{
-		"Dismissed":            {now: other(moderation_model.DecisionDismissed)},
-		"Resolved":             {now: other(moderation_model.DecisionResolved)},
-		"SourcesRequested":     {now: other(moderation_model.DecisionSourcesRequested), want: true},
-		"Removed":              {now: remove(section, OwnerActionNone), want: true},
-		"DismissedToRemoved":   {was: other(moderation_model.DecisionDismissed), now: remove(section, OwnerActionNone), want: true},
-		"SameAgain":            {was: remove(section, OwnerActionNone), now: remove(section, OwnerActionNone)},
-		"SameWarningKept":      {was: remove(section, OwnerActionWarn), now: remove(section, OwnerActionWarn), keepWarning: true},
-		"WarnedAnew":           {was: remove(section, OwnerActionWarn), now: remove(section, OwnerActionWarn), want: true},
-		"WarningAdded":         {was: remove(section, OwnerActionNone), now: remove(section, OwnerActionWarn), want: true},
-		"WarningDropped":       {was: remove(section, OwnerActionWarn), now: remove(section, OwnerActionNone), want: true, reversedWarning: true},
-		"SectionToArticle":     {was: remove(section, OwnerActionNone), now: remove(article, OwnerActionNone), want: true},
-		"ArticleToSection":     {was: remove(article, OwnerActionNone), now: remove(section, OwnerActionNone), want: true, reversedScope: article},
-		"RemovedToDismissed":   {was: remove(article, OwnerActionWarn), now: other(moderation_model.DecisionDismissed), want: true, reversedScope: article, reversedWarning: true},
-		"DismissedToResolved":  {was: other(moderation_model.DecisionDismissed), now: other(moderation_model.DecisionResolved)},
-		"RemovedThenRequested": {was: remove(section, OwnerActionNone), now: other(moderation_model.DecisionSourcesRequested), want: true, reversedScope: section},
+		"Dismissed":             {now: other(moderation_model.DecisionDismissed)},
+		"Resolved":              {now: other(moderation_model.DecisionResolved)},
+		"SourcesRequested":      {now: other(moderation_model.DecisionSourcesRequested), owner: true},
+		"Removed":               {now: remove(section, OwnerActionNone), owner: true},
+		"Warned":                {now: remove(section, OwnerActionWarn), owner: true, warned: true},
+		"DismissedToRemoved":    {was: other(moderation_model.DecisionDismissed), now: remove(article, OwnerActionNone), owner: true},
+		"ArticleAgain":          {was: remove(article, OwnerActionNone), now: remove(article, OwnerActionNone)},
+		"ArticleAgainRequested": {was: remove(article, OwnerActionNone), now: remove(article, OwnerActionNone), requested: true, owner: true},
+		"ArticleWarningKept":    {was: remove(article, OwnerActionWarn), now: remove(article, OwnerActionWarn), keepWarning: true},
+		"SectionAgain":          {was: remove(section, OwnerActionNone), now: remove(section, OwnerActionNone), owner: true},
+		"SectionWarningKept":    {was: remove(section, OwnerActionWarn), now: remove(section, OwnerActionWarn), keepWarning: true, owner: true},
+		"WarnedAnew":            {was: remove(article, OwnerActionWarn), now: remove(article, OwnerActionWarn), warned: true},
+		"WarningAdded":          {was: remove(article, OwnerActionNone), now: remove(article, OwnerActionWarn), warned: true},
+		"WarningDropped":        {was: remove(article, OwnerActionWarn), now: remove(article, OwnerActionNone), warned: true, reversedWarning: true},
+		"SectionToArticle":      {was: remove(section, OwnerActionNone), now: remove(article, OwnerActionNone), owner: true},
+		"ArticleToSection":      {was: remove(article, OwnerActionNone), now: remove(section, OwnerActionNone), owner: true, reversedScope: article},
+		"RemovedToDismissed":    {was: remove(article, OwnerActionWarn), now: other(moderation_model.DecisionDismissed), owner: true, warned: true, reversedScope: article, reversedWarning: true},
+		"DismissedToResolved":   {was: other(moderation_model.DecisionDismissed), now: other(moderation_model.DecisionResolved)},
 	} {
 		t.Run(name, func(t *testing.T) {
+			tc.now.WarningKept = tc.keepWarning
 			setReversed(tc.now, tc.was)
 			assert.Equal(t, tc.reversedScope, tc.now.ReversedScope)
 			assert.Equal(t, tc.reversedWarning, tc.now.ReversedWarning)
-			d := &decisionRun{keepWarning: tc.keepWarning}
+			d := &decisionRun{requested: tc.requested}
 			if tc.was != nil {
 				d.prior = &issues_model.Comment{Type: issues_model.CommentTypeModerationDecision, CommentMetaData: &issues_model.CommentMetaData{ModerationDecision: tc.was}}
 			}
-			assert.Equal(t, tc.want, d.tellsOwner(tc.now))
+			owner, warned := d.tellsOwner(tc.now)
+			assert.Equal(t, tc.owner, owner)
+			assert.Equal(t, tc.warned, warned)
 		})
 	}
 }
@@ -288,6 +295,19 @@ func TestModerationNotices(t *testing.T) {
 		assert.Equal(t, 1, unread(t, alert, 2), "the reversal replaces the warning")
 	})
 
+	t.Run("RemovedAgainAfterRequest", func(t *testing.T) {
+		reset(t)
+		c := createQueueCases(t, f.casesRepo, []queueCase{mine("c", "career", noSource)})["c"]
+		decide(t, c, removeArticle("Removed."))
+		reopen(t, c)
+		decide(t, c, requested)
+		assert.Equal(t, NoticeSourcesRequested, notice(t, alert, 2).Kind)
+		decide(t, c, removeArticle("No source came."))
+		n := notice(t, alert, 2)
+		assert.Equal(t, NoticeRemoved, n.Kind)
+		assert.Equal(t, "No source came.", n.Note)
+	})
+
 	t.Run("Transferred", func(t *testing.T) {
 		reset(t)
 		c := createQueueCases(t, f.casesRepo, []queueCase{mine("c", "career", spam)})["c"]
@@ -297,6 +317,11 @@ func TestModerationNotices(t *testing.T) {
 		decide(t, c, in)
 		assert.Equal(t, NoticeWarning, notice(t, alert, 9).Kind)
 		assert.Equal(t, NoticeRemoved, notice(t, alert, 2).Kind, "the owner now isn't told of it")
+
+		reopen(t, c)
+		decide(t, c, removeArticle("Still removed."))
+		assert.Len(t, rows(t, alert, 2), 1, "nothing new for the owner now")
+		assert.True(t, notice(t, alert, 9).ReversedWarning)
 	})
 
 	t.Run("Organization", func(t *testing.T) {

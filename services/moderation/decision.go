@@ -646,7 +646,7 @@ func (d *decisionRun) closeCase(ctx context.Context) (*DecisionResult, error) {
 
 	meta := &issues_model.ModerationDecisionMeta{Decision: d.in.Decision, ReporterNote: d.in.ReporterNote}
 	if d.in.Decision == moderation_model.DecisionRemoved {
-		meta.Scope, meta.OwnerAction = d.in.RemoveScope, d.in.OwnerAction
+		meta.Scope, meta.OwnerAction, meta.WarningKept = d.in.RemoveScope, d.in.OwnerAction, d.keepWarning
 	}
 	setReversed(meta, moderation_model.DecisionOf(prior))
 	comment, err := d.addComment(ctx, d.in.OwnerNote, meta)
@@ -1126,6 +1126,8 @@ func detachReport(ctx context.Context, doer *user_model.User, caseIssue, reportI
 
 // addComment adds the decision to the case's timeline. Content is the note to the owner.
 func (d *decisionRun) addComment(ctx context.Context, content string, meta *issues_model.ModerationDecisionMeta) (*issues_model.Comment, error) {
+	section := d.c.SectionAnchor // a copy: the case can still move
+	meta.SectionAnchor, meta.SectionTitle = &section, d.c.SectionTitle
 	comment, err := issues_model.CreateComment(ctx, &issues_model.CreateCommentOptions{
 		Type:               issues_model.CommentTypeModerationDecision,
 		Doer:               d.doer,
