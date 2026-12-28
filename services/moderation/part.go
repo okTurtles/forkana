@@ -195,6 +195,15 @@ func mergeCase(ctx context.Context, doer *user_model.User, role moderation_model
 			return fmt.Errorf("link report to case: %w", err)
 		}
 	}
+	requested, err := loadSourcesRequested(ctx, c)
+	if err != nil {
+		return err
+	}
+	if requested {
+		if err := endSourceRequest(ctx, c.IssueID); err != nil {
+			return err
+		}
+	}
 	if err := moderation_model.MoveReports(ctx, c.IssueID, into.IssueID); err != nil {
 		return fmt.Errorf("move reports: %w", err)
 	}

@@ -267,6 +267,10 @@ type ModerationDecisionMeta struct {
 	Deadline     string `json:"deadline,omitempty"`
 	FlaggedCount int    `json:"flagged_count,omitempty"`
 	OwnerAction  string `json:"owner_action,omitempty"`
+	// ReversedScope and ReversedWarning are what this decision on a reopened case reversed of the
+	// Remove it supersedes: the scope it no longer removes, and its warning.
+	ReversedScope   string `json:"reversed_scope,omitempty"`
+	ReversedWarning bool   `json:"reversed_warning,omitempty"`
 }
 
 // Comment represents a comment in commit and issue page.
