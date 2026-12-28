@@ -55,6 +55,13 @@ const (
 	// maintain an article. Like NotificationSourceRepoTransferRejected it reuses the
 	// existing SMALLINT "source" column, so it needs no migration.
 	NotificationSourceArticleCollaboratorInvite
+	// NotificationSourceModeration tells an article's owner about a moderation decision on it:
+	// IssueID is the case and CommentID the decision comment, both in the private cases
+	// repository (notification_moderation.go).
+	NotificationSourceModeration
+	// NotificationSourceModerationOutcome tells a reporter the outcome of a report they sent:
+	// IssueID is the first reason issue of the send, in the private cases repository.
+	NotificationSourceModerationOutcome
 )
 
 // Notification represents a notification
@@ -287,12 +294,14 @@ func updateIssueNotification(ctx context.Context, userID, issueID, commentID, up
 	return err
 }
 
-// GetIssueNotification return the notification about an issue
+// GetIssueNotification return the notification about an issue. A moderation row isn't one, though
+// it has an issue id: marking the issue read or commenting on it must not change it.
 func GetIssueNotification(ctx context.Context, userID, issueID int64) (*Notification, error) {
 	notification := new(Notification)
 	_, err := db.GetEngine(ctx).
 		Where("user_id = ?", userID).
 		And("issue_id = ?", issueID).
+		NotIn("source", moderationSources).
 		Get(notification)
 	return notification, err
 }
@@ -325,7 +334,7 @@ func (n *Notification) loadRepo(ctx context.Context) (err error) {
 }
 
 func (n *Notification) loadIssue(ctx context.Context) (err error) {
-	if n.Issue == nil && n.IssueID != 0 {
+	if n.Issue == nil && n.IssueID != 0 && !n.IsModeration() {
 		n.Issue, err = issues_model.GetIssueByID(ctx, n.IssueID)
 		if err != nil {
 			return fmt.Errorf("getIssueByID [%d]: %w", n.IssueID, err)
@@ -336,7 +345,7 @@ func (n *Notification) loadIssue(ctx context.Context) (err error) {
 }
 
 func (n *Notification) loadComment(ctx context.Context) (err error) {
-	if n.Comment == nil && n.CommentID != 0 {
+	if n.Comment == nil && n.CommentID != 0 && !n.IsModeration() {
 		n.Comment, err = issues_model.GetCommentByID(ctx, n.CommentID)
 		if err != nil {
 			if issues_model.IsErrCommentNotExist(err) {
@@ -381,7 +390,8 @@ func (n *Notification) HTMLURL(ctx context.Context) string {
 		return n.Issue.HTMLURL(ctx)
 	case NotificationSourceCommit:
 		return n.Repository.CommitHTMLURL(n.CommitID, ctx)
-	case NotificationSourceRepository, NotificationSourceRepoTransferRejected, NotificationSourceArticleCollaboratorInvite:
+	case NotificationSourceRepository, NotificationSourceRepoTransferRejected, NotificationSourceArticleCollaboratorInvite,
+		NotificationSourceModeration, NotificationSourceModerationOutcome:
 		return n.Repository.HTMLURL(ctx)
 	}
 	return ""
@@ -397,7 +407,8 @@ func (n *Notification) Link(ctx context.Context) string {
 		return n.Issue.Link()
 	case NotificationSourceCommit:
 		return n.Repository.CommitLink(n.CommitID, ctx)
-	case NotificationSourceRepository, NotificationSourceRepoTransferRejected, NotificationSourceArticleCollaboratorInvite:
+	case NotificationSourceRepository, NotificationSourceRepoTransferRejected, NotificationSourceArticleCollaboratorInvite,
+		NotificationSourceModeration, NotificationSourceModerationOutcome:
 		return n.Repository.LinkCtx(ctx)
 	}
 	return ""

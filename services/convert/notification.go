@@ -74,7 +74,9 @@ func ToNotificationThread(ctx context.Context, n *activities_model.Notification)
 			URL:     url,
 			HTMLURL: url,
 		}
-	case activities_model.NotificationSourceRepository, activities_model.NotificationSourceRepoTransferRejected, activities_model.NotificationSourceArticleCollaboratorInvite:
+	case activities_model.NotificationSourceRepository, activities_model.NotificationSourceRepoTransferRejected, activities_model.NotificationSourceArticleCollaboratorInvite,
+		// a moderation row tells the article only: its case is private
+		activities_model.NotificationSourceModeration, activities_model.NotificationSourceModerationOutcome:
 		result.Subject = &api.NotificationSubject{
 			Type:  api.NotifySubjectRepository,
 			Title: n.Repository.FullName(),

@@ -71,7 +71,8 @@ func subjectToSource(value []string) (result []activities_model.NotificationSour
 			result = append(result, activities_model.NotificationSourceCommit)
 		case "repository":
 			// All these sources surface through the API as a "Repository" subject.
-			result = append(result, activities_model.NotificationSourceRepository, activities_model.NotificationSourceRepoTransferRejected, activities_model.NotificationSourceArticleCollaboratorInvite)
+			result = append(result, activities_model.NotificationSourceRepository, activities_model.NotificationSourceRepoTransferRejected, activities_model.NotificationSourceArticleCollaboratorInvite,
+				activities_model.NotificationSourceModeration, activities_model.NotificationSourceModerationOutcome)
 		}
 	}
 	return result

@@ -81,6 +81,7 @@ func createOrUpdateIssueNotifications(ctx context.Context, issueID, commentID, n
 	var toNotify container.Set[int64]
 	notifications, err := db.Find[Notification](ctx, FindNotificationOptions{
 		IssueID: issueID,
+		Source:  []NotificationSource{NotificationSourceIssue, NotificationSourcePullRequest},
 	})
 	if err != nil {
 		return err
@@ -254,7 +255,7 @@ func (nl NotificationList) LoadRepos(ctx context.Context) (repo_model.Repository
 func (nl NotificationList) getPendingIssueIDs() []int64 {
 	ids := make(container.Set[int64], len(nl))
 	for _, notification := range nl {
-		if notification.Issue != nil {
+		if notification.Issue != nil || notification.IsModeration() {
 			continue
 		}
 		ids.Add(notification.IssueID)
@@ -299,7 +300,7 @@ func (nl NotificationList) LoadIssues(ctx context.Context) ([]int, error) {
 	failures := []int{}
 
 	for i, notification := range nl {
-		if notification.Issue == nil {
+		if notification.Issue == nil && !notification.IsModeration() {
 			notification.Issue = issues[notification.IssueID]
 			if notification.Issue == nil {
 				if notification.IssueID != 0 {
@@ -335,7 +336,7 @@ func (nl NotificationList) Without(failures []int) NotificationList {
 func (nl NotificationList) getPendingCommentIDs() []int64 {
 	ids := make(container.Set[int64], len(nl))
 	for _, notification := range nl {
-		if notification.CommentID == 0 || notification.Comment != nil {
+		if notification.CommentID == 0 || notification.Comment != nil || notification.IsModeration() {
 			continue
 		}
 		ids.Add(notification.CommentID)
@@ -438,7 +439,7 @@ func (nl NotificationList) LoadComments(ctx context.Context) ([]int, error) {
 
 	failures := []int{}
 	for i, notification := range nl {
-		if notification.CommentID > 0 && notification.Comment == nil && comments[notification.CommentID] != nil {
+		if notification.CommentID > 0 && !notification.IsModeration() && notification.Comment == nil && comments[notification.CommentID] != nil {
 			notification.Comment = comments[notification.CommentID]
 			if notification.Comment == nil {
 				log.Error("Notification[%d]: CommentID[%d] failed to load", notification.ID, notification.CommentID)
