@@ -1,0 +1,40 @@
+{{/* The text of a moderation row (#523, #526). Takes .Notification and .Notice, a
+     moderation_service.Notice, nil when its case is gone. The link marks the row read and goes to
+     the article. No actor: the reader isn't told which moderator decided. The notes are plain
+     text. */}}
+{{$n := .Notice}}
+{{$repo := .Notification.Repository}}
+{{$article := $repo.GetSubject ctx}}
+<a class="notifications-link" href="{{AppSubUrl}}/notifications/{{.Notification.ID}}/open">
+	{{if not $n}}
+		<span class="notifications-text-title">{{ctx.Locale.Tr "notification.moderation.update" $article}}</span>
+		<span class="notifications-text-detail">{{$repo.OwnerName}} / {{$repo.Name}}</span>
+	{{else if eq $n.Kind "outcome"}}
+		<span class="notifications-text-title">{{ctx.Locale.Tr (print "notification.moderation.report." (or $n.Result "mixed")) $article}}</span>
+		{{range $n.Reasons}}
+			<span class="notifications-text-detail">
+				{{- template "user/notification/moderation_part" .Part}} · {{ctx.Locale.Tr (print "help.report." .Reason.LocaleKey ".name")}}: {{/* */ -}}
+				{{- if eq .Kind "sources_requested"}}{{ctx.Locale.Tr "notification.moderation.outcome.sources_requested" (DateUtils.AbsoluteShort .DeadlineUnix)}}
+				{{- else if and (eq .Kind "upheld") .Action}}{{ctx.Locale.Tr (print "notification.moderation.outcome.upheld_" .Action)}}
+				{{- else}}{{ctx.Locale.Tr (print "notification.moderation.outcome." .Kind)}}{{end -}}
+			</span>
+			{{if .Note}}<span class="notifications-text-detail notifications-text-note">{{.Note}}</span>{{end}}
+		{{end}}
+	{{else}}
+		<span class="notifications-text-title">
+			{{- if eq $n.Kind "removed"}}{{ctx.Locale.Tr (print "notification.moderation.removed_" $n.Scope) $article}}
+			{{- else if eq $n.Kind "reversed"}}{{ctx.Locale.Tr (print "notification.moderation.reversed_" $n.ReversedScope) $article}}
+			{{- else if and (eq $n.Kind "sources_requested") (eq $n.Part.Kind "whole")}}{{ctx.Locale.Tr "notification.moderation.sources_requested_whole" $article}}
+			{{- else}}{{ctx.Locale.Tr (print "notification.moderation." $n.Kind) $article}}{{end -}}
+		</span>
+		<span class="notifications-text-detail">
+			{{- if eq $n.Kind "sources_requested"}}{{ctx.Locale.Tr "notification.moderation.source_by" (DateUtils.AbsoluteShort $n.DeadlineUnix)}} · {{end}}
+			{{- if $n.Reason}}{{ctx.Locale.Tr (print "help.report." $n.Reason.LocaleKey ".name")}} · {{end}}
+			{{- if eq $n.Kind "warning"}}{{ctx.Locale.Tr (print "notification.moderation.outcome.upheld_" $n.Scope "_removed")}} · {{end}}
+			{{- template "user/notification/moderation_part" $n.Part}}
+			{{- if and (eq $n.Scope "section") (eq $n.ReversedScope "article")}} · {{ctx.Locale.Tr "notification.moderation.article_back"}}{{end}}
+			{{- if $n.ReversedWarning}} · {{ctx.Locale.Tr "notification.moderation.warning_reversed"}}{{end -}}
+		</span>
+		{{if $n.Note}}<span class="notifications-text-detail notifications-text-note">{{$n.Note}}</span>{{end}}
+	{{end}}
+</a>

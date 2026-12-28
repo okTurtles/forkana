@@ -1904,6 +1904,7 @@ func registerWebRoutes(m *web.Router) {
 		m.Post("/status", user.NotificationStatusPost)
 		m.Post("/purge", user.NotificationPurgePost)
 		m.Get("/new", user.NewAvailable)
+		m.Get("/{id}/open", user.OpenModerationNotification)
 	}, reqSignIn)
 
 	if setting.API.EnableSwagger {

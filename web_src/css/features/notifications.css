@@ -194,7 +194,7 @@
   color: var(--color-text-primary);
 }
 
-.notifications-icon.notifications-icon-invites {
+.notifications-icon:is(.notifications-icon-invites, .notifications-icon-moderation) {
   background: var(--color-warning-bg);
 }
 
@@ -237,6 +237,15 @@
   font-size: 12px;
   line-height: 16px;
   color: var(--color-muted-text);
+}
+
+/* a moderator's note: two lines at most, its own line breaks folded */
+.notifications-text-note {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
 }
 
 .notifications-actor {

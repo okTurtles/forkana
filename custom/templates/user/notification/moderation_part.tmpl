@@ -1,0 +1,2 @@
+{{/* The name of a part of an article. Takes a moderation_service.ArticlePart. */}}
+{{- if eq .Kind "whole"}}{{ctx.Locale.Tr "moderation.queue.whole_article"}}{{else if eq .Kind "intro"}}{{ctx.Locale.Tr "moderation.queue.introduction"}}{{else}}{{.Title}}{{end -}}
