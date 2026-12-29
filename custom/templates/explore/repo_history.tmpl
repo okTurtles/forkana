@@ -238,6 +238,11 @@
     </div>
     {{end}}
 
+    {{/* #545: the owner's red banner when the moderators asked for sources (Banner / Candidate
+    for removal (owner) 8159:4227): only with the article on screen, and followed by
+    repo-history.ts like the transfer notice */}}
+    {{if $articleRendered}}{{template "shared/repo/source_requests_banner" .}}{{end}}
+
     {{/* The sign-in banner of the Edit tab (#434 item 13, figma Announcement 641:65699):
          #fff8c5 with a #d4a72c 40% rule above and below, 8px 48px padding, the alert icon and
          the dismiss cross #9a6700, the message Inter 400 14/20. It is only rendered in a

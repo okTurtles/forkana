@@ -54,6 +54,8 @@ func testModerationOwnerSources(t *testing.T, u *url.URL) {
 	require.NoError(t, err)
 
 	const early, career = "user-content-early-life", "user-content-career"
+	// the moderators' note is plain text: its HTML and its Markdown are shown as they are
+	const ownerNote = "When was it? <b>Bold</b> **star**"
 	content := "Intro.\n\n## Early life\n\nBorn in 1900.\n\n## Career\n\nWorked at NASA.\n"
 	ownerSession := loginUser(t, article.Owner.Name)
 	adminSession := loginUser(t, admin.Name)
@@ -87,7 +89,7 @@ func testModerationOwnerSources(t *testing.T, u *url.URL) {
 	}
 	requestSources := func(t *testing.T, issue *issues_model.Issue, passages ...int64) {
 		t.Helper()
-		_, err := moderation_service.ApplyDecision(ctx, admin, issue.ID, moderation_service.DecisionInput{Decision: moderation_model.DecisionSourcesRequested, OwnerNote: "When was it?", Passages: passages})
+		_, err := moderation_service.ApplyDecision(ctx, admin, issue.ID, moderation_service.DecisionInput{Decision: moderation_model.DecisionSourcesRequested, OwnerNote: ownerNote, Passages: passages})
 		require.NoError(t, err)
 	}
 	attention := func(t *testing.T, issue *issues_model.Issue) string {
@@ -147,15 +149,52 @@ func testModerationOwnerSources(t *testing.T, u *url.URL) {
 		// for when the page's markup shows the requests
 		assert.NotContains(t, body, moderation_service.CaseLink(issue.Index))
 		assert.NotContains(t, body, "Explained.")
-		page(t, ownerSession, "?mode=edit")
+
+		// #545: the banner, the moderators' note and the marker on the flagged block
+		addSources := `href="` + articleURL + `?view=article&amp;mode=edit"`
+		for _, want := range []string{
+			`id="article-source-banner"`, "A section may be removed: 1 claim needs a source by",
+			`<a class="forkana-link" href="#` + early + `"><strong>Early life</strong></a> needs a source.`,
+			`data-role="article-source-note"`, "Note from the moderation team", "0 of 1 flagged claims sourced",
+			"When was it? &lt;b&gt;Bold&lt;/b&gt; **star**", "/help/contributing-guidelines",
+			`data-source-flag="` + passage.Range + `"`, "Needs a source", "Cite this", addSources,
+		} {
+			assert.Contains(t, body, want)
+		}
+		assert.NotContains(t, body, "<b>Bold</b>", "the note is plain text")
+		assert.NotContains(t, body, "<strong>star</strong>", "the note isn't Markdown")
+		assert.NotContains(t, body, `data-role="article-source-claim"`, "the claim is marked in the article, not listed")
+		assert.NotContains(t, body, "Reply to moderators", "Reply comes with #576")
+		// the edit mode has no rendered blocks: the claim is listed under the note
+		edit := page(t, ownerSession, "?mode=edit")
+		assert.Contains(t, edit, `id="article-source-banner"`)
+		assert.Contains(t, edit, `data-role="article-source-note"`)
+		assert.Contains(t, edit, "<q>Born in 1900.</q>")
+		assert.Contains(t, edit, `href="`+articleURL+`?view=article&amp;mode=read#`+early+`"`, "the part's link goes to the read mode")
+		assert.NotContains(t, edit, "data-source-flag=")
+		// the case page lists the flagged claim, to mark sourced; nothing to keep waiting on
+		casePage := adminSession.MakeRequest(t, NewRequest(t, "GET", moderation_service.CaseLink(issue.Index)), http.StatusOK).Body.String()
+		assert.Contains(t, casePage, `data-sourced-url="`+moderation_service.CaseLink(issue.Index)+`/sourced"`)
+		assert.Contains(t, casePage, fmt.Sprintf(`data-passage="%d"`, subs[0].ID))
+		assert.Contains(t, casePage, `data-mark-sourced="true"`)
+		assert.Contains(t, casePage, "“Born in 1900.”")
+		assert.Contains(t, casePage, "0 of 1 sourced")
+		assert.NotContains(t, casePage, "data-keep-waiting-url", "the case waits for the owner already")
 
 		readerSession := loginUser(t, reader.Name)
-		assert.NotContains(t, page(t, readerSession, ""), mark, "a reader")
-		assert.NotContains(t, page(t, nil, ""), mark, "signed out")
-		assert.NotContains(t, page(t, adminSession, ""), mark, "a moderator uses the case page")
+		const banner, note = "article-source-banner", "article-source-note"
+		for name, s := range map[string]*TestSession{"a reader": readerSession, "signed out": nil, "a moderator uses the case page": adminSession} {
+			other := page(t, s, "")
+			assert.NotContains(t, other, mark, name)
+			assert.NotContains(t, other, banner, name)
+			assert.NotContains(t, other, note, name)
+		}
 		commit, _, err := moderation_service.ArticleFormParts(ctx, article, "")
 		require.NoError(t, err)
-		assert.NotContains(t, page(t, ownerSession, "?version="+commit), mark, "a version of the article")
+		version := page(t, ownerSession, "?version="+commit)
+		assert.NotContains(t, version, mark, "a version of the article")
+		assert.NotContains(t, version, banner, "a version of the article")
+		assert.NotContains(t, version, note, "a version of the article")
 
 		row := &repo_model.ArticleCollaborator{RepoID: article.ID, UserID: reader.ID, InviterID: article.OwnerID, Role: repo_model.ArticleCollaboratorRoleMaintainer, Status: repo_model.ArticleCollaboratorStatusPending}
 		require.NoError(t, db.Insert(ctx, row))
@@ -178,6 +217,21 @@ func testModerationOwnerSources(t *testing.T, u *url.URL) {
 		assert.Equal(t, "bad_passages", post(t, adminSession, issue, "sourced", map[string]string{"passage": "99999", "sourced": "true"}, http.StatusUnprocessableEntity))
 	})
 
+	// #545: every claim sourced, the banner says so, without the part or Add sources
+	t.Run("AllSourced", func(t *testing.T) {
+		passage := map[string]string{"passage": strconv.FormatInt(subs[0].ID, 10), "sourced": "true"}
+		post(t, adminSession, issue, "sourced", passage, http.StatusOK)
+		body := page(t, ownerSession, "")
+		assert.Contains(t, body, "Every flagged claim is sourced. The moderators will close the request.")
+		assert.Contains(t, body, "1 of 1 flagged claims sourced")
+		assert.NotContains(t, body, "article-source-banner-body")
+		assert.NotContains(t, body, "article-source-banner-add")
+		assert.NotContains(t, body, "data-source-flag=", "no marker on a sourced claim")
+		passage["sourced"] = "false"
+		post(t, adminSession, issue, "sourced", passage, http.StatusOK)
+		assert.Contains(t, page(t, ownerSession, ""), "article-source-banner-add")
+	})
+
 	// Each edit brings the case back, and Keep waiting hands it to the owner again.
 	keepWaiting := func(t *testing.T) {
 		t.Helper()
@@ -191,7 +245,14 @@ func testModerationOwnerSources(t *testing.T, u *url.URL) {
 		assert.Empty(t, attention(t, issue), "another section")
 		testEditFile(t, ownerSession, "user2", "repo1", "master", "README.md", edited("1901"))
 		assert.Equal(t, moderation_model.AttentionSourceAdded, attention(t, issue))
+		// #545: the case came back before the deadline, so the case page offers Keep waiting;
+		// the passage changed, and the owner sees it so
+		casePage := adminSession.MakeRequest(t, NewRequest(t, "GET", moderation_service.CaseLink(issue.Index)), http.StatusOK).Body.String()
+		assert.Contains(t, casePage, `data-keep-waiting-url="`+moderation_service.CaseLink(issue.Index)+`/keep-waiting"`)
+		assert.Contains(t, page(t, ownerSession, ""), "Changed since it was reported")
 		keepWaiting(t)
+		casePage = adminSession.MakeRequest(t, NewRequest(t, "GET", moderation_service.CaseLink(issue.Index)), http.StatusOK).Body.String()
+		assert.NotContains(t, casePage, "data-keep-waiting-url")
 	})
 
 	t.Run("GitPush", func(t *testing.T) {
@@ -244,6 +305,29 @@ func testModerationOwnerSources(t *testing.T, u *url.URL) {
 		_, err := moderation_service.ApplyDecision(ctx, admin, spam.ID, moderation_service.DecisionInput{Decision: moderation_model.DecisionRemoved, OwnerNote: "Off topic.", RemoveScope: moderation_model.RemoveSection})
 		require.NoError(t, err)
 		assert.Empty(t, attention(t, whole))
+
+		// #545: two requests, the one due first fully sourced: the banner is about the other,
+		// the whole article, and counts no other part
+		now := time.Now().Unix()
+		_, err = db.Exec(ctx, "UPDATE issue SET deadline_unix = ? WHERE id = ?", now+86400, issue.ID)
+		require.NoError(t, err)
+		_, err = db.Exec(ctx, "UPDATE issue SET deadline_unix = ? WHERE id = ?", now+5*86400, whole.ID)
+		require.NoError(t, err)
+		passage := map[string]string{"passage": strconv.FormatInt(subs[0].ID, 10), "sourced": "true"}
+		post(t, adminSession, issue, "sourced", passage, http.StatusOK)
+		body := page(t, ownerSession, "")
+		assert.Contains(t, body, "This article may be removed: 1 claim needs a source by")
+		assert.Contains(t, body, "This article needs a source.")
+		assert.NotContains(t, body, "A section may be removed")
+		assert.NotContains(t, body, "other part")
+		assert.Contains(t, body, "article-source-banner-add")
+		assert.Contains(t, body, "1 of 2 flagged claims sourced")
+		passage["sourced"] = "false"
+		post(t, adminSession, issue, "sourced", passage, http.StatusOK)
+		// both open again: the section's, due first, and the whole article as the other part
+		body = page(t, ownerSession, "")
+		assert.Contains(t, body, "A section may be removed: 1 claim needs a source by")
+		assert.Contains(t, body, "1 other part needs one too.")
 	})
 
 	t.Run("DeadlinePassed", func(t *testing.T) {
@@ -262,6 +346,10 @@ func testModerationOwnerSources(t *testing.T, u *url.URL) {
 
 	t.Run("Resolved", func(t *testing.T) {
 		post(t, adminSession, issue, "sourced", map[string]string{"passage": strconv.FormatInt(subs[0].ID, 10), "sourced": "true"}, http.StatusOK)
+		// #545: the case page offers to take the mark back
+		casePage := adminSession.MakeRequest(t, NewRequest(t, "GET", moderation_service.CaseLink(issue.Index)), http.StatusOK).Body.String()
+		assert.Contains(t, casePage, `data-mark-sourced="false"`)
+		assert.Contains(t, casePage, "1 of 1 sourced")
 		_, err := moderation_service.ApplyDecision(ctx, admin, issue.ID, moderation_service.DecisionInput{Decision: moderation_model.DecisionResolved, OwnerNote: "Thanks."})
 		require.NoError(t, err)
 		c, err := moderation_model.GetCase(ctx, issue.ID)

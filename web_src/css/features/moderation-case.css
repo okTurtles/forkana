@@ -985,6 +985,7 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  gap: 8px; /* Keep waiting before Apply decision (#545) */
   height: 64px;
   /* it ends the page flush with the window: it pulls itself over the page's 40px bottom
      padding (on a phone, the :has() rule drops that padding instead) */
@@ -1016,11 +1017,47 @@
 
 /* Request sources' passages: the quote (Inter 400 13/20, as the frozen copy), then its section
    and report count as a caption */
-.moderation-passages .moderation-passage-quote {
+.moderation-passages .moderation-passage-quote,
+.moderation-sources .moderation-passage-quote {
   font-size: 13px;
   line-height: 20px;
   color: var(--color-text-primary);
   overflow-wrap: anywhere;
+}
+
+/* the flagged claims of a Request sources (#545): one per row, as the passages above, with
+   the status Label and Mark sourced or Unmark at the end; rows split by the box's rule */
+.moderation-sources {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.moderation-source {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+}
+
+.moderation-source + .moderation-source {
+  border-top: 1px solid var(--moderation-rule);
+}
+
+.moderation-source > .moderation-option-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.moderation-status-label.sourced {
+  border-color: var(--color-green-dark-1);
+  color: var(--color-green-dark-1);
+}
+
+.moderation-source-mark {
+  flex-shrink: 0;
 }
 
 /* the latest decision: a box like Reported section's, the decision line in Inter 400 14/20,
@@ -1562,7 +1599,20 @@
   }
 
   .moderation-sticky-bar .forkana-btn {
-    width: 100%;
+    flex: 1;
+  }
+
+  /* a flagged claim's Label and button go under its text */
+  .moderation-source {
+    flex-wrap: wrap;
+  }
+
+  .moderation-source > .moderation-option-text {
+    flex-basis: 100%;
+  }
+
+  .moderation-source-mark {
+    margin-left: auto;
   }
 
   /* menus as bottom sheets: the window's width, 16px top corners */

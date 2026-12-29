@@ -2,6 +2,8 @@
 {{if and .IsArticleModeEdit (not .Repository.IsArchived)}}
 <div class="ui bottom attached article-mode-body">
     {{template "shared/repo/article_path" .}}
+    {{/* #545: the moderators' note, with the claims to source listed (no rendered blocks here) */}}
+    {{template "shared/repo/source_requests_card" .}}
     {{/* #156: nobody reviews the change requests of this article (its owner is fork-only,
          deactivated or cannot sign in, and it has no active maintainer). Submitting creates
          the editor's own article; one who already has a fork is sent to it, or told to

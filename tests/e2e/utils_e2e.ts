@@ -157,6 +157,19 @@ export async function disableGeneratedHooks(owner: string, repoName: string): Pr
 }
 
 /**
+ * An API request context signed in as the fixture user `user` (basic auth, the fixtures'
+ * password), on the Gitea under test. Dispose of it when done.
+ */
+export async function api_context_as(user: string) {
+  // with exactly one trailing slash, so relative paths stay under a sub-path
+  const baseURL = `${(env.GITEA_URL || 'http://localhost:3000').replace(/\/+$/, '')}/`;
+  return request.newContext({
+    baseURL,
+    extraHTTPHeaders: {Authorization: `Basic ${Buffer.from(`${user}:${LOGIN_PASSWORD}`).toString('base64')}`},
+  });
+}
+
+/**
  * Create an article of `subjectName` owned by the fixture user `user`, through the API
  * (POST /api/v1/user/repos, basic auth): a repository named `repoName`, with
  * `description` and the default README, so that it is an article of the subject's fork

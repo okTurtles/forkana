@@ -40,9 +40,10 @@ var testE2eWebRoutes *web.Router
 // moderationSpecs are the spec files that need moderation, which is off by default
 // ([moderation] ENABLED): their Gitea runs with it on and its cases repository set up.
 var moderationSpecs = map[string]bool{
-	"article-report.test.e2e":   true,
-	"moderation-queue.test.e2e": true, // #542
-	"moderation-case.test.e2e":  true, // #543
+	"article-report.test.e2e":     true,
+	"moderation-queue.test.e2e":   true, // #542
+	"moderation-case.test.e2e":    true, // #543
+	"moderation-sources.test.e2e": true, // #545
 }
 
 func TestMain(m *testing.M) {

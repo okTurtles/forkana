@@ -51,6 +51,15 @@
 		"moderation.case.missing_note_owner" (ctx.Locale.Tr "moderation.case.missing_note_owner")
 		"moderation.case.missing_note_reporters" (ctx.Locale.Tr "moderation.case.missing_note_reporters")
 		"moderation.case.action_failed" (ctx.Locale.Tr "moderation.case.action_failed")
+		"moderation.case.sources.marked" (ctx.Locale.Tr "moderation.case.sources.marked")
+		"moderation.case.sources.unmarked" (ctx.Locale.Tr "moderation.case.sources.unmarked")
+		"moderation.case.sources.kept_waiting" (ctx.Locale.Tr "moderation.case.sources.kept_waiting")
+		"moderation.case.sources.closed" (ctx.Locale.Tr "moderation.case.sources.closed")
+		"moderation.case.sources.not_yours" (ctx.Locale.Tr "moderation.case.sources.not_yours")
+		"moderation.case.sources.cannot_act" (ctx.Locale.Tr "moderation.case.sources.cannot_act")
+		"moderation.case.sources.not_requested" (ctx.Locale.Tr "moderation.case.sources.not_requested")
+		"moderation.case.sources.deadline_passed" (ctx.Locale.Tr "moderation.case.sources.deadline_passed")
+		"moderation.case.sources.bad_passages" (ctx.Locale.Tr "moderation.case.sources.bad_passages")
 	)}}">
 
 	{{/* Top row (8703:31724): back to the Queue */}}
@@ -327,6 +336,38 @@
 			</div>
 		</div>
 	</section>
+
+	{{/* not in Figma (#545): the follow-up of a Request sources (Case.Sources, the #524
+	     contract), a box like Reported section's: the flagged claims in article order, each
+	     with Mark sourced, or Unmark, for whoever can decide (CanMarkSourced). Keep waiting is
+	     in the sticky bar (case_decision.tmpl). The quotes are plain text. */}}
+	{{with $c.Sources}}
+		{{$sourcedCount := 0}}
+		{{range .Passages}}{{if .Sourced}}{{$sourcedCount = Eval $sourcedCount "+" 1}}{{end}}{{end}}
+		<section class="moderation-box moderation-case-sources" data-sourced-url="{{$r.Link}}/sourced">
+			<div class="moderation-box-header">
+				{{svg "forkana-flag-16" 18}}
+				<h2>{{ctx.Locale.Tr "moderation.case.sources.title"}}</h2>
+				<span class="moderation-box-subtitle">{{ctx.Locale.Tr "moderation.case.sources.count" $sourcedCount (len .Passages)}}</span>
+			</div>
+			<div class="moderation-box-body">
+				<ul class="moderation-sources">
+					{{range .Passages}}
+						<li class="moderation-source" data-passage="{{.SubmissionID}}">
+							<span class="moderation-option-text">
+								<span class="moderation-passage-quote" id="moderation-source-{{.SubmissionID}}">{{if .Quote}}“{{.Quote}}”{{else}}{{ctx.Locale.Tr "moderation.case.sources.whole_part" $noun}}{{end}}</span>
+								<span class="moderation-option-desc">{{if not .Quote}}{{$partTitle}}{{else if .SectionTitle}}{{.SectionTitle}}{{else}}{{ctx.Locale.Tr "moderation.queue.introduction"}}{{end}}</span>
+							</span>
+							<span class="moderation-status-label{{if .Sourced}} sourced{{else}} attention{{end}}">{{if .Sourced}}{{ctx.Locale.Tr "moderation.case.sources.sourced"}}{{else}}{{ctx.Locale.Tr "moderation.case.sources.needs_source"}}{{end}}</span>
+							{{if $c.Sources.CanMarkSourced}}
+								<button type="button" class="forkana-btn forkana-btn-secondary forkana-btn-sm moderation-source-mark" data-mark-sourced="{{if .Sourced}}false{{else}}true{{end}}" aria-describedby="moderation-source-{{.SubmissionID}}">{{if .Sourced}}<span>{{ctx.Locale.Tr "moderation.case.sources.unmark"}}</span>{{else}}{{svg "octicon-check"}}<span>{{ctx.Locale.Tr "moderation.case.sources.mark"}}</span>{{end}}</button>
+							{{end}}
+						</li>
+					{{end}}
+				</ul>
+			</div>
+		</section>
+	{{end}}
 
 	{{/* not in Figma: the case's latest decision (Case.Decision.Current) on a closed, escalated
 	     or reopened case, marked as the earlier one on a reopened case; its notes are plain text */}}

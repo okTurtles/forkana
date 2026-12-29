@@ -1114,3 +1114,279 @@ a.article-history-page-direction:hover {
     flex-wrap: wrap;
   }
 }
+
+/* ── A request for sources, as the owner sees it (#545) ──────────────────────
+   Figma 1.8 "Owner: a section needs a source" 8159:4099, mobile 8159:4236. */
+
+/* Banner / Candidate for removal (owner) 8159:4227: full width under the navbar, #ffebe9
+   with a #ff8182 40% rule above and below, 16px 48px inside, 12px apart: the 16px alert
+   (#d1242f) in a 16×20 box, the title Inter 600 14/20 #d1242f and the text Inter 400 14/20,
+   2px apart; then Add sources (Button 8159:4234), centred. */
+.article-source-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 48px;
+  border-top: 1px solid var(--color-danger-border);
+  border-bottom: 1px solid var(--color-danger-border);
+  background: var(--color-danger-bg);
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-text-primary);
+}
+
+.article-source-banner-message {
+  display: flex;
+  flex: 1;
+  gap: 12px;
+  min-width: 0;
+}
+
+.article-source-banner-icon {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  height: 20px;
+  color: var(--color-danger-fg);
+}
+
+.article-source-banner-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.article-source-banner-title,
+.article-source-banner-body {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.article-source-banner-title {
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-danger-fg);
+}
+
+.article-source-banner-body strong {
+  font-weight: var(--font-weight-semibold);
+}
+
+.article-source-banner-add {
+  flex-shrink: 0;
+}
+
+/* Moderator note 8159:4146: #f6f8fa, a 1px #d1d9e0 border, 6px corners, 16px inside, 8px
+   apart. Its first line: the 16px shield-check (#4e40fa), "Note from the moderation team"
+   Inter 600 14/20, the date Inter 400 12/16 #59636e at the end; the note Inter 400 14/20;
+   its last line, 12px apart: the count Inter 600 12/18 #59636e, the 160×6 bar (3px corners)
+   and Sourcing guidelines Inter 600 12/18 #4e40fa at the end. */
+.article-source-note {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--color-border-light);
+  border-radius: 6px;
+  background: var(--color-surface-muted);
+  color: var(--color-text-primary);
+}
+
+.article-source-note-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.article-source-note-icon {
+  flex-shrink: 0;
+  color: var(--color-primary);
+}
+
+.article-source-note-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: var(--font-weight-semibold);
+}
+
+.article-source-note-date {
+  flex-shrink: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted-text);
+}
+
+.article-source-request {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* not in Figma: with several requests, each says its part and deadline (Inter 600 12/18,
+   as the count) */
+.article-source-request-part {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-muted-text);
+}
+
+.article-source-note-text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* not in Figma: the claims that can't be marked in the article, as the note's text */
+.article-source-claims {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.article-source-claim-changed {
+  color: var(--color-muted-text);
+}
+
+.article-source-note-footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: var(--font-weight-semibold);
+}
+
+.article-source-note-count {
+  color: var(--color-muted-text);
+}
+
+/* the bar's track is the card's own #f6f8fa in the frame, so invisible: it takes the
+   border's colour here, and the part sourced the brand's */
+.article-source-note-progress {
+  flex: 0 0 160px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--color-border-light);
+}
+
+.article-source-note-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--color-primary);
+}
+
+.article-source-note-link {
+  margin-left: auto;
+  color: var(--color-primary);
+}
+
+/* Flagged passage (owner) 8159:4172: the block on #ffebe9 with a 3px #d1242f rule on its
+   left, 3px corners, 12px 16px inside, 8px apart; its first line, 8px apart: Flag-16
+   (#d1242f), "Needs a source" Inter 600 12/18 #d1242f, then Cite this (Button 8159:4177) at
+   the end. The block keeps the article's text style (Inter 400 16/24). A list item holds
+   the marker itself and stays a list item, in the list's own spacing: only the wrapper of
+   any other block is the box, with its corners and the paragraphs' 16px under it. */
+.file-view.article-content.markup .article-source-flagged {
+  padding: 12px 16px;
+  border-left: 3px solid var(--color-danger-fg);
+  background: var(--color-danger-bg);
+}
+
+.file-view.article-content.markup div.article-source-flagged {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+  border-radius: 3px;
+}
+
+.file-view.article-content.markup div.article-source-flagged > :last-child {
+  margin-bottom: 0;
+}
+
+.article-source-flag {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+
+.file-view.article-content.markup li.article-source-flagged > .article-source-flag {
+  margin-bottom: 8px;
+}
+
+.article-source-flag-icon {
+  flex-shrink: 0;
+  color: var(--color-danger-fg);
+}
+
+.article-source-flag-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-danger-fg);
+}
+
+.article-source-flag-changed {
+  font-weight: var(--font-weight-normal);
+  color: var(--color-muted-text);
+}
+
+.file-view.article-content.markup .article-source-flag-cite {
+  flex-shrink: 0;
+  text-decoration: none;
+}
+
+@media (max-width: 767.98px) {
+  /* the mobile banner 8159:4239: 12px 16px inside, the text over Add sources, 8px apart; the
+     icon 8px from the text. Reply, beside Add sources in the frame, comes with #576: Add
+     sources takes the whole row. */
+  .article-source-banner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 12px 16px;
+  }
+
+  .article-source-banner-message {
+    gap: 8px;
+  }
+
+  /* the mobile note 8159:4275: 12px inside; the count, then the links on their own line
+     (Inter 600 12/16), without the bar */
+  .article-source-note {
+    padding: 12px;
+  }
+
+  .article-source-note-footer {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .article-source-note-progress {
+    display: none;
+  }
+
+  .article-source-note-link {
+    margin-left: 0;
+    line-height: 16px;
+  }
+
+  /* the mobile flagged passage 8159:4304: 12px inside */
+  .file-view.article-content.markup .article-source-flagged {
+    padding: 12px;
+  }
+}
