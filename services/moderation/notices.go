@@ -6,6 +6,7 @@ package moderation
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 
 	activities_model "code.gitea.io/gitea/models/activities"
@@ -115,9 +116,7 @@ func (n *decisionNotices) track(ctx context.Context, caseIssueID int64) error {
 	if n.before == nil {
 		n.before = make(map[int64]Outcome, len(outcomes))
 	}
-	for id, o := range outcomes {
-		n.before[id] = o
-	}
+	maps.Copy(n.before, outcomes)
 	n.caseIssueIDs = append(n.caseIssueIDs, caseIssueID)
 	return nil
 }
