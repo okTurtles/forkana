@@ -1,4 +1,4 @@
-import {compareSummary, decisionFields, decisionPayload, markCasePart, markHighlights, parseHunks, reasonError, validateDecision} from './moderation-case.ts';
+import {compareSummary, decisionFields, decisionPayload, markCasePart, markHighlights, markSourcedPayload, parseHunks, reasonError, sourcesRefusal, validateDecision} from './moderation-case.ts';
 import type {DecisionValues} from './moderation-case.ts';
 import type {DiffHunk} from './moderation-diff.ts';
 
@@ -112,4 +112,22 @@ test('markHighlights marks every block of a valid range only', () => {
   markHighlights(root, [{range: '1-5'}, {range: 'bad"]'}]);
   expect(root.querySelectorAll('.moderation-passage-highlight')).toHaveLength(1);
   expect(root.querySelector('.moderation-passage-highlight').textContent).toBe('a');
+});
+
+test('sourcesRefusal: each refusal code of Mark sourced and Keep waiting reloads with its message (#545)', () => {
+  expect(sourcesRefusal({code: 'closed', errorMessage: 'x'})).toEqual({message: 'This case was closed meanwhile.', reload: true});
+  expect(sourcesRefusal({code: 'not_yours'})).toEqual({message: 'This case isn’t assigned to you anymore.', reload: true});
+  expect(sourcesRefusal({code: 'cannot_act'})).toEqual({message: 'You can’t act on this case anymore.', reload: true});
+  expect(sourcesRefusal({code: 'not_requested'}).message).toMatch(/^Sources aren’t requested/);
+  expect(sourcesRefusal({code: 'deadline_passed'}).message).toMatch(/^The deadline for the sources has passed/);
+  expect(sourcesRefusal({code: 'bad_passages', errorMessage: 'Choose the reported passages that need a source.'})).toEqual({message: 'That claim isn’t one of the flagged claims anymore.', reload: true});
+  // a malformed field (a 400 without a code), a 404, no answer: try again, on the page as it is
+  expect(sourcesRefusal({errorMessage: 'passage must be a submission id, or 0'})).toEqual({message: 'Something went wrong. Try again.', reload: false});
+  expect(sourcesRefusal(null)).toEqual({message: 'Something went wrong. Try again.', reload: false});
+  expect(sourcesRefusal({code: 'something_new'}).reload).toBe(false);
+});
+
+test('markSourcedPayload sends the passage and the mark, by the contract’s names', () => {
+  expect(Array.from(markSourcedPayload('12', true))).toEqual([['passage', '12'], ['sourced', 'true']]);
+  expect(Array.from(markSourcedPayload('0', false))).toEqual([['passage', '0'], ['sourced', 'false']]);
 });

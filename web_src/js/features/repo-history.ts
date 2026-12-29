@@ -2,6 +2,7 @@ import {nextTick, ref, watch} from 'vue';
 import {initRepoBubbleView} from './repo-bubble-view.ts';
 import {initArticleEditor} from './article-editor.ts';
 import {initArticleSettings} from './article-settings.ts';
+import {placeSourceFlags} from './article-source-requests.ts';
 import {GET} from '../modules/fetch.ts';
 import {isPlainClick} from '../utils/dom.ts';
 import {BUBBLE_HIDDEN_EVENT, BUBBLE_VISIBLE_EVENT} from '../components/graph/graph-viewport.ts';
@@ -284,16 +285,23 @@ export function initRepoHistory() {
   // The transfer notice sits next to the archived notice, outside the swapped article
   // section, and is only rendered for the recipient of a pending transfer. It therefore
   // has to be inserted, replaced or removed whenever another article is loaded.
-  function syncTransferNotice(doc: Document) {
-    const current = document.querySelector('#article-transfer-notice');
-    const incoming = doc.querySelector('#article-transfer-notice');
+  // The owner's banner of a request for sources (#545) too, after the other notices.
+  function syncNotice(doc: Document, selector: string, after: () => Element | null) {
+    const current = document.querySelector(selector);
+    const incoming = doc.querySelector(selector);
     if (!incoming) {
       current?.remove();
       return;
     }
     const incomingNode = document.importNode(incoming, true);
     if (current) current.replaceWith(incomingNode);
-    else archivedNoticeEl?.after(incomingNode);
+    else after()?.after(incomingNode);
+  }
+
+  function syncTransferNotice(doc: Document) {
+    syncNotice(doc, '#article-transfer-notice', () => archivedNoticeEl);
+    syncNotice(doc, '#article-source-banner', () => document.querySelector('#article-collaborator-invite-notice') ??
+      document.querySelector('#article-transfer-notice') ?? archivedNoticeEl);
   }
 
   function updateArchivedNoticeVisibility() {
@@ -302,8 +310,10 @@ export function initRepoHistory() {
     // and it only describes the article on screen: the one loaded into the article section
     const showsLoaded = activeView.value === 'article' && Boolean(selectedRepo.value) && matchesSelection(loadedArticle, selectedRepo.value);
     archivedNoticeEl.classList.toggle('tw-hidden', !isArchivedArticle || !showsLoaded);
-    // the pending transfer's notice too: it is about the loaded article only
+    // the pending transfer's notice too: it is about the loaded article only; so is the
+    // owner's banner of a request for sources (#545)
     document.querySelector('#article-transfer-notice')?.classList.toggle('tw-hidden', !showsLoaded);
+    document.querySelector('#article-source-banner')?.classList.toggle('tw-hidden', !showsLoaded);
   }
 
   function syncNavActive() {
@@ -499,6 +509,7 @@ export function initRepoHistory() {
         } else if (articleMode.value === 'settings') {
           initArticleSettings();
         }
+        placeSourceFlags(articleSection);
         keepRow();
       }
       isLoading.value = false;
@@ -645,6 +656,8 @@ export function initRepoHistory() {
   // article is fetched into it.
   collectArticleRefs();
   bindArticleTabs();
+  // the owner's Needs a source markers (#545), wherever the rendered article is shown
+  if (articleSection) placeSourceFlags(articleSection);
   // On the Article view the selection is the rendered article (or none), so nothing has to
   // be fetched for the first view (#405).
   if (activeView.value === 'article') {

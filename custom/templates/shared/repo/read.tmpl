@@ -2,6 +2,9 @@
 {{if .IsArticleModeRead}}
 <div class="ui bottom attached article-mode-body">
     {{template "shared/repo/article_path" .}}
+    {{/* #545: the moderators' note to the owner, between the path and the summary (Moderator
+         note 8159:4146) */}}
+    {{template "shared/repo/source_requests_card" .}}
     {{/* #433 item 7, #478: the article's summary, Inter 400 16/24 #59636e on at most two
          lines (figma Text 7368:264726: 640×48, ending with "…"), 24px under the path. It
          is the article's description. An article without one shows none here: the
@@ -24,6 +27,7 @@
                 <pre>{{if .FileContent}}{{.FileContent}}{{end}}</pre>
             {{end}}
         </div>
+        {{if .IsMarkup}}{{template "shared/repo/source_requests_flags" .}}{{end}}
     {{end}}
 </div>
 {{end}}

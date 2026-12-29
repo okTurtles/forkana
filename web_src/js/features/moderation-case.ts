@@ -553,6 +553,69 @@ function initReopen(page: HTMLElement) {
   });
 }
 
+/* ── Requested sources (#545: POST {case}/sourced and {case}/keep-waiting) ──────────────── */
+
+const sourcesRefusals: Record<string, CaseMessageKey> = {
+  closed: 'moderation.case.sources.closed',
+  not_yours: 'moderation.case.sources.not_yours',
+  cannot_act: 'moderation.case.sources.cannot_act',
+  not_requested: 'moderation.case.sources.not_requested',
+  deadline_passed: 'moderation.case.sources.deadline_passed',
+  bad_passages: 'moderation.case.sources.bad_passage',
+};
+
+/* What a refusal of Mark sourced or Keep waiting says (the #524 contract's codes), and
+   whether the page is drawn again with it: each code means the case changed meanwhile. A
+   refusal without a code (a malformed field, a 404, no answer) says to try again. */
+export function sourcesRefusal(body: any, tr: Translate = t): {message: string, reload: boolean} {
+  const key = typeof body?.code === 'string' ? sourcesRefusals[body.code] : undefined;
+  if (key) return {message: tr(key), reload: true};
+  return {message: tr('moderation.case.action_failed'), reload: false};
+}
+
+/* The fields of Mark sourced: the passage's submission id (0 for the part) and the mark. */
+export function markSourcedPayload(passage: string, sourced: boolean): URLSearchParams {
+  return new URLSearchParams({passage, sourced: String(sourced)});
+}
+
+/* Sends one of the two actions; done is what the page says once it is drawn again. A
+   refusal that means the case changed reloads the page with its message, as a decision's. */
+async function sendSourcesAction(url: string, data: URLSearchParams, button: HTMLButtonElement, done: string) {
+  if (!startAction()) return;
+  button.disabled = true;
+  const {status, body} = await postForm(url, data);
+  if (status === 200 && body?.case) {
+    keepForReload(keptKey, {text: done});
+    window.location.reload();
+    return;
+  }
+  const {message, reload} = sourcesRefusal(body);
+  if (reload && keepForReload(keptKey, {error: message})) {
+    window.location.reload();
+    return;
+  }
+  endAction();
+  button.disabled = false;
+  showErrorToast(message);
+}
+
+function initSources(page: HTMLElement) {
+  const box = page.querySelector<HTMLElement>('.moderation-case-sources');
+  box?.addEventListener('click', (e) => {
+    const button = (e.target as Element).closest<HTMLButtonElement>('[data-mark-sourced]');
+    if (!button || button.disabled) return;
+    const passage = button.closest('[data-passage]').getAttribute('data-passage');
+    const sourced = button.getAttribute('data-mark-sourced') === 'true';
+    sendSourcesAction(box.getAttribute('data-sourced-url'), markSourcedPayload(passage, sourced), button,
+      t(sourced ? 'moderation.case.sources.marked' : 'moderation.case.sources.unmarked'));
+  });
+  const keepWaiting = page.querySelector<HTMLButtonElement>('[data-keep-waiting-url]');
+  keepWaiting?.addEventListener('click', () => {
+    if (keepWaiting.disabled) return;
+    sendSourcesAction(keepWaiting.getAttribute('data-keep-waiting-url'), new URLSearchParams(), keepWaiting, t('moderation.case.sources.kept_waiting'));
+  });
+}
+
 export function initModerationCase() {
   const page = document.querySelector<HTMLElement>('.moderation-case-page');
   if (!page) return;
@@ -566,4 +629,5 @@ export function initModerationCase() {
   initChangePart(page);
   initDecision(page);
   initReopen(page);
+  initSources(page);
 }

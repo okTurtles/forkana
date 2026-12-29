@@ -32,6 +32,15 @@ export const caseMessages = {
   'moderation.case.missing_note_owner': 'Write a note to %s.',
   'moderation.case.missing_note_reporters': 'Explain the decision to the reporters.',
   'moderation.case.action_failed': 'Something went wrong. Try again.',
+  'moderation.case.sources.marked': 'You marked a claim as sourced.',
+  'moderation.case.sources.unmarked': 'You took back the mark on a claim.',
+  'moderation.case.sources.kept_waiting': 'The case waits for the owner’s sources again, until the same deadline.',
+  'moderation.case.sources.closed': 'This case was closed meanwhile.',
+  'moderation.case.sources.not_yours': 'This case isn’t assigned to you anymore.',
+  'moderation.case.sources.cannot_act': 'You can’t act on this case anymore.',
+  'moderation.case.sources.not_requested': 'Sources aren’t requested on this case anymore: it was decided or escalated meanwhile.',
+  'moderation.case.sources.deadline_passed': 'The deadline for the sources has passed: decide the case instead of waiting.',
+  'moderation.case.sources.bad_passage': 'That claim isn’t one of the flagged claims anymore.',
 };
 
 export type CaseMessageKey = keyof typeof caseMessages;

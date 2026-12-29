@@ -181,6 +181,11 @@
 	</div>
 </form>
 <div class="moderation-sticky-bar">
+	{{/* not in Figma (#545): Keep waiting, when the case came back before the deadline of a
+	     Request sources (Case.Sources.CanKeepWaiting), before Apply decision */}}
+	{{if and $c.Sources $c.Sources.CanKeepWaiting}}
+		<button type="button" class="forkana-btn forkana-btn-secondary moderation-keep-waiting" data-keep-waiting-url="{{$r.Link}}/keep-waiting">{{svg "octicon-clock"}}<span>{{ctx.Locale.Tr "moderation.case.sources.keep_waiting"}}</span></button>
+	{{end}}
 	<button type="submit" form="moderation-decision" class="forkana-btn forkana-btn-primary moderation-apply" disabled>{{svg "octicon-check-circle"}}<span>{{ctx.Locale.Tr "moderation.case.apply"}}</span></button>
 </div>
 
