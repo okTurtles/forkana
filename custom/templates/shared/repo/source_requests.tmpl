@@ -20,14 +20,20 @@
 	<div class="article-source-banner-message">
 		<span class="article-source-banner-icon">{{svg "octicon-alert" 16}}</span>
 		<div class="article-source-banner-text">
+			{{/* Figma's "A section may be removed" for a section or the introduction; the whole
+			     article has its own wording */}}
+			{{$titleKey := Iif (eq $first.Part.Kind "whole") "moderation.owner.banner_whole_title" "moderation.owner.banner_title"}}
+			{{$overdueKey := Iif (eq $first.Part.Kind "whole") "moderation.owner.banner_whole_overdue" "moderation.owner.banner_overdue"}}
 			<p class="article-source-banner-title">
 				{{- if not $open}}{{ctx.Locale.Tr "moderation.owner.banner_all_sourced"}}
-				{{- else if $first.Overdue}}{{ctx.Locale.TrN $open "moderation.owner.banner_overdue_1" "moderation.owner.banner_overdue_n" $open $deadline}}
-				{{- else}}{{ctx.Locale.TrN $open "moderation.owner.banner_title_1" "moderation.owner.banner_title_n" $open $deadline}}{{end -}}
+				{{- else if $first.Overdue}}{{ctx.Locale.TrN $open (print $overdueKey "_1") (print $overdueKey "_n") $open $deadline}}
+				{{- else}}{{ctx.Locale.TrN $open (print $titleKey "_1") (print $titleKey "_n") $open $deadline}}{{end -}}
 			</p>
+			{{/* once every claim is sourced, the title says it all, and there is nothing to add */}}
+			{{if $open}}
 			<p class="article-source-banner-body">
-				{{- if eq $first.Part.Kind "intro"}}{{ctx.Locale.Tr "moderation.owner.banner_intro"}}
-				{{- else if eq $first.Part.Kind "whole"}}{{ctx.Locale.Tr "moderation.owner.banner_whole"}}
+				{{- if eq $first.Part.Kind "intro"}}{{ctx.Locale.Tr "moderation.owner.claim_intro"}}
+				{{- else if eq $first.Part.Kind "whole"}}{{ctx.Locale.Tr "moderation.owner.claim_whole"}}
 				{{- else if $first.PartGone}}{{ctx.Locale.Tr "moderation.owner.banner_section_gone" (HTMLFormat `<strong>%s</strong>` $first.Part.Title)}}
 				{{- else}}
 					{{- $href := print "#" $first.Part.ID}}
@@ -36,9 +42,10 @@
 				{{- end}}
 				{{- if $more}} {{ctx.Locale.TrN $more "moderation.owner.banner_more_1" "moderation.owner.banner_more_n" $more}}{{end -}}
 			</p>
+			{{end}}
 		</div>
 	</div>
-	<a class="forkana-btn forkana-btn-primary article-source-banner-add" href="{{QueryBuild $.ArticleLink "view" "article" "mode" "edit"}}">{{svg "octicon-book"}}<span>{{ctx.Locale.Tr "moderation.owner.add_sources"}}</span></a>
+	{{if $open}}<a class="forkana-btn forkana-btn-primary article-source-banner-add" href="{{QueryBuild $.ArticleLink "view" "article" "mode" "edit"}}">{{svg "octicon-book"}}<span>{{ctx.Locale.Tr "moderation.owner.add_sources"}}</span></a>{{end}}
 </div>
 {{end}}
 {{end}}
@@ -64,8 +71,8 @@
 		<div class="article-source-request">
 			{{if $several}}
 				{{$part := ""}}
-				{{if eq .Part.Kind "intro"}}{{$part = ctx.Locale.Tr "moderation.owner.part_intro"}}
-				{{else if eq .Part.Kind "whole"}}{{$part = ctx.Locale.Tr "moderation.owner.part_whole"}}
+				{{if eq .Part.Kind "intro"}}{{$part = ctx.Locale.Tr "moderation.queue.introduction"}}
+				{{else if eq .Part.Kind "whole"}}{{$part = ctx.Locale.Tr "moderation.queue.whole_article"}}
 				{{else if .PartGone}}{{$part = ctx.Locale.Tr "moderation.owner.part_gone" .Part.Title}}
 				{{else}}
 					{{$href := print "#" .Part.ID}}
@@ -78,13 +85,18 @@
 				</p>
 			{{end}}
 			{{if .Note}}<p class="article-source-note-text" data-role="article-source-note-text">{{.Note}}</p>{{end}}
+			{{/* A claim the read mode marks on its block is here too, hidden: placeSourceFlags
+			     (article-source-requests.ts) shows it when its block isn't found, so every claim
+			     not sourced yet is visible somewhere. */}}
+			{{$unsourced := false}}
 			{{$listed := false}}
-			{{range .Passages}}{{if and (not .Sourced) (or (not $read) (not .Range))}}{{$listed = true}}{{end}}{{end}}
-			{{if $listed}}
-				<ul class="article-source-claims">
+			{{range .Passages}}{{if not .Sourced}}{{$unsourced = true}}{{if or (not $read) (not .Range)}}{{$listed = true}}{{end}}{{end}}{{end}}
+			{{if $unsourced}}
+				<ul class="article-source-claims"{{if not $listed}} hidden{{end}}>
 					{{range .Passages}}
-						{{if and (not .Sourced) (or (not $read) (not .Range))}}
-							<li class="article-source-claim" data-role="article-source-claim">
+						{{if not .Sourced}}
+							{{$marked := and $read .Range}}
+							<li class="article-source-claim"{{if $marked}} data-source-claim="{{.Range}}" hidden{{else}} data-role="article-source-claim"{{end}}>
 								{{- if .Quote}}<q>{{.Quote}}</q>
 								{{- else if eq $request.Part.Kind "intro"}}{{ctx.Locale.Tr "moderation.owner.claim_intro"}}
 								{{- else if eq $request.Part.Kind "whole"}}{{ctx.Locale.Tr "moderation.owner.claim_whole"}}
@@ -116,7 +128,7 @@
 	{{range .Requests}}{{range .Passages}}{{if and .Range (not .Sourced)}}
 		<span class="article-source-flag" data-source-flag="{{.Range}}">
 			{{svg "forkana-flag-16" 16 "article-source-flag-icon"}}
-			<span class="article-source-flag-label">{{ctx.Locale.Tr "moderation.owner.needs_source"}}{{if .Changed}} <span class="article-source-flag-changed">· {{ctx.Locale.Tr "moderation.owner.claim_changed"}}</span>{{end}}</span>
+			<span class="article-source-flag-label">{{ctx.Locale.Tr "moderation.case.sources.needs_source"}}{{if .Changed}} <span class="article-source-flag-changed">· {{ctx.Locale.Tr "moderation.owner.claim_changed"}}</span>{{end}}</span>
 			<a class="forkana-btn forkana-btn-secondary article-source-flag-cite" href="{{QueryBuild $.ArticleLink "view" "article" "mode" "edit"}}">{{svg "octicon-book"}}<span>{{ctx.Locale.Tr "moderation.owner.cite_this"}}</span></a>
 		</span>
 	{{end}}{{end}}{{end}}

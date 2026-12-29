@@ -1,5 +1,5 @@
 import {GET} from '../modules/fetch.ts';
-import {showErrorToast} from '../modules/toast.ts';
+import {showErrorToast, showInfoToast} from '../modules/toast.ts';
 import {t, tn} from './moderation-case-i18n.ts';
 import type {CaseMessageKey} from './moderation-case-i18n.ts';
 import {hasVisibleChange, hunkInRange, renderSideBySide, renderUnified} from './moderation-diff.ts';
@@ -585,7 +585,12 @@ async function sendSourcesAction(url: string, data: URLSearchParams, button: HTM
   button.disabled = true;
   const {status, body} = await postForm(url, data);
   if (status === 200 && body?.case) {
-    keepForReload(keptKey, {text: done});
+    // without storage, the confirmation can't wait for the reload: shown first (as Assign to…)
+    if (!keepForReload(keptKey, {text: done})) {
+      showInfoToast(done);
+      setTimeout(() => window.location.reload(), 3000);
+      return;
+    }
     window.location.reload();
     return;
   }

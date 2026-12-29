@@ -298,7 +298,7 @@ export function initRepoHistory() {
     else after()?.after(incomingNode);
   }
 
-  function syncTransferNotice(doc: Document) {
+  function syncNotices(doc: Document) {
     syncNotice(doc, '#article-transfer-notice', () => archivedNoticeEl);
     syncNotice(doc, '#article-source-banner', () => document.querySelector('#article-collaborator-invite-notice') ??
       document.querySelector('#article-transfer-notice') ?? archivedNoticeEl);
@@ -490,7 +490,7 @@ export function initRepoHistory() {
         throw new Error('The article view could not be rendered');
       }
       syncArchivedNotice(doc);
-      syncTransferNotice(doc);
+      syncNotices(doc);
       if (articleSection) {
         const keepRow = holdArticleTabsRow();
         articleSection.innerHTML = newSection.innerHTML;

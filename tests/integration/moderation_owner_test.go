@@ -217,6 +217,21 @@ func testModerationOwnerSources(t *testing.T, u *url.URL) {
 		assert.Equal(t, "bad_passages", post(t, adminSession, issue, "sourced", map[string]string{"passage": "99999", "sourced": "true"}, http.StatusUnprocessableEntity))
 	})
 
+	// #545: every claim sourced, the banner says so, without the part or Add sources
+	t.Run("AllSourced", func(t *testing.T) {
+		passage := map[string]string{"passage": strconv.FormatInt(subs[0].ID, 10), "sourced": "true"}
+		post(t, adminSession, issue, "sourced", passage, http.StatusOK)
+		body := page(t, ownerSession, "")
+		assert.Contains(t, body, "Every flagged claim is sourced. The moderators will close the request.")
+		assert.Contains(t, body, "1 of 1 flagged claims sourced")
+		assert.NotContains(t, body, "article-source-banner-body")
+		assert.NotContains(t, body, "article-source-banner-add")
+		assert.NotContains(t, body, "data-source-flag=", "no marker on a sourced claim")
+		passage["sourced"] = "false"
+		post(t, adminSession, issue, "sourced", passage, http.StatusOK)
+		assert.Contains(t, page(t, ownerSession, ""), "article-source-banner-add")
+	})
+
 	// Each edit brings the case back, and Keep waiting hands it to the owner again.
 	keepWaiting := func(t *testing.T) {
 		t.Helper()
