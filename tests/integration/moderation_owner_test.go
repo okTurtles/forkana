@@ -249,7 +249,7 @@ func testModerationOwnerSources(t *testing.T, u *url.URL) {
 		// the passage changed, and the owner sees it so
 		casePage := adminSession.MakeRequest(t, NewRequest(t, "GET", moderation_service.CaseLink(issue.Index)), http.StatusOK).Body.String()
 		assert.Contains(t, casePage, `data-keep-waiting-url="`+moderation_service.CaseLink(issue.Index)+`/keep-waiting"`)
-		assert.Contains(t, page(t, ownerSession, ""), "Edited since it was reported")
+		assert.Contains(t, page(t, ownerSession, ""), "Changed since it was reported")
 		keepWaiting(t)
 		casePage = adminSession.MakeRequest(t, NewRequest(t, "GET", moderation_service.CaseLink(issue.Index)), http.StatusOK).Body.String()
 		assert.NotContains(t, casePage, "data-keep-waiting-url")
@@ -305,6 +305,29 @@ func testModerationOwnerSources(t *testing.T, u *url.URL) {
 		_, err := moderation_service.ApplyDecision(ctx, admin, spam.ID, moderation_service.DecisionInput{Decision: moderation_model.DecisionRemoved, OwnerNote: "Off topic.", RemoveScope: moderation_model.RemoveSection})
 		require.NoError(t, err)
 		assert.Empty(t, attention(t, whole))
+
+		// #545: two requests, the one due first fully sourced: the banner is about the other,
+		// the whole article, and counts no other part
+		now := time.Now().Unix()
+		_, err = db.Exec(ctx, "UPDATE issue SET deadline_unix = ? WHERE id = ?", now+86400, issue.ID)
+		require.NoError(t, err)
+		_, err = db.Exec(ctx, "UPDATE issue SET deadline_unix = ? WHERE id = ?", now+5*86400, whole.ID)
+		require.NoError(t, err)
+		passage := map[string]string{"passage": strconv.FormatInt(subs[0].ID, 10), "sourced": "true"}
+		post(t, adminSession, issue, "sourced", passage, http.StatusOK)
+		body := page(t, ownerSession, "")
+		assert.Contains(t, body, "This article may be removed: 1 claim needs a source by")
+		assert.Contains(t, body, "This article needs a source.")
+		assert.NotContains(t, body, "A section may be removed")
+		assert.NotContains(t, body, "other part")
+		assert.Contains(t, body, "article-source-banner-add")
+		assert.Contains(t, body, "1 of 2 flagged claims sourced")
+		passage["sourced"] = "false"
+		post(t, adminSession, issue, "sourced", passage, http.StatusOK)
+		// both open again: the section's, due first, and the whole article as the other part
+		body = page(t, ownerSession, "")
+		assert.Contains(t, body, "A section may be removed: 1 claim needs a source by")
+		assert.Contains(t, body, "1 other part needs one too.")
 	})
 
 	t.Run("DeadlinePassed", func(t *testing.T) {

@@ -59,7 +59,7 @@
 		"moderation.case.sources.cannot_act" (ctx.Locale.Tr "moderation.case.sources.cannot_act")
 		"moderation.case.sources.not_requested" (ctx.Locale.Tr "moderation.case.sources.not_requested")
 		"moderation.case.sources.deadline_passed" (ctx.Locale.Tr "moderation.case.sources.deadline_passed")
-		"moderation.case.sources.bad_passage" (ctx.Locale.Tr "moderation.case.sources.bad_passage")
+		"moderation.case.sources.bad_passages" (ctx.Locale.Tr "moderation.case.sources.bad_passages")
 	)}}">
 
 	{{/* Top row (8703:31724): back to the Queue */}}
@@ -353,14 +353,14 @@
 			<div class="moderation-box-body">
 				<ul class="moderation-sources">
 					{{range .Passages}}
-						<li class="moderation-source" data-passage="{{.SubmissionID}}"{{if .Sourced}} data-sourced{{end}}>
+						<li class="moderation-source" data-passage="{{.SubmissionID}}">
 							<span class="moderation-option-text">
-								<span class="moderation-passage-quote">{{if .Quote}}“{{.Quote}}”{{else}}{{ctx.Locale.Tr "moderation.case.sources.whole_part" $noun}}{{end}}</span>
+								<span class="moderation-passage-quote" id="moderation-source-{{.SubmissionID}}">{{if .Quote}}“{{.Quote}}”{{else}}{{ctx.Locale.Tr "moderation.case.sources.whole_part" $noun}}{{end}}</span>
 								<span class="moderation-option-desc">{{if not .Quote}}{{$partTitle}}{{else if .SectionTitle}}{{.SectionTitle}}{{else}}{{ctx.Locale.Tr "moderation.queue.introduction"}}{{end}}</span>
 							</span>
 							<span class="moderation-status-label{{if .Sourced}} sourced{{else}} attention{{end}}">{{if .Sourced}}{{ctx.Locale.Tr "moderation.case.sources.sourced"}}{{else}}{{ctx.Locale.Tr "moderation.case.sources.needs_source"}}{{end}}</span>
 							{{if $c.Sources.CanMarkSourced}}
-								<button type="button" class="forkana-btn forkana-btn-secondary forkana-btn-sm moderation-source-mark" data-mark-sourced="{{if .Sourced}}false{{else}}true{{end}}">{{if .Sourced}}{{ctx.Locale.Tr "moderation.case.sources.unmark"}}{{else}}{{svg "octicon-check"}}<span>{{ctx.Locale.Tr "moderation.case.sources.mark"}}</span>{{end}}</button>
+								<button type="button" class="forkana-btn forkana-btn-secondary forkana-btn-sm moderation-source-mark" data-mark-sourced="{{if .Sourced}}false{{else}}true{{end}}" aria-describedby="moderation-source-{{.SubmissionID}}">{{if .Sourced}}<span>{{ctx.Locale.Tr "moderation.case.sources.unmark"}}</span>{{else}}{{svg "octicon-check"}}<span>{{ctx.Locale.Tr "moderation.case.sources.mark"}}</span>{{end}}</button>
 							{{end}}
 						</li>
 					{{end}}

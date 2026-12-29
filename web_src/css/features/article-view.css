@@ -1293,28 +1293,24 @@ a.article-history-page-direction:hover {
 /* Flagged passage (owner) 8159:4172: the block on #ffebe9 with a 3px #d1242f rule on its
    left, 3px corners, 12px 16px inside, 8px apart; its first line, 8px apart: Flag-16
    (#d1242f), "Needs a source" Inter 600 12/18 #d1242f, then Cite this (Button 8159:4177) at
-   the end. The block keeps the article's text style (Inter 400 16/24). */
+   the end. The block keeps the article's text style (Inter 400 16/24). A list item holds
+   the marker itself and stays a list item, in the list's own spacing: only the wrapper of
+   any other block is the box, with its corners and the paragraphs' 16px under it. */
 .file-view.article-content.markup .article-source-flagged {
+  padding: 12px 16px;
+  border-left: 3px solid var(--color-danger-fg);
+  background: var(--color-danger-bg);
+}
+
+.file-view.article-content.markup div.article-source-flagged {
   display: flex;
   flex-direction: column;
   gap: 8px;
   margin-bottom: 16px;
-  padding: 12px 16px;
-  border-left: 3px solid var(--color-danger-fg);
   border-radius: 3px;
-  background: var(--color-danger-bg);
 }
 
-/* a list item or a table cell holds the marker itself, and stays one */
-.file-view.article-content.markup li.article-source-flagged {
-  display: list-item;
-}
-
-.file-view.article-content.markup :is(td, th).article-source-flagged {
-  display: table-cell;
-}
-
-.file-view.article-content.markup .article-source-flagged > :last-child {
+.file-view.article-content.markup div.article-source-flagged > :last-child {
   margin-bottom: 0;
 }
 
@@ -1325,7 +1321,7 @@ a.article-history-page-direction:hover {
   min-height: 32px;
 }
 
-.file-view.article-content.markup :is(li, td, th).article-source-flagged > .article-source-flag {
+.file-view.article-content.markup li.article-source-flagged > .article-source-flag {
   margin-bottom: 8px;
 }
 

@@ -1,6 +1,5 @@
-import {env} from 'node:process';
-import {test, expect, request} from '@playwright/test';
-import {login_user, load_logged_in_context} from './utils_e2e.ts';
+import {test, expect} from '@playwright/test';
+import {api_context_as, login_user, load_logged_in_context} from './utils_e2e.ts';
 import type {Browser, BrowserContext, Page, WorkerInfo} from '@playwright/test';
 
 // A request for sources, from both sides (#545): the owner's banner, note and Needs a source
@@ -134,14 +133,13 @@ test('a moderator marks the claim sourced, then takes the mark back', async ({br
   await expect(owner.locator('.article-source-flagged')).toHaveCount(0);
 
   await claim.locator('[data-mark-sourced="false"]').click();
-  await expect(mod.locator('[data-assign-banner-slot]')).toContainText('You took back the mark on a claim.');
+  await expect(mod.locator('[data-assign-banner-slot]')).toContainText('You removed the sourced mark from a claim.');
   await expect(claim.locator('.moderation-status-label')).toHaveText('Needs a source');
 });
 
 test('the owner edits the passage; the moderator keeps waiting', async ({browser}, workerInfo) => {
   // the owner changes the flagged paragraph through the API: the case comes back
-  const baseURL = `${(env.GITEA_URL || 'http://localhost:3000').replace(/\/+$/, '')}/`;
-  const api = await request.newContext({baseURL, extraHTTPHeaders: {Authorization: `Basic ${Buffer.from('user2:password').toString('base64')}`}});
+  const api = await api_context_as('user2');
   try {
     const file = await (await api.get('api/v1/repos/user2/repo1/contents/README.md')).json();
     const text = Buffer.from(file.content, 'base64').toString('utf8').replace('Description for repo1', 'Description for repo1, from its own README.');
@@ -156,7 +154,7 @@ test('the owner edits the passage; the moderator keeps waiting', async ({browser
   const keepWaiting = mod.locator('.moderation-sticky-bar .moderation-keep-waiting');
   await expect(keepWaiting).toBeVisible();
   await keepWaiting.click();
-  await expect(mod.locator('[data-assign-banner-slot]')).toContainText('The case waits for the owner’s sources again');
+  await expect(mod.locator('[data-assign-banner-slot]')).toContainText('The case is waiting for the owner’s sources again');
   await expect(mod.locator('.moderation-case-banner-info')).toContainText('Waiting for sources until');
   await expect(mod.locator('.moderation-keep-waiting')).toHaveCount(0);
 });

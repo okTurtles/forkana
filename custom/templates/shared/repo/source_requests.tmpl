@@ -6,16 +6,31 @@
      plain text: escaped like any value, never rendered as Markdown. Nothing has Reply (#576)
      or Contest. */}}
 
+{{/* "The introduction needs a source." / "This article needs a source." / "This section
+     needs a source.", by the part's .Kind: the banner's text and the note's listed claims */}}
+{{define "shared/repo/source_requests_part_needs"}}
+{{- if eq .Kind "intro"}}{{ctx.Locale.Tr "moderation.owner.claim_intro"}}
+{{- else if eq .Kind "whole"}}{{ctx.Locale.Tr "moderation.owner.claim_whole"}}
+{{- else}}{{ctx.Locale.Tr "moderation.owner.claim_section"}}{{end -}}
+{{end}}
+
 {{/* Banner / Candidate for removal (owner) 8159:4227, mobile 8159:4239: full width under
-     the navbar, the same text on both. Its title has the nearest deadline; its text names
-     the part of the request due first, a link to its heading unless it is gone. Outside the
-     article section, so repo-history.ts follows it when the section is swapped. */}}
+     the navbar, the same text on both. It is about the first request (nearest deadline) that
+     still has claims to source: its open claims and deadline in the title, its part in the
+     text (a link to its heading unless it is gone), then how many other requests are open.
+     Once every claim is sourced, only the title stays. Outside the article section, so
+     repo-history.ts follows it when the section is swapped. */}}
 {{define "shared/repo/source_requests_banner"}}
 {{with .SourceRequests}}
 {{$first := index .Requests 0}}
-{{$open := Eval .Total "-" .Sourced}}
-{{$deadline := DateUtils.AbsoluteShort .DeadlineUnix}}
-{{$more := Eval (len .Requests) "-" 1}}
+{{$found := false}}
+{{$more := 0}}
+{{range .Requests}}{{if lt .Sourced (len .Passages)}}{{if $found}}{{$more = Eval $more "+" 1}}{{else}}{{$first = .}}{{$found = true}}{{end}}{{end}}{{end}}
+{{/* (a request decided without flagged blocks has nothing to count: no title, but the part) */}}
+{{$needs := or $found (not .Total)}}
+{{$open := Eval (len $first.Passages) "-" $first.Sourced}}
+{{$deadline := DateUtils.AbsoluteShort $first.DeadlineUnix}}
+{{$partBase := Iif $.IsArticleModeRead "" (QueryBuild $.ArticleLink "view" "article" "mode" "read")}}
 <div class="article-source-banner" id="article-source-banner" role="status">
 	<div class="article-source-banner-message">
 		<span class="article-source-banner-icon">{{svg "octicon-alert" 16}}</span>
@@ -24,28 +39,24 @@
 			     article has its own wording */}}
 			{{$titleKey := Iif (eq $first.Part.Kind "whole") "moderation.owner.banner_whole_title" "moderation.owner.banner_title"}}
 			{{$overdueKey := Iif (eq $first.Part.Kind "whole") "moderation.owner.banner_whole_overdue" "moderation.owner.banner_overdue"}}
+			{{if .Total}}
 			<p class="article-source-banner-title">
-				{{- if not $open}}{{ctx.Locale.Tr "moderation.owner.banner_all_sourced"}}
+				{{- if not $found}}{{ctx.Locale.Tr "moderation.owner.banner_all_sourced"}}
 				{{- else if $first.Overdue}}{{ctx.Locale.TrN $open (print $overdueKey "_1") (print $overdueKey "_n") $open $deadline}}
 				{{- else}}{{ctx.Locale.TrN $open (print $titleKey "_1") (print $titleKey "_n") $open $deadline}}{{end -}}
 			</p>
-			{{/* once every claim is sourced, the title says it all, and there is nothing to add */}}
-			{{if $open}}
+			{{end}}
+			{{if $needs}}
 			<p class="article-source-banner-body">
-				{{- if eq $first.Part.Kind "intro"}}{{ctx.Locale.Tr "moderation.owner.claim_intro"}}
-				{{- else if eq $first.Part.Kind "whole"}}{{ctx.Locale.Tr "moderation.owner.claim_whole"}}
+				{{- if ne $first.Part.Kind "section"}}{{template "shared/repo/source_requests_part_needs" $first.Part}}
 				{{- else if $first.PartGone}}{{ctx.Locale.Tr "moderation.owner.banner_section_gone" (HTMLFormat `<strong>%s</strong>` $first.Part.Title)}}
-				{{- else}}
-					{{- $href := print "#" $first.Part.ID}}
-					{{- if not $.IsArticleModeRead}}{{$href = print (QueryBuild $.ArticleLink "view" "article" "mode" "read") "#" $first.Part.ID}}{{end}}
-					{{- ctx.Locale.Tr "moderation.owner.banner_section" (HTMLFormat `<a class="forkana-link" href="%s"><strong>%s</strong></a>` $href $first.Part.Title)}}
-				{{- end}}
+				{{- else}}{{ctx.Locale.Tr "moderation.owner.banner_section" (HTMLFormat `<a class="forkana-link" href="%s#%s"><strong>%s</strong></a>` $partBase $first.Part.ID $first.Part.Title)}}{{end -}}
 				{{- if $more}} {{ctx.Locale.TrN $more "moderation.owner.banner_more_1" "moderation.owner.banner_more_n" $more}}{{end -}}
 			</p>
 			{{end}}
 		</div>
 	</div>
-	{{if $open}}<a class="forkana-btn forkana-btn-primary article-source-banner-add" href="{{QueryBuild $.ArticleLink "view" "article" "mode" "edit"}}">{{svg "octicon-book"}}<span>{{ctx.Locale.Tr "moderation.owner.add_sources"}}</span></a>{{end}}
+	{{if $needs}}<a class="forkana-btn forkana-btn-primary article-source-banner-add" href="{{QueryBuild $.ArticleLink "view" "article" "mode" "edit"}}">{{svg "octicon-book"}}<span>{{ctx.Locale.Tr "moderation.owner.add_sources"}}</span></a>{{end}}
 </div>
 {{end}}
 {{end}}
@@ -54,11 +65,13 @@
      person; then "x of y flagged claims sourced" and Sourcing guidelines (Reply to
      moderators, hidden in the frame, comes with #576). With several requests, each note
      says its part and its deadline. A claim not sourced yet that can't be marked in the
-     article (it has no Range, or this is the edit mode, which has no rendered blocks) is
-     listed under its note. */}}
+     article (it has no Range, or the page has no rendered blocks: the edit mode, or a README
+     that isn't Markdown) is listed under its note. */}}
 {{define "shared/repo/source_requests_card"}}
 {{with .SourceRequests}}
-{{$read := $.IsArticleModeRead}}
+{{/* only rendered Markdown has the blocks the markers go on */}}
+{{$read := and $.IsArticleModeRead $.IsMarkup}}
+{{$partBase := Iif $.IsArticleModeRead "" (QueryBuild $.ArticleLink "view" "article" "mode" "read")}}
 {{$several := gt (len .Requests) 1}}
 <section class="article-source-note" data-role="article-source-note" aria-labelledby="article-source-note-title">
 	<div class="article-source-note-header">
@@ -74,11 +87,7 @@
 				{{if eq .Part.Kind "intro"}}{{$part = ctx.Locale.Tr "moderation.queue.introduction"}}
 				{{else if eq .Part.Kind "whole"}}{{$part = ctx.Locale.Tr "moderation.queue.whole_article"}}
 				{{else if .PartGone}}{{$part = ctx.Locale.Tr "moderation.owner.part_gone" .Part.Title}}
-				{{else}}
-					{{$href := print "#" .Part.ID}}
-					{{if not $read}}{{$href = print (QueryBuild $.ArticleLink "view" "article" "mode" "read") "#" .Part.ID}}{{end}}
-					{{$part = HTMLFormat `<a class="forkana-link" href="%s">%s</a>` $href .Part.Title}}
-				{{end}}
+				{{else}}{{$part = HTMLFormat `<a class="forkana-link" href="%s#%s">%s</a>` $partBase .Part.ID .Part.Title}}{{end}}
 				<p class="article-source-request-part">
 					{{- if .Overdue}}{{ctx.Locale.Tr "moderation.owner.note_part_overdue" $part (DateUtils.AbsoluteShort .DeadlineUnix)}}
 					{{- else}}{{ctx.Locale.Tr "moderation.owner.note_part_due" $part (DateUtils.AbsoluteShort .DeadlineUnix)}}{{end -}}
@@ -97,10 +106,7 @@
 						{{if not .Sourced}}
 							{{$marked := and $read .Range}}
 							<li class="article-source-claim"{{if $marked}} data-source-claim="{{.Range}}" hidden{{else}} data-role="article-source-claim"{{end}}>
-								{{- if .Quote}}<q>{{.Quote}}</q>
-								{{- else if eq $request.Part.Kind "intro"}}{{ctx.Locale.Tr "moderation.owner.claim_intro"}}
-								{{- else if eq $request.Part.Kind "whole"}}{{ctx.Locale.Tr "moderation.owner.claim_whole"}}
-								{{- else}}{{ctx.Locale.Tr "moderation.owner.claim_section"}}{{end -}}
+								{{- if .Quote}}<q>{{.Quote}}</q>{{else}}{{template "shared/repo/source_requests_part_needs" $request.Part}}{{end -}}
 								{{- if .Changed}} <span class="article-source-claim-changed">· {{ctx.Locale.Tr "moderation.owner.claim_changed"}}</span>{{end -}}
 							</li>
 						{{end}}
@@ -111,7 +117,7 @@
 	{{end}}
 	<div class="article-source-note-footer">
 		<span class="article-source-note-count">{{ctx.Locale.Tr "moderation.owner.sourced_count" .Sourced .Total}}</span>
-		<span class="article-source-note-progress" aria-hidden="true"><span style="width: {{Eval 100 "*" .Sourced "/" "(" .Total "+" 0.0 ")"}}%"></span></span>
+		<span class="article-source-note-progress" aria-hidden="true"><span style="width: {{if .Total}}{{Eval 100 "*" .Sourced "/" "(" .Total "+" 0.0 ")"}}{{else}}0{{end}}%"></span></span>
 		<a class="article-source-note-link" href="{{AppSubUrl}}/help/contributing-guidelines" target="_blank" rel="noopener">{{ctx.Locale.Tr "moderation.owner.guidelines"}}</a>
 	</div>
 </section>
@@ -121,15 +127,17 @@
 {{/* Flagged passage (owner) 8159:4172, mobile 8159:4304: the Needs a source line with Cite
      this, one per flagged claim not sourced yet whose block is on the page. Kept hidden
      here; web_src/js/features/article-source-requests.ts puts each on its block
-     ([data-source-range="{Range}"]). Only the read mode has the blocks. */}}
+     ([data-source-range="{Range}"]). Only rendered Markdown in the read mode has the blocks
+     (read.tmpl renders this there only, as the card lists the claims otherwise). */}}
 {{define "shared/repo/source_requests_flags"}}
 {{with .SourceRequests}}
+{{$editLink := QueryBuild $.ArticleLink "view" "article" "mode" "edit"}}
 <div class="article-source-flags" data-role="article-source-flags" hidden>
 	{{range .Requests}}{{range .Passages}}{{if and .Range (not .Sourced)}}
 		<span class="article-source-flag" data-source-flag="{{.Range}}">
 			{{svg "forkana-flag-16" 16 "article-source-flag-icon"}}
 			<span class="article-source-flag-label">{{ctx.Locale.Tr "moderation.case.sources.needs_source"}}{{if .Changed}} <span class="article-source-flag-changed">· {{ctx.Locale.Tr "moderation.owner.claim_changed"}}</span>{{end}}</span>
-			<a class="forkana-btn forkana-btn-secondary article-source-flag-cite" href="{{QueryBuild $.ArticleLink "view" "article" "mode" "edit"}}">{{svg "octicon-book"}}<span>{{ctx.Locale.Tr "moderation.owner.cite_this"}}</span></a>
+			<a class="forkana-btn forkana-btn-secondary article-source-flag-cite" href="{{$editLink}}">{{svg "octicon-book"}}<span>{{ctx.Locale.Tr "moderation.owner.cite_this"}}</span></a>
 		</span>
 	{{end}}{{end}}{{end}}
 </div>

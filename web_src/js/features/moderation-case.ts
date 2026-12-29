@@ -561,16 +561,17 @@ const sourcesRefusals: Record<string, CaseMessageKey> = {
   cannot_act: 'moderation.case.sources.cannot_act',
   not_requested: 'moderation.case.sources.not_requested',
   deadline_passed: 'moderation.case.sources.deadline_passed',
-  bad_passages: 'moderation.case.sources.bad_passage',
+  bad_passages: 'moderation.case.sources.bad_passages',
 };
 
 /* What a refusal of Mark sourced or Keep waiting says (the #524 contract's codes), and
    whether the page is drawn again with it: each code means the case changed meanwhile. A
-   refusal without a code (a malformed field, a 404, no answer) says to try again. */
+   refusal without a known code (a malformed field, a 404) shows the server's message, as the
+   page's other actions do, or says to try again when there is none (no answer). */
 export function sourcesRefusal(body: any, tr: Translate = t): {message: string, reload: boolean} {
   const key = typeof body?.code === 'string' ? sourcesRefusals[body.code] : undefined;
   if (key) return {message: tr(key), reload: true};
-  return {message: tr('moderation.case.action_failed'), reload: false};
+  return {message: errorText(body, tr('moderation.case.action_failed')), reload: false};
 }
 
 /* The fields of Mark sourced: the passage's submission id (0 for the part) and the mark. */
