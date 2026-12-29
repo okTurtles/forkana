@@ -24,6 +24,7 @@ import (
 	"code.gitea.io/gitea/modules/util"
 	"code.gitea.io/gitea/services/context"
 	issue_service "code.gitea.io/gitea/services/issue"
+	moderation_service "code.gitea.io/gitea/services/moderation"
 	pull_service "code.gitea.io/gitea/services/pull"
 )
 
@@ -133,13 +134,19 @@ func prepareUserNotificationsData(ctx *context.Context) {
 	ctx.Data["Notifications"] = notifications
 	ctx.Data["NotificationGroups"] = groupNotificationsByDay(notifications, timeutil.TimeStampNow().AsLocalTime())
 	ctx.Data["NotificationSource"] = sourceFilter
-	ctx.Data["NotificationTypeKeys"] = notificationTypeKeys
+	ctx.Data["NotificationTypeKeys"] = notificationTypeKeys()
 	actors, err := loadNotificationActors(ctx, notifications)
 	if err != nil {
 		ctx.ServerError("loadNotificationActors", err)
 		return
 	}
 	ctx.Data["NotificationActors"] = actors
+	notices, err := moderation_service.LoadNotices(ctx, notifications)
+	if err != nil {
+		ctx.ServerError("LoadNotices", err)
+		return
+	}
+	ctx.Data["ModerationNotices"] = notices
 	ctx.Data["Link"] = setting.AppSubURL + "/notifications"
 	ctx.Data["SequenceNumber"] = ctx.FormString("sequence-number")
 	pager.AddParamFromRequest(ctx.Req)

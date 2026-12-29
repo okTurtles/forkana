@@ -9,6 +9,7 @@ import (
 	activities_model "code.gitea.io/gitea/models/activities"
 	"code.gitea.io/gitea/models/perm"
 	access_model "code.gitea.io/gitea/models/perm/access"
+	"code.gitea.io/gitea/modules/log"
 	api "code.gitea.io/gitea/modules/structs"
 )
 
@@ -20,6 +21,11 @@ func ToNotificationThread(ctx context.Context, n *activities_model.Notification)
 		Pinned:    n.Status == activities_model.NotificationStatusPinned,
 		UpdatedAt: n.UpdatedUnix.AsTime(),
 		URL:       n.APIURL(),
+	}
+
+	if n.IsModeration() && !recipientCanRead(ctx, n) {
+		result.Subject = &api.NotificationSubject{Type: api.NotifySubjectRepository}
+		return result
 	}
 
 	// since user only get notifications when he has access to use minimal access mode
@@ -74,7 +80,9 @@ func ToNotificationThread(ctx context.Context, n *activities_model.Notification)
 			URL:     url,
 			HTMLURL: url,
 		}
-	case activities_model.NotificationSourceRepository, activities_model.NotificationSourceRepoTransferRejected, activities_model.NotificationSourceArticleCollaboratorInvite:
+	case activities_model.NotificationSourceRepository, activities_model.NotificationSourceRepoTransferRejected, activities_model.NotificationSourceArticleCollaboratorInvite,
+		// a moderation row tells the article only: its case is private
+		activities_model.NotificationSourceModeration, activities_model.NotificationSourceModerationOutcome:
 		result.Subject = &api.NotificationSubject{
 			Type:  api.NotifySubjectRepository,
 			Title: n.Repository.FullName(),
@@ -85,6 +93,21 @@ func ToNotificationThread(ctx context.Context, n *activities_model.Notification)
 	}
 
 	return result
+}
+
+// recipientCanRead reports whether the user a notification went to can read its repository now. A
+// moderation row goes to anyone who reported the article or was warned about it, and the article
+// can have become private since.
+func recipientCanRead(ctx context.Context, n *activities_model.Notification) bool {
+	if n.Repository == nil || n.User == nil {
+		return false
+	}
+	p, err := access_model.GetUserRepoPermission(ctx, n.Repository, n.User)
+	if err != nil {
+		log.Error("GetUserRepoPermission for notification %d: %v", n.ID, err)
+		return false
+	}
+	return p.HasAnyUnitAccessOrPublicAccess()
 }
 
 // ToNotifications convert list of Notification to api.NotificationThread list

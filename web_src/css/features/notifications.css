@@ -194,7 +194,7 @@
   color: var(--color-text-primary);
 }
 
-.notifications-icon.notifications-icon-invites {
+.notifications-icon:is(.notifications-icon-invites, .notifications-icon-moderation) {
   background: var(--color-warning-bg);
 }
 
@@ -237,6 +237,11 @@
   font-size: 12px;
   line-height: 16px;
   color: var(--color-muted-text);
+}
+
+/* a moderator's note, in full with its line breaks: the reader has no other page to read it on */
+.notifications-text-note {
+  white-space: pre-line;
 }
 
 .notifications-actor {

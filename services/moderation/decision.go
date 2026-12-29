@@ -102,8 +102,7 @@ type DecisionResult struct {
 	ClosedCases []CaseRef
 	// CommitSHA is the commit that removed the section (Remove this section).
 	CommitSHA string
-	// ReportIssueIDs are the reason issues the decision gave a verdict to: the reporters told of
-	// the outcome, once they are told.
+	// ReportIssueIDs are the reason issues the decision gave a verdict to.
 	ReportIssueIDs []int64
 	Mine           int // the doer's open cases after the decision
 	RoomLeft       int // cases the doer can still take
@@ -204,8 +203,9 @@ func loadSourcesRequested(ctx context.Context, c *moderation_model.Case) (bool, 
 // Everything is written in one transaction, under the article's lock then the case's: a refused
 // decision writes nothing. Remove this section is the exception: its commit is made first,
 // after the same checks under both locks, and stays if the transaction then fails (logged).
-// Nothing is notified: the cases repository is unwatched, and telling the reporters and the
-// owner isn't built yet.
+// The reporters whose outcome changed and the owner, when the decision concerns them, get a
+// notification in the same transaction (decisionRun.notify). The cases repository is unwatched:
+// nobody else is told.
 func ApplyDecision(ctx context.Context, doer *user_model.User, caseIssueID int64, in DecisionInput) (*DecisionResult, error) {
 	if err := requireModerator(ctx, doer); err != nil {
 		return nil, err
@@ -273,6 +273,9 @@ func ApplyDecision(ctx context.Context, doer *user_model.User, caseIssueID int64
 		if d.labels, err = coreLabelsByName(ctx, issue.Repo.OwnerID); err != nil {
 			return err
 		}
+		if err := d.notices.track(ctx, caseIssueID); err != nil {
+			return err
+		}
 		switch in.Decision {
 		case moderation_model.DecisionEscalated:
 			result, err = d.escalate(ctx)
@@ -281,7 +284,10 @@ func ApplyDecision(ctx context.Context, doer *user_model.User, caseIssueID int64
 		default:
 			result, err = d.closeCase(ctx)
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		return d.notify(ctx)
 	})
 	if err != nil {
 		if commitSHA != "" {
@@ -296,8 +302,6 @@ func ApplyDecision(ctx context.Context, doer *user_model.User, caseIssueID int64
 	for _, id := range slices.Concat(result.ReportIssueIDs, result.reindex) {
 		issue_indexer.UpdateIssueIndexer(ctx, id)
 	}
-	// Telling the reporters of result.ReportIssueIDs and the owner goes here, after the
-	// commit.
 	// The decision is applied: a failed count leaves the counts at zero, not an error.
 	counts, err := assignResult(ctx, doer, nil)
 	if err != nil {
@@ -415,6 +419,11 @@ type decisionRun struct {
 	// Request sources: the checked deadline and the blocks to flag
 	deadline timeutil.TimeStamp
 	blocks   []moderation_model.FlaggedBlock
+	// for notify: the decision's comment (nil for Escalate), the comment of the decision it
+	// supersedes, if any, and the outcomes before it
+	comment *issues_model.Comment
+	prior   *issues_model.Comment
+	notices decisionNotices
 }
 
 // checkCaseFields checks the fields that depend on the case, after validateDecision, then the
@@ -637,12 +646,14 @@ func (d *decisionRun) closeCase(ctx context.Context) (*DecisionResult, error) {
 
 	meta := &issues_model.ModerationDecisionMeta{Decision: d.in.Decision, ReporterNote: d.in.ReporterNote}
 	if d.in.Decision == moderation_model.DecisionRemoved {
-		meta.Scope, meta.OwnerAction = d.in.RemoveScope, d.in.OwnerAction
+		meta.Scope, meta.OwnerAction, meta.WarningKept = d.in.RemoveScope, d.in.OwnerAction, d.keepWarning
 	}
+	setReversed(meta, moderation_model.DecisionOf(prior))
 	comment, err := d.addComment(ctx, d.in.OwnerNote, meta)
 	if err != nil {
 		return nil, err
 	}
+	d.comment, d.prior = comment, prior
 	if prior != nil {
 		if err := d.supersede(ctx, prior); err != nil {
 			return nil, err
@@ -848,6 +859,12 @@ func (d *decisionRun) closeWithArticle(ctx context.Context, other *moderation_mo
 	if err != nil {
 		return CaseRef{}, nil, fmt.Errorf("find pending reports: %w", err)
 	}
+	if err := d.notices.track(ctx, other.IssueID); err != nil {
+		return CaseRef{}, nil, err
+	}
+	if err := endSourceRequest(ctx, other.IssueID); err != nil {
+		return CaseRef{}, nil, err
+	}
 	closed := []int64{other.IssueID}
 	if len(reports) > 0 {
 		ids := make([]int64, len(reports))
@@ -969,6 +986,7 @@ func (d *decisionRun) requestSources(ctx context.Context) (*DecisionResult, erro
 	if err != nil {
 		return nil, err
 	}
+	d.comment = comment
 	adminDecided := c.NeedsAdmin
 	if adminDecided {
 		if err := moderation_model.SetNeedsAdmin(ctx, c.IssueID, false); err != nil {
@@ -1082,16 +1100,28 @@ func detachHeldReports(ctx context.Context, doer *user_model.User, caseIssue *is
 		if reportIssue.IsClosed {
 			continue
 		}
-		err := issues_model.RemoveIssueDependency(ctx, doer, caseIssue, reportIssue, issues_model.DependencyTypeBlockedBy)
-		if err != nil && !issues_model.IsErrDependencyNotExists(err) {
+		if err := detachReport(ctx, doer, caseIssue, reportIssue); err != nil {
 			return fmt.Errorf("detach held report %d: %w", reportIssue.ID, err)
 		}
 	}
 	return nil
 }
 
+// detachReport removes a case's dependency on a reason issue, if it has one: a held report's is
+// gone once the case was decided, also after a reopen. RemoveIssueDependency can't be left to
+// find out: its error rolls the caller's transaction back, even when the caller ignores it.
+func detachReport(ctx context.Context, doer *user_model.User, caseIssue, reportIssue *issues_model.Issue) error {
+	exists, err := db.GetEngine(ctx).Where("issue_id = ? AND dependency_id = ?", caseIssue.ID, reportIssue.ID).Exist(new(issues_model.IssueDependency))
+	if err != nil || !exists {
+		return err
+	}
+	return issues_model.RemoveIssueDependency(ctx, doer, caseIssue, reportIssue, issues_model.DependencyTypeBlockedBy)
+}
+
 // addComment adds the decision to the case's timeline. Content is the note to the owner.
 func (d *decisionRun) addComment(ctx context.Context, content string, meta *issues_model.ModerationDecisionMeta) (*issues_model.Comment, error) {
+	section := d.c.SectionAnchor // a copy: the case can still move
+	meta.SectionAnchor, meta.SectionTitle = &section, d.c.SectionTitle
 	comment, err := issues_model.CreateComment(ctx, &issues_model.CreateCommentOptions{
 		Type:               issues_model.CommentTypeModerationDecision,
 		Doer:               d.doer,

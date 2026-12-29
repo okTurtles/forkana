@@ -60,7 +60,8 @@
 				{{range $one := $group.Notifications}}
 					{{$actor := index $.NotificationActors $one.UpdatedBy}}
 					{{$kind := "change_requests"}}
-					{{if $one.IsArticleCollaboratorInvite}}{{$kind = "invites"}}{{else if or $one.IsRepoTransferPending $one.IsRepoTransferRejected}}{{$kind = "transfers"}}{{end}}
+					{{if $one.IsArticleCollaboratorInvite}}{{$kind = "invites"}}{{else if or $one.IsRepoTransferPending $one.IsRepoTransferRejected}}{{$kind = "transfers"}}{{else if $one.IsModeration}}{{$kind = "moderation"}}{{end}}
+					{{$notice := index $.ModerationNotices $one.ID}}
 					{{/* Notification 7648:74319 */}}
 					<div class="notifications-item{{if eq $one.Status $statusUnread}} unread{{end}}" id="notification_{{$one.ID}}" data-status="{{$one.Status}}">
 						<span class="notifications-dot">
@@ -69,9 +70,13 @@
 						<span class="notifications-icon notifications-icon-{{$kind}}{{if $one.Issue}}{{if $one.Issue.IsPull}} is-pull{{end}}{{end}}">
 							{{if eq $kind "invites"}}{{svg "octicon-person-add"}}
 							{{else if eq $kind "transfers"}}{{svg "octicon-arrow-switch"}}
+							{{else if eq $kind "moderation"}}{{svg "octicon-shield"}}
 							{{else if $one.Issue}}{{if $one.Issue.IsPull}}{{svg "octicon-git-pull-request"}}{{else}}{{svg "octicon-comment-discussion"}}{{end}}
 							{{else}}{{svg "octicon-repo"}}{{end}}
 						</span>
+						{{if $one.IsModeration}}
+						{{template "user/notification/moderation_row" (dict "Notification" $one "Notice" $notice)}}
+						{{else}}
 						<a class="notifications-link" href="{{$one.Link ctx}}">
 							<span class="notifications-text-title">
 								{{if $one.Issue}}
@@ -90,6 +95,7 @@
 								{{if $actor}}<span class="notifications-actor">{{$actor.GetDisplayName}}</span> · {{end}}{{$one.Repository.OwnerName}} / {{$one.Repository.Name}}{{if $one.Issue}} #{{$one.Issue.Index}}{{end}}
 							</span>
 						</a>
+						{{end}}
 						<div class="notifications-meta">
 							<span class="notifications-label notifications-label-{{$kind}}">{{ctx.Locale.Tr (print "notification.type_" $kind)}}</span>
 							<span class="notifications-updated">{{DateUtils.TimeSince $one.UpdatedUnix}}</span>

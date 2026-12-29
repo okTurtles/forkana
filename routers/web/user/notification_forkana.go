@@ -4,10 +4,14 @@
 package user
 
 import (
+	"errors"
+	"net/http"
 	"time"
 
 	activities_model "code.gitea.io/gitea/models/activities"
 	user_model "code.gitea.io/gitea/models/user"
+	"code.gitea.io/gitea/modules/setting"
+	"code.gitea.io/gitea/modules/util"
 	"code.gitea.io/gitea/services/context"
 )
 
@@ -24,10 +28,20 @@ var notificationTypeSources = map[string][]activities_model.NotificationSource{
 		activities_model.NotificationSourceRepository,
 		activities_model.NotificationSourceRepoTransferRejected,
 	},
+	"moderation": {
+		activities_model.NotificationSourceModeration,
+		activities_model.NotificationSourceModerationOutcome,
+	},
 }
 
 // notificationTypeKeys lists the filter's values in the order of its menu
-var notificationTypeKeys = []string{"change_requests", "invites", "transfers"}
+func notificationTypeKeys() []string {
+	keys := []string{"change_requests", "invites", "transfers"}
+	if setting.Moderation.Enabled {
+		keys = append(keys, "moderation")
+	}
+	return keys
+}
 
 // notificationSourceFilter returns the filter's canonical value and its sources
 func notificationSourceFilter(value string) (string, []activities_model.NotificationSource) {
@@ -75,4 +89,19 @@ func loadNotificationActors(ctx *context.Context, nls activities_model.Notificat
 		}
 	}
 	return user_model.GetUsersMapByIDs(ctx, ids)
+}
+
+// OpenModerationNotification is where a moderation row links to: it marks the row read and goes to
+// the article. Visiting the article doesn't mark it read, as it does for an invite, so an owner
+// can't lose a warning they never saw.
+func OpenModerationNotification(ctx *context.Context) {
+	n, err := activities_model.OpenModerationNotification(ctx, ctx.PathParamInt64("id"), ctx.Doer.ID)
+	if errors.Is(err, util.ErrNotExist) {
+		ctx.NotFound(err)
+		return
+	} else if err != nil {
+		ctx.ServerError("OpenModerationNotification", err)
+		return
+	}
+	ctx.Redirect(n.Link(ctx), http.StatusSeeOther)
 }
